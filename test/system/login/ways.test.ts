@@ -247,7 +247,7 @@ describe('ways to ask', { concurrency: 6 }, () => {
       ['/refuses-in-place', '"No such person"'],
     ] as const) {
       const { name, done, sent, page } = await at(path);
-      assert.ok(done.text.includes(`the page still asks, and says ${says}`), done.text);
+      assert.ok(done.text.includes(`the page still asks, and says ${says}`), `${path}: ${done.text}`);
       assert.equal(done.error, 'nobody is signed in');
       assert.equal(sent.length + here.site.told(name).length, 1);
       await page.close();

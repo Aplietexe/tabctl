@@ -290,6 +290,12 @@ class SigningIn {
   }
 
   #finish(next: AfterLogin): void {
+    if ((next as { is: string }).is === 'still asks' && !(next as { says?: string }).says)
+      console.log(
+        'TRACE',
+        this.#page.url().slice(-60),
+        `\n${new Error('x').stack?.split('\n').slice(2, 5).join('')}\n` + this.#watch.seen.slice(-60).join('\n'),
+      );
     const login = shown(this.#login ?? { name: '', user: undefined });
     const filled = (['user name', 'password', 'code'] as const).filter((field) => this.#filled.has(field));
     this.#tell({ is: 'filled in', login, filled, next });

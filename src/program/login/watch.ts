@@ -24,6 +24,7 @@ export class Watch {
   #handles: Handle<Found>[] = [];
   #last = '';
   #changed = Date.now();
+  readonly seen: string[] = [];
 
   constructor(page: Page, browser: Browser) {
     this.#page = page;
@@ -43,6 +44,8 @@ export class Watch {
   /** `may`: which addresses may get the login. What an earlier look found cannot be asked any more. */
   async look(may: (address: string) => boolean): Promise<Shown<Place>> {
     this.#letGo();
+    const t0 = Date.now();
+    const busy0 = this.waitsForServer;
     const main = this.#page.mainFrame();
     const frames = this.#page.frames().filter((frame) => {
       const url = frame.url();
@@ -63,7 +66,11 @@ export class Watch {
       top?.size,
       places.map(({ look }) => [look.document, look.size, look.says, look.fields]),
     ]);
-    if (now !== this.#last) this.#changed = Date.now();
+    const isNew = now !== this.#last;
+    if (isNew) this.#changed = Date.now();
+    this.seen.push(
+      `${t0 % 1e6} +${Date.now() - t0} new=${isNew} quiet=${Date.now() - this.#changed} busy=${busy0}/${this.waitsForServer} loading=${top?.isLoading} doc=${top?.document} says=${places.map(({ look }) => look.says.join('+')).join('|')}`,
+    );
     this.#last = now;
     return {
       address,
@@ -99,9 +106,11 @@ export class Watch {
   }
 
   readonly #began = (request: Request): void => {
+    this.seen.push(`${Date.now() % 1e6} request ${request.resourceType()} ${request.url().slice(-40)}`);
     if (COUNTED.has(request.resourceType())) this.#requests.set(request, Date.now());
   };
   readonly #ended = (request: Request): void => {
+    this.seen.push(`${Date.now() % 1e6} ended ${request.url().slice(-40)}`);
     const began = this.#requests.get(request);
     this.#requests.delete(request);
     // What the server said is on the page only a moment later. Requests that a page sends all the time do not count.
