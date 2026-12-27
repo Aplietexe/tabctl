@@ -61,6 +61,12 @@ type Watched = {
   limit: Promise<unknown> | null;
 };
 const watched = new Map<number, Watched>();
+const trace: string[] = ((globalThis as Record<string, unknown>)['trace'] = [] as string[]);
+const T = (tab: number | undefined, ...what: unknown[]): void =>
+  void trace.push(
+    `${Date.now() % 1e6} ${tab} ${what.map((one) => (typeof one === 'string' ? one : JSON.stringify(one))).join(' ')}`,
+  );
+(globalThis as Record<string, unknown>)['T'] = T;
 
 /** Another one at each start, and none that says whose it is: a page could give it to a script of its own. */
 const newName = (): string => `_${crypto.randomUUID().replaceAll('-', '')}`;
@@ -68,7 +74,11 @@ const newName = (): string => `_${crypto.randomUUID().replaceAll('-', '')}`;
 /** Has to go out before the page of the tab or frame goes on. The answer comes after the news of all its documents. */
 function turnOn(part: Part): Promise<unknown> {
   const { at, name, source } = part;
-  void post(at, 'Debugger.enable');
+  T(at.tabId, 'turnOn', at.sessionId ?? 'root', name.slice(0, 5));
+  void send(at, 'Debugger.enable').then(
+    () => T(at.tabId, 'enabled'),
+    (e) => T(at.tabId, 'NOT enabled', String(e)),
+  );
   // Passes over all but our own scripts. A page could measure how long its own `debugger` statements take.
   void post(at, 'Debugger.setBlackboxPatterns', { patterns: [`^(?!${source}$)`], skipAnonymous: true });
   // The first document of a window can share its names with the second, where this fails. It is there already then.
@@ -101,7 +111,7 @@ export function watch(tabId: number, on: boolean): void {
   watched.set(tabId, tab);
   add(tab, { tabId });
 }
-export const forget = (tab: number): void => void watched.delete(tab);
+export const forget = (tab: number): void => (T(tab, 'forget'), void watched.delete(tab));
 
 export function use(tabId: number, on: boolean, mark?: string): void {
   const tab = watched.get(tabId);
@@ -147,6 +157,16 @@ export function before(tabId: number, method: string, params: object): Promise<u
   const tab = watched.get(tabId);
   // The program leaves `userGesture` out where a script only reads.
   const acts = method.startsWith('Input.') || 'userGesture' in params;
+  if (acts)
+    T(
+      tabId,
+      'before',
+      method,
+      tab?.on,
+      !!tab?.busy,
+      tab?.starting.size,
+      [...(tab?.parts.values() ?? [])].map((p) => [isReady(p), p.page.documents.size, p.page.ids.size]),
+    );
   if (!tab?.on || !(acts || GOES.has(method))) return null;
   if (acts && (tab.busy || tab.starting.size > 0 || ![...tab.parts.values()].every(isReady)))
     void after(tab, async () => {
@@ -175,6 +195,7 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   const isRoot = frame === part.root;
   if (isRoot) part.page = newPage();
   const { page } = part;
+  T(at.tabId, 'begin', frame.slice(0, 5), world, isRoot, name.slice(0, 5));
   const document: Document = { world, ours: null, steps: [], rest: [] };
   page.documents.set(frame, document);
   // at once, because each further frame costs less then
@@ -183,6 +204,7 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   void post(at, 'Log.enable');
   void post(at, 'Log.startViolationsReport', { config: [{ name: 'discouragedAPIUse', threshold: -1 }] });
   const [found, vivaldi] = await Promise.all([evaluate(at, world, `${name}.find()`), isVivaldi()]);
+  T(at.tabId, 'found', found.objectId ?? null, world);
   if (!found.objectId) return;
   const all = await propertiesOf(at, found.objectId);
   const isOurs = ({ name }: { name: string }): boolean => name.startsWith('tool ');
@@ -196,7 +218,10 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
     const { objectId } = value;
     return [
       async () => {
-        const said = await post(at, 'Debugger.setBreakpointOnFunctionCall', { objectId, condition });
+        const said = await send(at, 'Debugger.setBreakpointOnFunctionCall', { objectId, condition }).catch((e) =>
+          T(at.tabId, 'NOT SET', path, String(e)),
+        );
+        if (path.includes('Credentials')) T(at.tabId, 'set', path, said, world);
         const id = (said as { breakpointId: string } | undefined)?.breakpointId;
         if (id !== undefined) page.ids.add(id);
         return id !== undefined;
@@ -255,7 +280,10 @@ async function read(part: Part, caller: number): Promise<(isCut: boolean) => Pro
   // A page can call the function of a frame. Then the frame knows what it was asked.
   for (const world of new Set([caller, ...documents.map(({ document }) => document.world)])) {
     // one of them can have gone just now
-    const held = await heldIn(part, world, watched.get(at.tabId ?? -1)?.mark).catch(() => null);
+    const held = await heldIn(part, world, watched.get(at.tabId ?? -1)?.mark).catch(
+      (e) => (T(at.tabId, 'HELD', String(e)), null),
+    );
+    T(at.tabId, 'held', world, held?.path ?? null, !!documents.find((one) => one.document.world === world));
     const { frame, document } = documents.find((one) => one.document.world === world) ?? {};
     if (!held || !frame || !document) continue;
     const ours = (): Promise<number> => (document.ours ??= newWorld(at, frame));
@@ -299,11 +327,17 @@ async function isOpen(what: string, primaryUrl: string | undefined): Promise<boo
 async function stopped(part: Part, world: number): Promise<void> {
   let then: ((isCut: boolean) => Promise<void>) | undefined;
   let isCut = false;
+  T(part.at.tabId, 'stopped', world);
   try {
     then = await read(part, world);
+  } catch (e) {
+    T(part.at.tabId, 'READ', String(e));
+    throw e;
   } finally {
+    T(part.at.tabId, 'resume', !!then);
     await send(part.at, 'Debugger.resume').catch((error: unknown) => {
       isCut = true;
+      T(part.at.tabId, 'RESUME', String(error));
       // Without the connection the page is not held either.
       if (isRefused(error)) void cut(part.at.tabId as TabId, 'The page could not go on.');
     });
@@ -320,6 +354,8 @@ export function hears(tabId: number, sessionId: string | undefined, method: stri
   }
   if (method === 'Target.detachedFromTarget') tab.parts.delete((params as { sessionId: string }).sessionId);
   const part = tab.parts.get(sessionId ?? '');
+  if (/frameNavigated|frameDetached|domContent|paused|resumed/.test(method))
+    T(tabId, method, (params as { frame?: { url: string } }).frame?.url ?? '');
   if (method === 'Page.domContentEventFired') part?.page.parsed.resolve();
   if (method === 'Page.frameDetached') part?.page.documents.delete((params as { frameId: string }).frameId);
   if (method === 'Page.frameNavigated' && part) {

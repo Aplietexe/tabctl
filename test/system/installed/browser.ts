@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { find } from '../../end-to-end/support/browser.ts';
 import type { Kind } from '../../end-to-end/support/browser.ts';
 import { attach, Cdp } from '../../end-to-end/support/cdp.ts';
@@ -77,10 +78,10 @@ export class PersonsBrowser {
 
   /**
    * It writes its open pages down a few seconds later, and after a sign-out only those come back. On Windows nobody else can
-   * read that.
+   * read that, and only waiting is left.
    */
   async remembers(address: string): Promise<void> {
-    if (process.platform === 'win32') return;
+    if (process.platform === 'win32') return sleep(10_000);
     const folder = path.join(this.folder, 'Default', 'Sessions');
     const has = (name: string) => readFileSync(path.join(folder, name), 'latin1').includes(address);
     await until(`${address} to be written down`, () => readdirSync(folder).some(has), 20_000);
