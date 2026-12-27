@@ -96,7 +96,9 @@ export const unusedTabs = set('unused-tabs', {
         await gone(t, second);
         const back = await t.run(`return 'RAN IT'`, { tab: r.tab });
         t.hasNot(back.rest, /RAN IT/, 'no script runs');
-        const open = await visible(t);
+        // The answer does not wait for a page that takes long, and until then the tab has no address.
+        const some = async () => ((await visible(t)).length > 0 ? visible(t) : null);
+        const open = await until('its page', some).catch(() => []);
         t.is(open.length === 1 && back.told.includes(String(open[0]?.id)), 'the message names the newest', {
           told: back.told,
           open,

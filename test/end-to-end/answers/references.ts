@@ -64,7 +64,7 @@ export const references = set('references', {
         old,
         fresh,
       });
-      const r = await t.run(`${click(refOf(seen.rest, 'ONE'))}; return 'clicked'`, { tab: seen.tab });
+      const r = await t.run(`${click(refOf(seen.rest, 'ONE'), 2_500)}; return 'clicked'`, { tab: seen.tab });
       t.is(!r.ok && t.told('acted').length === 0, 'and nothing was clicked', r.text);
     }),
   ],

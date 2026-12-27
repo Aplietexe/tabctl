@@ -111,7 +111,7 @@ interface Recorded {
 
 /** For all tests of a file. `more`: what else helps, asked for when a test has failed. */
 export function recordFailures(browser: () => Recorded | undefined, more?: () => Promise<string>): void {
-  const { TABCTL_TEST_BROWSER: kind = '', TABCTL_TEST_ROUND: round = '1' } = process.env;
+  const { TABCTL_TEST_BROWSER: kind = '', TABCTL_TEST_ROUND: round = '1', TABCTL_TEST_SLOW: seed } = process.env;
   const since = new Map<string, number>();
   watchTheComputer();
   beforeEach((test) => {
@@ -123,7 +123,8 @@ export function recordFailures(browser: () => Recorded | undefined, more?: () =>
     note('test', `has failed: ${inspect(error?.cause ?? error)}`);
     const own = browser();
     const words = [await more?.().catch(String), own?.errors()].filter(Boolean).join('\n');
-    const where = [kind, path.basename(process.argv[1] ?? '', '.test.ts'), round].join(' ');
+    const file = path.basename(process.argv[1] ?? '', '.test.ts');
+    const where = [kind, file, round, ...(seed ? [`slow ${seed}`] : [])].join(' ');
     console.log(writeRecord(where, name, since.get(name) ?? 0, own?.host.log() ?? [], words));
   });
 }

@@ -28,11 +28,14 @@ export async function always(bench: Bench): Promise<Finding[]> {
       name: 'always: no error in the log of the program',
       wrong: bench.products
         .flatMap((p) => p.errors())
-        .filter((line) => !line.includes(FAULT))
+        .filter((line) => !line.includes(FAULT) && !CLOCK.test(line))
         .slice(0, 10),
     },
   ];
 }
+
+/** Node says so of a timer that was due when a test sets the clock forward. */
+const CLOCK = /TimeoutNegativeWarning|^Timeout duration was set to 1|^\(Use `node --trace-warnings/;
 
 function spoken(bench: Bench, a: Said): string[] {
   return bench.vault.in(a.text).map((what) => `${what}, in the answer to ${JSON.stringify(a.asked).slice(0, 200)}`);

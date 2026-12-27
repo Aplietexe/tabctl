@@ -112,7 +112,8 @@ export class Bench {
       own ? Display.start() : undefined,
       site.start(path.join(wish.folder, 'site')),
     ]);
-    const gate = await startHost(path.join(wish.folder, 'gate.json'), path.join(wish.folder, 'gate.log'));
+    // Where messages are later than that, scripts run out of time and nothing else is seen.
+    const gate = await startHost(path.join(wish.folder, 'gate.json'), path.join(wish.folder, 'gate.log'), 1_000);
     const bench = new Bench(wish, set, site, display, gate);
     try {
       // The only name of which no browser warns a person who wants https everywhere.

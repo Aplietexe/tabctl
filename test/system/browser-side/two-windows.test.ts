@@ -83,12 +83,25 @@ test('who goes to another window of theirs right after an agent opened a tab sta
   for (const page of pages) await page.close();
 });
 
-/** The person has clicked in the browser. Before that Windows lets nothing of it come to the front. */
+/**
+ * The person has clicked in the browser. Before that Windows lets nothing of it come to the front. Waits for the click:
+ * one that is still on its way would bring this window back in front of the next one.
+ */
 async function clickOnce(): Promise<void> {
   const { hands } = here.agent.test.display;
   const { x, y } = await cornerOfFront(here, 'left');
   await hands.move(x + 200, y + 55);
+  const from = seen(here.site, 'left').length;
+  const before = await hands.front();
   await hands.click();
+  // A window on macOS that is not in front takes the first click for itself, and its page hears nothing.
+  await until(
+    'the click has arrived',
+    async () =>
+      seen(here.site, 'left')
+        .slice(from)
+        .some(({ type }) => type === 'click' || type === 'focus') || (await hands.front()) !== before,
+  );
 }
 
 /**

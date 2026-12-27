@@ -77,9 +77,10 @@ export const warnings = set('warnings', {
       t.is(await t.heard('again'), 'the next click arrives', r.text);
     }),
     check('a download that the browser holds back: why, and how to get it', async (t) => {
-      const r = await t.run(
+      const began = await t.run(
         `await page.goto(${js(`https://shop.test/get?k=${t.k}`)}); const [d] = await Promise.all([page.waitForEvent('download', { timeout: ${PATIENCE_MS} }), page.click('#plain')]); return give(d)`,
       );
+      const r = await t.end(began);
       const [file] = r.files;
       const whole = !!file && existsSync(file) && readFileSync(file, 'utf8').startsWith('MZ program');
       // Which files a browser holds back changes from version to version. Either it comes whole, or the agent learns why not.

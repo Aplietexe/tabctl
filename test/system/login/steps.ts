@@ -8,7 +8,7 @@ import { IS_SLOW } from '../../harness/patience.ts';
 import type { Op, Ops } from '../../../src/shared/channel.ts';
 import type { TabId } from '../../../src/shared/names.ts';
 import type { Session } from '../../harness/outside.ts';
-import { type Done, inMemory, type World } from './start.ts';
+import { type Done, inMemory, VIVALDI, type World } from './start.ts';
 
 /** What happens to the page while the command waits. */
 export interface Change {
@@ -59,8 +59,8 @@ Channel.prototype.ask = async function <O extends Op>(
   return send.call(this, op, give) as Promise<Ops[O]['get']>;
 };
 
-/** Tabs that work at the same time. */
-const TABS = 8;
+/** Tabs that work at the same time. In Vivaldi they share one keyboard, and more of them only wait for it. */
+const TABS = VIVALDI ? 4 : 8;
 
 /** `judge`: called after each run, while its page is still there. */
 export async function atEveryStep(here: World, change: Change, judge: (ran: Ran) => Promise<void>): Promise<void> {

@@ -124,7 +124,7 @@ export const requests = set('requests', {
       const r = await t.run(`${visit(t, '/shop')} await page.click('#opens'); await sleep(1500);`);
       t.is(t.hits('/refuse').length === 1, 'it was sent', t.hits('/refuse').length);
       t.has(r.told, REFUSED, 'the refusal');
-      t.is(r.told.split('/refuse').length === 2, 'once', r.told);
+      t.is(r.told.split(/refused POST/).length === 2, 'once', r.told);
       // Where messages are late its end is not known by then.
       if (!IS_SLOW) t.hasNot(r.told, COMING, 'and that is all of it');
     }),
