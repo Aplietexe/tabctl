@@ -152,6 +152,10 @@ export class Line {
   get connected(): boolean {
     return this.#life.is === 'ready';
   }
+  /** Ends when its page asks something, and stands still until that is answered. */
+  asks(): Promise<void> {
+    return this.#outside.asks(this.tab);
+  }
   /** Another one each time that the tab is connected. */
   get connection(): string {
     return this.#own.name;

@@ -14,17 +14,19 @@ import type { Line } from './line.ts';
 
 /** For the keyboard to come to a tab. Less than that, or another tab would have it by the time the key goes out. */
 const KEYBOARD_MS = 300;
-/**
- * A page that has just taken a key answers in a few ms, and on a busy computer in some hundred. After this it is not known
- * whether the key came, and it does not go out again: it would be there twice.
- */
+/** A page that is asked what it has heard answers in a few ms, and on a busy computer in some hundred. */
 const ANSWERS_MS = 3_000;
+/**
+ * The same once a key is out. After this it is not known whether the key came, and it does not go out again: it would be
+ * there twice. Longer, because the script is told then that all went well.
+ */
+const ANSWERS_AFTER_MS = 10_000;
 /**
  * Before a key goes out a page is asked again until it has said nothing for so long: without its answer nobody would
  * notice if the key went elsewhere. Then it goes out all the same, and a page that is stuck takes it once it can. Also
- * after a while in which each answer came too late.
+ * when each answer came too late for a while.
  */
-const [SILENT_AT_MOST_MS, TOO_LATE_AT_MOST_MS] = [6_000, 12_000];
+const [SILENT_AT_MOST_MS, TOO_LATE_AT_MOST_MS] = [6_000, 8_000];
 /** When other tabs had their turn while it was busy. In its next turn there has to be time left for the key. */
 const [ANSWERS_AGAIN_MS, FRAMES] = [500, 10];
 /** The next key of a text comes a few ms after the one before. Later, the page can have changed meanwhile. */
@@ -166,7 +168,7 @@ export class Keyboard {
     const kind = what === 'shift' ? 'shift' : 'rest';
     let isShifted = false;
     let patience = ANSWERS_MS;
-    const blind = performance.now() + TOO_LATE_AT_MOST_MS;
+    let blind = performance.now() + TOO_LATE_AT_MOST_MS;
     for (let tried = 0; tried < WAITS_MS.length; tried++) {
       if (WAITS_MS[tried]) await sleep(WAITS_MS[tried]);
       await turn.again();
@@ -180,25 +182,25 @@ export class Keyboard {
       const again = known ? SAID_ON_MS : SAID_MS;
       const isReady = Promise.all([this.prepare(line), this.deafen(line, isText ? 0 : again)]);
       // Also when it is gone meanwhile. Only one that says nothing is asked again.
-      const learn = (): Promise<In | undefined> => this.#hears(line, `0, ${isText}`).catch(() => undefined);
-      const answer = known
-        ? { said: known }
-        : await within(
-            patience,
-            learn().then((said) => ({ said })),
-          );
-      const before = answer?.said;
+      let answer: { readonly said: In | undefined } | undefined = known && { said: known };
+      const learn = async (): Promise<void> => {
+        const said = await this.#hears(line, `0, ${isText}`).catch(() => undefined);
+        answer = { said };
+      };
+      if (!known) await within(patience, learn());
       await isReady;
       // Its own page can take long to answer, and another tab can have come or been connected again meanwhile.
       if (!isLate()) await this.deafen(line, again);
-      if (!isLate() && !(await may())) return {};
       const now = performance.now();
+      if (answer) blind = now + TOO_LATE_AT_MOST_MS;
       const isSilent = !answer && now < Math.min(blind, this.#silentSince(line) + SILENT_AT_MOST_MS);
       if (isSilent) tried--;
+      else if (!isLate() && !(await may())) return {};
       if (isSilent || isLate()) {
         patience = ANSWERS_AGAIN_MS;
         continue;
       }
+      const before = answer?.said;
       const given = await act(isShifted);
       const after = before && (await this.#heardSince(line, isText));
       const isMine = this.#has === line;
@@ -216,7 +218,8 @@ export class Keyboard {
   async #heardSince(line: Line, isText: boolean): Promise<In | undefined> {
     for (;;) {
       const { connection } = line;
-      const heard = await within(ANSWERS_MS, this.#hears(line, `undefined, ${isText}`));
+      const asks = line.asks().then(() => undefined);
+      const heard = await within(ANSWERS_AFTER_MS, Promise.race([this.#hears(line, `undefined, ${isText}`), asks]));
       if (heard || (line.connected && line.connection === connection)) return heard;
       // A key can also close its window.
       const isBack = await line.whenConnected(async () => true).catch(() => false);

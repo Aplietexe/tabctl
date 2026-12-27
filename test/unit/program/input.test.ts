@@ -32,6 +32,8 @@ interface Like {
   readonly isRefused?: (what: string) => boolean;
   /** The page takes texts without the keyboard. */
   readonly takesText?: true;
+  /** Ends when the page asks something. */
+  readonly asks?: Promise<void>;
   /** When time passes in the page, each time it is asked. */
   readonly passes?: () => Promise<void>;
 }
@@ -131,6 +133,7 @@ function browser(vivaldi = true) {
         got.push(what);
         return {};
       },
+      asks: () => like.asks ?? new Promise(() => {}),
       cut: () => {},
       presses: () => {},
       whenConnected: async (run: () => Promise<void>) => {
@@ -529,11 +532,26 @@ void describe('input in Vivaldi', { concurrency: true }, () => {
     const { typed, tab } = browser();
     const heard = [4, 4, 4, 5];
     const hears = async (): Promise<number> => {
-      await new Promise((next) => setTimeout(next, 500));
+      await new Promise((next) => setTimeout(next, heard.length === 3 ? 5_000 : 500));
       return heard.shift()!;
     };
     await tab('a', { hears }).key();
     assert.deepEqual(typed, ['a', 'a']);
+  });
+
+  void test('with the key a page asks something: it is over at once, though the page says nothing any more', async () => {
+    const { typed, tab } = browser();
+    const asks = Promise.withResolvers<void>();
+    let isAsked = false;
+    const hears = (): number | Promise<number> => {
+      if (!isAsked) return ((isAsked = true), 4);
+      asks.resolve();
+      return new Promise(() => {});
+    };
+    const start = performance.now();
+    await tab('a', { hears, asks: asks.promise }).key();
+    assert.ok(performance.now() - start < 2_000);
+    assert.deepEqual(typed, ['a']);
   });
 
   void test('an empty text goes out once, though the page hears nothing of it', async () => {
@@ -724,16 +742,29 @@ void describe('input in Vivaldi', { concurrency: true }, () => {
     const passed = (): number => performance.now() - start;
     let heard = 0;
     const hears = async (): Promise<number> => {
-      const ms = passed() < 3_200 ? 3_200 - passed() : passed() > 6_000 && passed() < 7_500 ? 700 : 250;
+      const ms = passed() < 3_200 ? 3_200 - passed() : passed() > 8_200 && passed() < 11_000 ? 700 : 350;
       await new Promise((next) => setTimeout(next, ms));
       return heard;
     };
     const isRefused = (what: string): boolean => {
-      if (what === 'keyDown' && passed() > 7_500) heard++;
+      if (what === 'keyDown' && passed() > 11_000) heard++;
       return false;
     };
     await tab('a', { hears, isRefused }).key();
     assert.equal(heard, 1);
+  });
+
+  void test('its answers come a bit too late, but before the key goes out: it is known then that it went elsewhere', async () => {
+    const { typed, tab } = browser();
+    const later = (ms: number): Promise<void> => new Promise((next) => setTimeout(next, ms));
+    tab('b', { hears: () => later(150).then(() => 0) });
+    const start = performance.now();
+    const hears = async (): Promise<number> => {
+      await later(performance.now() - start < 3_000 ? 3_200 : 550);
+      return typed.length > 1 ? 1 : 0;
+    };
+    await tab('a', { hears }).key();
+    assert.deepEqual(typed, ['a', 'a']);
   });
 
   void test('each answer of a page comes too late: its key goes out all the same', async () => {
