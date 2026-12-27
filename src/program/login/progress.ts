@@ -17,6 +17,8 @@ export interface Shown<P extends { readonly look: Look } = { readonly look: Look
   readonly places: readonly P[];
   readonly quietMs: number;
   readonly isBusy: boolean;
+  /** The page, or a frame that can have the fields, did not answer. */
+  readonly isSilent: boolean;
 }
 
 export interface Turn<P> {
@@ -88,11 +90,12 @@ export function outcome(
   waited: number,
   may: (address: string) => boolean,
 ): AfterLogin | 'no field' | 'no answer' | undefined {
-  const { address, top, places, quietMs, isBusy } = shown;
+  const { address, top, places, quietMs, isSilent } = shown;
+  const isBusy = shown.isBusy || isSilent;
   const { filled, sent, before } = progress;
   // What stood still before Enter says nothing about the answer to it.
   const isStill = (ms: number): boolean => !isBusy && Math.min(quietMs, waited) >= ms;
-  if (filled.size === 0 && !top) return waited > PATIENCE_MS.answer ? 'no answer' : undefined;
+  if (filled.size === 0 && isSilent) return waited > PATIENCE_MS.answer ? 'no answer' : undefined;
   if (filled.size === 0) return waited > PATIENCE_MS.first || isStill(QUIET.noField) ? 'no field' : undefined;
 
   const isLate = waited > PATIENCE_MS.after;
