@@ -1,6 +1,6 @@
 // The system types real keys into the person's page, one every 25 ms, while an agent works. No key lands in the
 // agent's page, and none of the agent's text in theirs.
-import { IS_SLOW, SLOWER } from '../../harness/patience.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { check, field, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import { sleep, until } from '../support/wait.ts';
@@ -70,7 +70,8 @@ async function whileTyping(t: Test, setUp: string, code: string, tab?: string): 
   const text = Array.from({ length: 900 }, () => ABC[Math.floor(Math.random() * 26)]).join('');
   // The set-up is not in it: the first tab of a script is one of the exceptions of the spec.
   await sleep(500);
-  const typing = display.type(text, EVERY);
+  // On Ubuntu, xdotool type sends a key every half of its --delay.
+  const typing = display.type(text, 2 * EVERY);
   const r = await running;
   const pressed = await typing.stop();
   await sleep(300);
@@ -127,8 +128,7 @@ const judge = (t: Test, o: Outcome, allowed: number) => {
   t.is(o.done >= (IS_SLOW ? 1 : 5), 'the agent did something', o);
   t.is(o.pressed > 150, 'the person typed', o);
   t.is(o.strange === '', 'nothing else is in the person’s field', o);
-  // A click has the keyboard for longer there.
-  t.is(o.lost <= allowed * SLOWER, `at most ${allowed * SLOWER} keys lost`, o);
+  t.is(o.lost <= allowed, `at most ${allowed} keys lost`, o);
   if (allowed === 0) t.is(strays(t).length === 0, 'none landed in a page of the agent', strays(t));
 };
 

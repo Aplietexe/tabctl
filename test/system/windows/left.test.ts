@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
-import { isDeepStrictEqual } from 'node:util';
 import type { TabId } from '../../../src/shared/names.ts';
 import { happens } from '../../end-to-end/support/wait.ts';
 import { until } from '../../harness/outside.ts';
@@ -78,14 +77,14 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   // On a Mac it can come later than this.
   const hasFocus = what === 'passkey' && !(await happens(async () => !(await page.run('document.hasFocus()')), 5_000));
   const opened = windows().filter((window) => !atFirst.has(window));
+  // Destroying the file picker after closing its tab can cancel the next picker in Vivaldi.
+  if (opened.length) xdotool('key', 'Escape');
   // The browser does not close a tab that asks something. Whoever is connected to it last can answer.
   const answer = ['Page.handleJavaScriptDialog', { accept: true }] as const;
   await Promise.allSettled([page.send(...answer), here.agent.browser.cdp(tab, ...answer)]);
   await here.inExtension(`chrome.windows.remove(${window}).then(() => 0)`);
   await waits;
   page.close();
-  // Vivaldi leaves them open when their tab is gone.
-  for (const window of opened) if (windows().includes(window)) xdotool('windowclose', window);
   await until('its windows are gone', () => windows().every((window) => atFirst.has(window)));
   assert.deepEqual(here.factsOf(tab).slice(told), [], `${before}: no agent hears of it`);
   return { heard, windows: opened.length, hasFocus };
@@ -113,15 +112,9 @@ for (const what of [
       'a script reads',
       'a script has left',
       ...(what === 'passkey' ? (['a script was told no'] as const) : []),
-    ] as const)
-      try {
-        assert.deepEqual(await asked(what, before), byHand, before);
-      } catch (error) {
-        // While the window of the check before still closes, the next one can be refused or closed with it, also by hand.
-        await sleep(3_000);
-        const again = await asked(what, 'no script');
-        const isOfWindows = what === 'passkey' && process.platform === 'win32';
-        if (!isOfWindows && isDeepStrictEqual(again, byHand)) throw error;
-        assert.deepEqual(await asked(what, before), again, before);
-      }
+    ] as const) {
+      // Windows can refuse the next request while its previous passkey window is still closing.
+      if (what === 'passkey' && process.platform === 'win32') await sleep(3_000);
+      assert.deepEqual(await asked(what, before), byHand, before);
+    }
   });
