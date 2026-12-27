@@ -353,7 +353,9 @@ export class Input {
       // The release of a click goes out right behind its press. Later the page can have moved the frame.
       const isClick = !hasMoved && performance.now() - down.when < CLICK_MS;
       const now = !isClick && (await within(MOVED_MS, nowOf(line, down.way)));
-      return { ...directly(now || down.way), ...(isOver && { keeps: isOver }) };
+      // Kept for the next one: that can come at a moment when the page takes too long to say it.
+      const keeps = isOver ?? (now ? (): void => void this.#down.set(line, { ...down, way: now }) : undefined);
+      return { ...directly(now || down.way), ...(keeps && { keeps }) };
     }
     // Of a frame that cannot scroll the page around it takes the wheel, and only the browser gives it to both.
     if (type === 'mouseWheel' || (type !== 'mousePressed' && type !== 'mouseMoved' && !vivaldi)) return alone;

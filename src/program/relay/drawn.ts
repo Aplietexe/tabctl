@@ -35,7 +35,7 @@ const NO_WHEEL = 'Vivaldi does not draw this page, so the mouse wheel does nothi
 
 export class Drawn {
   readonly #channel: Channel;
-  readonly #waking = new WeakSet<Line>();
+  readonly #waking = new WeakSet<object>();
   #pushing: Promise<unknown> = Promise.resolve();
 
   constructor(channel: Channel) {
@@ -43,21 +43,24 @@ export class Drawn {
   }
 
   /** Before the wheel turns: a page that is not drawn does not scroll. */
-  async forWheel(line: Line): Promise<void> {
-    if ((await this.#draws(line, 100)) || (await this.#draws(line, SELDOM_MS))) return;
-    if (!(await this.wake(line))) throw Error(MINIMIZED);
-    for (const end = Date.now() + AGAIN_MS; Date.now() < end;) if (await this.#draws(line, 100)) return;
+  async forWheel(line: Pick<Line, 'tab' | 'draws' | 'cdp'>): Promise<void> {
+    if (await this.#draws(line, 100)) return;
+    // Asked before anything else: a wheel that turns there never comes to an end.
+    if (await this.#isMinimized(line.tab)) throw Error(MINIMIZED);
+    if ((await this.#draws(line, SELDOM_MS)) !== false) return;
+    await this.wake(line);
+    for (const end = Date.now() + AGAIN_MS; Date.now() < end;) if ((await this.#draws(line, 100)) !== false) return;
     throw Error(NO_WHEEL);
   }
 
-  /** Not known of a page that is stuck, or on its way. Its input waits for that anyway. */
-  async #draws(line: Pick<Line, 'draws'>, ms: number): Promise<boolean> {
-    return (await Promise.race([line.draws(ms), sleep(ms + 200, undefined, { ref: false })])) !== false;
+  /** Undefined of a page that is stuck, or on its way. Its input waits for that anyway. */
+  #draws(line: Pick<Line, 'draws'>, ms: number): Promise<boolean | undefined> {
+    return Promise.race([line.draws(ms), sleep(ms + 200, undefined, { ref: false })]);
   }
 
   /** Some pages wait for a drawing with what they show. */
   async mustDraw(line: Line): Promise<void> {
-    if (!(await this.#draws(line, 100))) await this.wake(line);
+    if ((await this.#draws(line, 100)) === false) await this.wake(line);
   }
 
   /**
@@ -65,7 +68,7 @@ export class Drawn {
    * again when it is asked for a picture. The picture itself may never come. False in a minimized window: there clicks
    * are lost until it comes.
    */
-  async wake(line: Line): Promise<boolean> {
+  async wake(line: Pick<Line, 'tab' | 'cdp'>): Promise<boolean> {
     if (await this.#isMinimized(line.tab)) return false;
     if (this.#waking.has(line)) return true;
     this.#waking.add(line);
