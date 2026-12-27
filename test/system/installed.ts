@@ -148,6 +148,71 @@ async function onDesktop(): Promise<void> {
   is(/^[1-9]\d* Normal True$/.test(text.trim()), 'it is on the desktop, and as fast as any other', text);
 }
 
+{
+  const app = kind === 'vivaldi' ? '/Applications/Vivaldi.app' : '/Applications/Google Chrome.app';
+  let began = Date.now();
+  const log = (...all: unknown[]): void =>
+    console.log('TRIAL', new Date().toISOString().slice(11, 19), ((Date.now() - began) / 1000).toFixed(1), ...all);
+  const windows = `ObjC.import('CoreGraphics'); ObjC.import('AppKit'); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier) + JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0)))
+    .filter((w) => /Vivaldi|Chrome/.test(w.kCGWindowOwnerName) && w.kCGWindowBounds.Height > 40)
+    .map((w) => [w.kCGWindowOwnerPID, w.kCGWindowIsOnscreen ?? 0, w.kCGWindowLayer, w.kCGWindowBounds.Width, w.kCGWindowBounds.Height].join(' ')))`;
+  const look = async (name: string): Promise<void> => {
+    const [seen, ps] = await Promise.all([
+      run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', windows]),
+      run('/bin/sh', [
+        '-c',
+        `ps -Ao pid,ppid,etime,stat,command | grep -E '${path.basename(app)}|/usr/bin/open' | grep -v grep | sed -E 's/ --(field-trial|enable-features|disable-features|variations|metrics|shared-files|seatbelt|user-data|origin|lang|num-|device-|time-|launch-|monitor|database|url|annotation|handshake|initial|mach)[^ ]*//g' | cut -c1-230`,
+      ]),
+    ]);
+    log(name, 'front and windows', seen.text.trim().slice(0, 700));
+    log(name, 'page', site.open('persons'), 'programs', programs().length, '\n' + ps.text);
+  };
+  const works = (name: string, more = ''): Promise<Said> =>
+    ask(`${count(name)} ${more} await page.close(); return 'done'`);
+  const download = `const [d] = await Promise.all([page.waitForEvent('download'), page.click('#file')]); await give(d);`;
+  const byHand = async (): Promise<string> => {
+    const { text } = await run('/usr/bin/open', ['-g', '-n', '-a', app, '--args', '--profile-directory=Default']);
+    return `${text} came ${await happens(() => programs().length === 1, 30_000)}`;
+  };
+  const byAgent = (name: string) => async (): Promise<string> => (await ask(counted(site, name))).text;
+  for (const [name, before, open] of [
+    ['tabctl after work', undefined, byAgent('t1')],
+    ['tabctl after nothing', undefined, byAgent('t2')],
+    ['tabctl after a download', () => works('w3', download), byAgent('t3')],
+    ['by hand after a download', () => works('w4', download), byHand],
+    ['tabctl after a page', () => works('w5'), byAgent('t5')],
+    ['by hand after a page', () => works('w6'), byHand],
+  ] as const) {
+    if (before) log(name, 'before', (await before()).text.slice(0, 200));
+    await browser.remembers(site.page('persons')).catch((error) => log(String(error)));
+    began = Date.now();
+    await browser.close();
+    log('----', name, 'closed', 'the program ends:', await programEnds());
+    began = Date.now();
+    let over = false;
+    const opened = open().then((text) => {
+      over = true;
+      log(name, 'OPENED', text.slice(0, 300));
+    });
+    for (const at of [1000, 2000, 4000, 8000, 10_000]) {
+      await sleep(at);
+      if (over && at > 1000) break;
+      await look(name);
+    }
+    await opened;
+    log(name, 'the page came back:', await happens(() => site.open('persons') === 1, 10_000));
+    if (programs().length === 0) log(name, 'by hand now', await byHand());
+    await sleep(3000);
+  }
+  const reports = path.join(homedir(), 'Library/Logs/DiagnosticReports');
+  log(
+    'reports',
+    (await run('/bin/sh', ['-c', `ls -la '${reports}'; for f in '${reports}'/*ivaldi*; do head -c 6000 "$f"; done`]))
+      .text,
+  );
+  await finish();
+}
+
 await checks.part('The browser is closed, and an agent needs it', async () => {
   await browser.remembers(site.page('persons'));
   await browser.close();

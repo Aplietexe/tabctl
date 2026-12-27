@@ -158,7 +158,7 @@ jobs:
       - run: node test/system/${{ matrix.part }}.ts ${{ matrix.browser }} ${{ inputs.only }}
         # "installed" takes the usual folders of whoever runs it. Here they are nobody's.
         env: { TABCTL_THROWAWAY: '1' }
-      - if: failure() && runner.os == 'macOS'
+      - if: runner.os == 'macOS'
         uses: actions/upload-artifact@v7
         with:
           name: screen-${{ matrix.browser }}-${{ matrix.part }}
