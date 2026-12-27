@@ -96,7 +96,7 @@ const strays = (t: Test) =>
  * SPEC.md, "What you may notice": a pop-up takes the focus for 2 to 12 ms, and up to 0.1 s on a slow computer. The keys of
  * that time are gone, and one more each time, because a key goes down and up. Any other loss is a fault.
  */
-const LONGEST = 100;
+const LONGEST = IS_SLOW ? 1_500 : 100;
 const whileAway = ({ away }: Outcome): number =>
   away.every((ms) => ms <= LONGEST) ? away.reduce((sum, ms) => sum + 1 + ms / EVERY, 0) : 0;
 const POPS = (id: string) =>

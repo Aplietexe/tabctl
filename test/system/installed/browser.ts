@@ -35,6 +35,14 @@ const STARTERS: Readonly<Record<Kind, readonly string[]>> = {
 /** In a browser's folder that a check like this one made. Any other is somebody's. */
 const OURS = 'made by test-system-installed';
 
+/** Of the whole screen, for whoever reads why this failed: another window can have been in the way. */
+async function picture(name: string): Promise<void> {
+  if (process.platform !== 'darwin') return;
+  const folder = path.join(import.meta.dirname, '../../../test-results');
+  mkdirSync(folder, { recursive: true });
+  await run('/usr/sbin/screencapture', ['-x', path.join(folder, `${name}.png`)]).catch(() => {});
+}
+
 export class PersonsBrowser {
   readonly kind: Kind;
   readonly folder: string;
@@ -155,6 +163,7 @@ export class PersonsBrowser {
       while ((await Promise.race([loading, sleep(15_000, 'waits')])) === 'waits');
       error = await loading;
       if (error === '') break;
+      await picture(`${this.kind}-choosing-a-folder-${tries}`);
     }
     cdp.close();
     if (error !== '') throw new Error(`the browser did not load it: ${reason(error)}`);

@@ -273,12 +273,17 @@ test('wherever a frame lies, the mouse is where the browser itself would have it
       const { left, top, width, height } = frame.getBoundingClientRect();
       return [left, top, width, height];
     })()`)) as [number, number, number, number];
-    for (const part of [0.3, 0.55]) {
+    const compares = async (part: number): Promise<string | undefined> => {
       const at = { x: Math.round(box[0] + box[2] * part), y: Math.round(box[1] + box[3] * part) };
       await move({ x: 5, y: 5 });
-      await both.page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'none', ...at });
+      let sent = 0;
       const itself = clicked(
         await until('the browser has moved it', async () => {
+          // One can get lost while what draws stands still. A mouse goes on telling where it is.
+          if (Date.now() - sent > 1_000) {
+            sent = Date.now();
+            await both.page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'none', ...at });
+          }
           const heard = await heardIn(both.frame);
           return heard.length > 0 && heard;
         }),
@@ -294,11 +299,17 @@ test('wherever a frame lies, the mouse is where the browser itself would have it
       else if (!IS_SLOW) await until(`${place}: the page hears that it comes`, comes);
       assert.ok(itself && agents, `${place}: ${JSON.stringify({ at, itself, agents })}`);
       const isTurned = /scale|rotate|zoom/.test(style);
-      for (const axis of ['x', 'y'] as const)
-        assert.ok(
-          Math.abs(agents[axis] - itself[axis]) <= (isTurned ? 2 : 0),
-          `${place}: ${JSON.stringify({ at, itself, agents })}`,
-        );
+      const isSame = (['x', 'y'] as const).every((axis) => Math.abs(agents[axis] - itself[axis]) <= (isTurned ? 2 : 0));
+      return isSame ? undefined : `${place}: ${JSON.stringify({ at, itself, agents })}`;
+    };
+    for (const part of [0.3, 0.55]) {
+      let wrong = await compares(part);
+      // The browser itself goes by where the frame was drawn last, and what draws can stand still for a second.
+      if (wrong && IS_SLOW) {
+        await sleep(1_500);
+        wrong = await compares(part);
+      }
+      assert.equal(wrong, undefined);
     }
   }
   both.close();
