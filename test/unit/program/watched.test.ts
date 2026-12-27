@@ -158,8 +158,15 @@ test('what can come out of a field is given only once it is known what passwords
   const held = call('Page', 'evaluate', silent, async () => 'what it gave');
   await assert.rejects(held.made, /did not answer/);
   assert.deepEqual([...held.script.typed], ['given to it'], 'it can stand in the line that is quoted');
-  const failed = call('Page', 'evaluate', silent, () => Promise.reject(new Error('what went wrong there')));
-  await assert.rejects(failed.made, /what went wrong there/);
+  const failed = call('Page', 'evaluate', silent, () => Promise.reject(new Error('what is in the field')));
+  await assert.rejects(failed.made, /did not answer/);
+  const said =
+    'strict mode violation:\n    1) <input type="password" id="x" value="a "b" > c"/> aka #x\n    2) <b>next</b>';
+  const looked = call('Locator', 'innerText', silent, () => Promise.reject(new Error(said)));
+  await assert.rejects(looked.made, ({ message, stack }: Error) => {
+    assert.equal(message, said.replace(/"a "b".*/, '(held back: the page did not answer)'));
+    return !stack?.includes('"b"');
+  });
   let learned = 0;
   const clicked = call(
     'Locator',

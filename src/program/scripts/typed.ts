@@ -29,6 +29,18 @@ export function withoutTyped(error: unknown, { name }: Call, text: string): unkn
   return error;
 }
 
+/** Playwright says of an element what is in its HTML, all in one line and with quotes as they are. */
+export function withoutValues(error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  const clean = (words: string): string =>
+    words.replace(/(<[\w-]+ .*?\bvalue=).*/g, '$1(held back: the page did not answer)');
+  const { message, stack } = error;
+  error.message = clean(message);
+  if (stack !== undefined) error.stack = clean(stack);
+  if ('log' in error) delete error.log;
+  return error;
+}
+
 const TYPES = /\.(?:fill|type|pressSequentially|insertText)\(/g;
 const LITERAL = /(["'])(?:\\.|(?!\1)[^\\\n])*\1|`(?:\\.|[^\\`])*`/g;
 const PIECE = new RegExp(`${LITERAL.source}|[^]`, 'g');
