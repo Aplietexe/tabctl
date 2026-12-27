@@ -112,7 +112,7 @@ for (const click of [true, false])
     await page.close();
   });
 
-test('a passkey of the site itself, of one above it, and of others', { timeout: 60_000 }, async () => {
+test('a passkey of the site itself, of one above it, and of others', LIMIT, async () => {
   const HOST = 'shop.a-b.localhost';
   const [mine, agents] = [here.name(), here.name()];
   await openByHand(url(mine, HOST));

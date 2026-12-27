@@ -306,7 +306,7 @@ test(
         chrome.windows.update(${persons}, { left: 0, top: 50, width: 600, height: 450 }))`,
     );
     await until("the agents' window shows", shows);
-    assert.ok((await page.screenshot({ timeout: 5_000 })).length > 1_000);
+    assert.ok((await page.screenshot()).length > 1_000);
     assert.equal(await here.inExtension(`chrome.windows.get(${agents}).then(({ focused }) => focused)`), false);
     ours.close();
   },

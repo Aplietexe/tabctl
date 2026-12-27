@@ -1,5 +1,6 @@
 // What a check of the installed product says while it goes on, one line for each thing that is looked at.
 import { reason } from '../../end-to-end/support/wait.ts';
+import { note } from '../../harness/record.ts';
 
 export class Checks {
   readonly #start = Date.now();
@@ -15,6 +16,7 @@ export class Checks {
     if (!right) this.failed += 1;
     const time = `${((Date.now() - this.#start) / 1000).toFixed(1)} s`.padStart(8);
     console.log(`${right ? 'ok  ' : 'FAIL'} ${time}  ${what}`);
+    note('test', `${right ? 'holds' : 'DOES NOT HOLD'}: ${what}`);
     if (right) return;
     const text = typeof seen === 'string' ? seen : JSON.stringify(seen, null, 1);
     console.log(`        ${text.slice(0, 3000).replaceAll('\n', '\n        ')}`);

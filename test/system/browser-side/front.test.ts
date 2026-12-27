@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { TabId } from '../../../src/shared/names.ts';
 import { openAnotherApp } from '../../harness/hands.ts';
 import { until } from '../../harness/outside.ts';
-import { oneWorld } from './start.ts';
+import { LIMIT, oneWorld } from './start.ts';
 
 const skip = process.platform === 'linux' && 'No desktop of Linux tells every program which app is in front.';
 const here = skip ? undefined : oneWorld('observe.html?page=hand');
@@ -17,7 +17,7 @@ const withoutNumber = (front: string): string => front.replace(/ \d+$/, '');
 
 test(
   'the app of the person stays in front when agents open tabs and pages open more',
-  { timeout: 120_000, skip },
+  { ...LIMIT, skip },
   async (t) => {
     assert.ok(here);
     const { agent, site } = here;

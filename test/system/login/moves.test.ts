@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { type Session, until } from '../../harness/outside.ts';
-import { ADA, oneWorld } from './start.ts';
+import { ADA, oneWorld, SLOWER } from './start.ts';
 import { CODE, form, html, PASSWORD, USER } from './site.ts';
 import { atEveryStep, type Change } from './steps.ts';
 
@@ -132,7 +132,7 @@ async function caughtBy(name: string): Promise<string> {
 describe('the page changes at every step of login()', { concurrency: 2 }, () => {
   for (const [why, change] of Object.entries(CHANGES))
     // In Vivaldi a slow computer needs up to 10 minutes for the one with several steps.
-    test(why, { timeout: 900_000 }, () =>
+    test(why, { timeout: 900_000 * SLOWER }, () =>
       atEveryStep(here, change, async ({ step, name, done }) => {
         const caught = await caughtBy(name);
         for (const secret of SECRETS) {

@@ -1,6 +1,7 @@
 # The checks, in real browsers on each system. A release runs all of it (release.yml), and nothing less.
 # A push and a pull request run what needs no browser.
 #   gh workflow run check.yml -f os=windows-2025 -f browser=vivaldi -f part=browser-side -f only='person acting'
+#   … -f name='a click by hand' -f times=10 -f slow=1
 name: check
 on:
   push: { branches: [main] }
@@ -12,6 +13,9 @@ on:
       browser: { description: 'chrome, vivaldi or all', default: all }
       part: { description: 'browser-side, files, login, windows, installed, end-to-end, people or all', default: all }
       only: { description: 'with a part: only its files with such names, for example "person acting"', default: '' }
+      name: { description: 'with a part: only checks with this in their names', default: '' }
+      times: { description: 'with a part: how many times', default: '1' }
+      slow: { description: 'with a part: a number, for late messages and stopped processes as on a busy computer', default: '' }
 permissions: { contents: read }
 jobs:
   code:
@@ -154,15 +158,20 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/screen"
           nohup bash -c 'while sleep 5; do screencapture -x -t jpg "$RUNNER_TEMP/screen/$(date -u +%H.%M.%S).jpg"; done' >/dev/null 2>&1 &
-      - run: node test/system/${{ matrix.part }}.ts ${{ matrix.browser }} ${{ inputs.only }}
+      - run: >-
+          node test/system/${{ matrix.part }}.ts ${{ matrix.browser }} ${{ inputs.only }}
+          ${{ matrix.part != 'installed' && format('--name "{0}" --times "{1}" --slow "{2}"', inputs.name, inputs.times || 1, inputs.slow) || '' }}
         # "installed" takes the usual folders of whoever runs it. Here they are nobody's.
         env: { TABCTL_THROWAWAY: '1' }
-      - if: failure() && runner.os == 'macOS'
+      - name: What happened in the checks that failed
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: screen-${{ matrix.browser }}-${{ matrix.part }}
-          path: ${{ runner.temp }}/screen
-          retention-days: 3
+          name: failed-${{ matrix.os }}-${{ matrix.browser }}-${{ matrix.part }}
+          path: |
+            test-results
+            ${{ runner.temp }}/screen
+          retention-days: 7
   # The whole product, as an agent uses it. Linux is enough, and the computers share the sets.
   end-to-end:
     if: >-
@@ -184,4 +193,13 @@ jobs:
       - *screens
       - *chrome
       - *vivaldi
-      - run: node test/end-to-end/run.ts ${{ matrix.browser }} --part ${{ matrix.share }} ${{ inputs.only }}
+      - run: >-
+          node test/end-to-end/run.ts ${{ matrix.browser }} --part ${{ matrix.share }} ${{ inputs.only }}
+          --only "${{ inputs.name }}" --times "${{ inputs.times || 1 }}" --slow "${{ inputs.slow }}"
+      - name: What happened in the checks that failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-end-to-end-${{ matrix.browser }}-${{ strategy.job-index }}
+          path: test-results
+          retention-days: 7

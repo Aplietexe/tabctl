@@ -7,6 +7,7 @@ import { type Browser, openBrowser, type TabEvent } from '../../src/program/brow
 import { Channel, NoReply, type Passed } from '../../src/program/channel.ts';
 import type { BrowserKind, TabId } from '../../src/shared/names.ts';
 import { type Options, TestBrowser } from './browser.ts';
+import { PATIENCE_MS } from './patience.ts';
 
 export interface Agent {
   readonly browser: Browser;
@@ -50,6 +51,7 @@ export async function takeOver(test: TestBrowser): Promise<Agent> {
       const tab = await browser.create();
       agents.add(tab);
       const page = await browser.connect(tab, 'agents');
+      page.context().setDefaultTimeout(PATIENCE_MS);
       await page.goto(url);
       return page;
     },

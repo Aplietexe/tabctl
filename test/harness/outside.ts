@@ -1,5 +1,8 @@
 // A second connection to the browser, over its debugging port and without tabctl. It judges what tabctl did, and does what
 // a person would do in the browser's own pages.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { PATIENCE_MS, SLOWER } from './patience.ts';
+import { note } from './record.ts';
 
 interface Reply {
   readonly id?: number;
@@ -36,13 +39,15 @@ async function open(url: string): Promise<Session> {
   let count = 0;
   const send: Session['send'] = async (method, params = {}) => {
     const id = ++count;
+    const since = Date.now();
     const reply = await new Promise<Reply>((done) => {
       waiting.set(id, done);
-      // A page that is still loading can swallow a command.
-      setTimeout(() => done({ error: { message: 'no answer in 5 s' } }), 5_000).unref();
+      const ms = isTriedAgain.getStore() ? 5_000 * SLOWER : PATIENCE_MS;
+      setTimeout(() => done({ error: { message: `no answer in ${ms / 1000} s` } }), ms).unref();
       socket.send(JSON.stringify({ id, method, params }));
     });
     waiting.delete(id);
+    note('outside', `${method} ${JSON.stringify(params)} after ${Date.now() - since} ms: ${JSON.stringify(reply)}`);
     if (reply.error) throw Error(`${method}: ${reply.error.message}`);
     return reply.result ?? {};
   };
@@ -93,22 +98,28 @@ export class Outside {
   close = (id: string): Promise<unknown> => this.#ask(`close/${id}`).catch(() => {});
 }
 
+/** A page that is still loading can swallow a command. Whoever asks again anyway does not wait long for the first answer. */
+const isTriedAgain = new AsyncLocalStorage<true>();
+
 /** Waits until something is so, and says what it was when it never is. */
 export async function until<T>(
   what: string,
   look: () => Promise<T | false | null | undefined> | T | false | null | undefined,
-  ms = 10_000,
+  ms = PATIENCE_MS,
 ): Promise<T> {
-  const end = Date.now() + ms;
+  const since = Date.now();
   let last: unknown;
   for (;;) {
     try {
-      last = await look();
-      if (last !== false && last !== null && last !== undefined) return last as T;
+      last = await isTriedAgain.run(true, look);
+      if (last !== false && last !== null && last !== undefined) {
+        if (Date.now() - since > 100) note('test', `waited ${Date.now() - since} ms: ${what}`);
+        return last as T;
+      }
     } catch (error) {
       last = error;
     }
-    if (Date.now() > end) throw Error(`Not within ${ms / 1000} s: ${what}. Last: ${String(last)}`);
+    if (Date.now() > since + ms) throw Error(`Not within ${ms / 1000} s: ${what}. Last: ${String(last)}`);
     await new Promise((next) => setTimeout(next, 25));
   }
 }

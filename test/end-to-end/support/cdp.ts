@@ -1,5 +1,6 @@
 // A second connection to the browser, through its debugging port. Nothing of tabctl is involved.
 import type { ProtocolMapping } from 'devtools-protocol/types/protocol-mapping.js';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 
 type Commands = ProtocolMapping.Commands;
 type Give<M extends keyof Commands> = Commands[M]['paramsType'][0];
@@ -46,7 +47,12 @@ export class Cdp {
   }
 
   /** `within`: a tab that stands still never answers, so every question has a limit. */
-  async send<M extends keyof Commands>(method: M, give?: Give<M>, session?: string, within = 10_000): Promise<Get<M>> {
+  async send<M extends keyof Commands>(
+    method: M,
+    give?: Give<M>,
+    session?: string,
+    within = PATIENCE_MS,
+  ): Promise<Get<M>> {
     const id = ++this.#n;
     const answer = new Promise<unknown>((ok, no) => {
       const late = setTimeout(() => {
@@ -92,7 +98,7 @@ export class Target {
   }
 
   /** Never counts as a click of the person, unless `click`. */
-  async evaluate(expression: string, { click = false, within = 10_000 } = {}): Promise<unknown> {
+  async evaluate(expression: string, { click = false, within = PATIENCE_MS } = {}): Promise<unknown> {
     const r = await this.send(
       'Runtime.evaluate',
       { expression, awaitPromise: true, returnByValue: true, userGesture: click },

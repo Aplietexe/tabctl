@@ -11,3 +11,6 @@ PLAN.md
 scripts/boat/
 scripts/heaven/
 scripts/windows/
+
+# What happened in the tests that failed.
+test-results/

@@ -19,7 +19,7 @@ const LOOP = 'for (;;) {}';
 
 async function loops(t: Test, code: string): Promise<void> {
   const [mine, other] = await Promise.all([t.agent(), t.agent()]);
-  await until('the program', async () => (await t.run('return 1')).ok, 20_000, 500);
+  await until('the program', async () => (await t.run('return 1')).ok, undefined, 500);
   const before = await t.run(`await page.goto(${js(t.page('/plain'))}); store.n = 1; return 1`);
   const lives = other.ask({
     code: `log('begun'); await fetch(${js(`${t.site.url}/ran?k=${t.k}`)}); await sleep(14_000); return 'the other one ended'`,

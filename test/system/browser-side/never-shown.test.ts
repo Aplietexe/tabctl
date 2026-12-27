@@ -2,7 +2,7 @@
 // Windows that is usual after a restart of the browser.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LIMIT, oneWorld } from './start.ts';
+import { LIMIT, oneWorld, SOON_MS } from './start.ts';
 
 const here = oneWorld();
 const options =
@@ -22,6 +22,6 @@ test('in a window that never showed every tab hears its first click, and soon', 
     await page.locator('#save').click();
     await here.site.wait(name, 'clicked');
     const took = Date.now() - from;
-    assert.ok(took < LIMIT.timeout / 4, `the click came after ${took} ms`);
+    assert.ok(took < SOON_MS, `the click came after ${took} ms`);
   }
 });

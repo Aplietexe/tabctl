@@ -58,7 +58,7 @@ export async function developerMode(cdp: Cdp, witness: Witness): Promise<void> {
       await witness.browser(`chrome.tabs.remove(${id}).then(() => 0)`);
     }
   };
-  await until('developer mode', inNewTab, 40_000);
+  await until('developer mode', inNewTab);
 }
 
 export class Bench {
@@ -77,19 +77,20 @@ export class Bench {
   readonly #set: TestSet;
   readonly #agents: Agent[] = [];
   readonly #others: Browser[] = [];
-  readonly #gate: Host | undefined;
+  /** Between the browser of this machine and its program. */
+  readonly gate: Host;
   #browser: Browser | undefined;
   #witness: Witness | undefined;
   #agent: Agent | undefined;
 
-  private constructor(wish: Wish, set: TestSet, site: Site, display: Display | undefined, gate: Host | undefined) {
+  private constructor(wish: Wish, set: TestSet, site: Site, display: Display | undefined, gate: Host) {
     this.kind = wish.kind;
     this.folder = wish.folder;
     this.#wish = wish;
     this.#set = set;
     this.site = site;
     this.display = display;
-    this.#gate = gate;
+    this.gate = gate;
     this.downloads = path.join(wish.folder, 'downloads');
     if (set.options.clock) this.setClock(0);
     this.product = this.#install('home');
@@ -105,9 +106,7 @@ export class Bench {
       own ? Display.start() : undefined,
       site.start(path.join(wish.folder, 'site')),
     ]);
-    const gate = set.options.gate
-      ? await startHost(path.join(wish.folder, 'gate.json'), path.join(wish.folder, 'gate.log'))
-      : undefined;
+    const gate = await startHost(path.join(wish.folder, 'gate.json'), path.join(wish.folder, 'gate.log'));
     const bench = new Bench(wish, set, site, display, gate);
     try {
       // The only name of which no browser warns a person who wants https everywhere.
@@ -131,11 +130,6 @@ export class Bench {
   get witness(): Witness {
     if (!this.#witness) throw new Error('no browser is running');
     return this.#witness;
-  }
-  /** Between the browser of this machine and its program. */
-  get gate(): Host {
-    if (!this.#gate) throw new Error('the set does not ask for a gate');
-    return this.#gate;
   }
   /** The agent that checks use when they do not ask for one of their own. */
   get mainAgent(): Agent {
@@ -186,7 +180,7 @@ export class Bench {
       op: [process.execPath, path.join(import.meta.dirname, 'site', 'op.ts'), path.join(folder, 'logins.json')],
       ...(from && { from }),
       ...(this.#set.options.clock && { clock: this.#clockFile }),
-      ...(this.#gate && home === 'home' && { gate: path.join(folder, 'gate.json') }),
+      ...(home === 'home' && { gate: path.join(folder, 'gate.json') }),
     });
   }
 
@@ -259,7 +253,7 @@ export class Bench {
     await Promise.all(this.#agents.map((a) => a.close()));
     const browsers = [this.#browser, ...this.#others].filter((b) => b !== undefined);
     await Promise.all(browsers.map((b) => b.end().catch(() => b.kill())));
-    this.#gate?.close();
+    this.gate.close();
     this.site.stop();
     this.display?.stop();
   }

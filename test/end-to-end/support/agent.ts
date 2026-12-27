@@ -1,6 +1,8 @@
 // An agent as tabctl sees it: a harness that starts the connector and calls its one tool. Text comes back, nothing else is known.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { SLOWER } from '../../harness/patience.ts';
+import { note } from '../../harness/record.ts';
 import { reason } from './wait.ts';
 
 export interface Ask {
@@ -114,14 +116,16 @@ export class Agent {
   /** `signal`: what happens when the person interrupts this agent. */
   async ask(ask: Ask, signal?: AbortSignal): Promise<Said> {
     const start = Date.now();
+    note('agent', `asks ${JSON.stringify(ask)}`);
     const r = await this.#client.callTool({ name: 'browser', arguments: { ...ask } }, undefined, {
-      timeout: 180_000,
+      timeout: 180_000 * SLOWER,
       ...(signal && { signal }),
     });
     const content = Array.isArray(r.content) ? r.content : [];
     const text = content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n');
     const images = content.flatMap((c) => (c.type === 'image' ? [{ mime: c.mimeType, data: c.data }] : []));
     const said = new Said(ask, text, r.isError !== true, images, Date.now() - start);
+    note('agent', `is told after ${said.ms} ms: ${text}`);
     this.#heard(said);
     return said;
   }

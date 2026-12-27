@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
+import { note } from '../../harness/record.ts';
 
 export const hashOf = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex');
 
@@ -82,6 +83,7 @@ export class FileServer {
   async #answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://x');
     this.requests.push(request.url ?? '');
+    note('site', `${request.method} ${request.url}`);
     const file = (name: string, more: Record<string, string | number> = {}): void =>
       void response.writeHead(200, {
         'content-type': 'application/octet-stream',

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TabId } from '../../../src/shared/names.ts';
 import { type Session, until } from '../../harness/outside.ts';
-import { ADA, oneWorld } from './start.ts';
+import { ADA, oneWorld, SLOWER } from './start.ts';
 import { form, html, LURE, USER } from './site.ts';
 import { atEveryStep } from './steps.ts';
 
@@ -26,7 +26,7 @@ const cut = async (session: Session, name: string, tab: TabId): Promise<boolean>
   return isCut();
 };
 
-test('the connection is cut at every step of login()', { timeout: 240_000 }, () =>
+test('the connection is cut at every step of login()', { timeout: 240_000 * SLOWER }, () =>
   atEveryStep(here, { path: '/shown', run: cut }, async ({ step, at, name, done }) => {
     const sent = here.site.sent(name).map(({ fields }) => fields);
     assert.deepEqual(sent, [{ user: ADA.user, password: ADA.password }], `step ${step}, ${at}: ${done.text}`);
@@ -34,7 +34,7 @@ test('the connection is cut at every step of login()', { timeout: 240_000 }, () 
   }),
 );
 
-test('from any step on the tab answers nothing: that is said, in less than 30 s', { timeout: 240_000 }, () =>
+test('from any step on the tab answers nothing: that is said, in less than 30 s', { timeout: 240_000 * SLOWER }, () =>
   atEveryStep(here, { path: '/shown', run: async () => 'silent' }, async ({ step, at, done, took }) => {
     assert.equal(done.facts.length, 1, `step ${step}, ${at}: ${done.text}`);
     assert.ok(took < 30_000, `step ${step}, ${at}: ${took} ms`);

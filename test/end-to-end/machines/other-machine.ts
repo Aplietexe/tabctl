@@ -152,7 +152,7 @@ export const otherMachine = set('other-machine', {
       t.has(r.told, /far/, 'which one');
       t.has(r.told, /here/, 'and which others there are');
       m.relay.turn(true);
-      await until('the machine to be back', async () => (await t.run('return 1', on(t))).ok, 20_000, 500);
+      await until('the machine to be back', async () => (await t.run('return 1', on(t))).ok, undefined, 500);
     }),
   ],
 });

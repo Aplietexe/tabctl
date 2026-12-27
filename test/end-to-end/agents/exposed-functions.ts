@@ -86,7 +86,7 @@ async function nobodyElse(t: Test, code: string): Promise<void> {
     code: `await page.goto(${js(url('mine'))}); ${code}; await page.reload();
       await page.waitForFunction(() => window.enough, undefined, { timeout: 40_000 }); return 'A ended'`,
   });
-  await until('the page of A', () => found(t, 'mine').length === 2, 40_000);
+  await until('the page of A', () => found(t, 'mine').length === 2);
   const late = await b.ask({ code: `await page.goto(${js(url('late'))})` });
   t.is(more(found(t, 'mine')[1]).length > 0, 'the page of A has it from its first line', found(t, 'mine'));
   const telling = more(found(t, 'mine')[1]).filter((name) => /playwright|__pw|tabctl/i.test(name));
@@ -270,7 +270,7 @@ export const exposedFunctions = set('exposed-functions', {
         const stopped = a.tryTo({
           code: `await page.goto(${js(t.page('/looks', { who: 'mine' }))}); ${give} await sleep(1e6)`,
         });
-        await until('its page to have them', () => found(t, 'mine').length === 2, 30_000);
+        await until('its page to have them', () => found(t, 'mine').length === 2);
         const [job] = /[\w.-]+\/(?:chrome|vivaldi)[^\s"']*\/job-\w+/.exec((await t.ask({ job: 'list' })).text) ?? [];
         await t.ask({ stop: job ?? 'there is no job' });
         const tab = `here/${t.kind}:${(await tabOfA(t)).id}`;

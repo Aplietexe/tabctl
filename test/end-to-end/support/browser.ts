@@ -4,6 +4,8 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import path from 'node:path';
 import type { Writable } from 'node:stream';
 import { Cdp } from './cdp.ts';
+import { SLOW } from '../../harness/patience.ts';
+import { pauseProcesses } from '../../harness/slow.ts';
 import { sleep, until } from './wait.ts';
 
 export type Kind = 'chrome' | 'vivaldi';
@@ -108,9 +110,10 @@ export class Browser {
     const pipes = s.kind === 'chrome' ? (['pipe', 'pipe'] as const) : [];
     const child = spawn(find(s.kind), args, { env: s.env, stdio: ['ignore', log, log, ...pipes], detached: true });
     closeSync(log);
-    const [port, route] = await until('the browser to start', () => existsSync(told) && twoLines(told), 40_000);
+    const [port, route] = await until('the browser to start', () => existsSync(told) && twoLines(told));
     const cdp = await Cdp.open(`ws://127.0.0.1:${port}${route}`);
     if (s.kind === 'chrome') await loadExtensions(child, s.extensions);
+    if (SLOW !== undefined && child.pid) pauseProcesses(child.pid, SLOW);
     return new Browser(s, child, cdp, `http://127.0.0.1:${port}`);
   }
 
@@ -119,7 +122,7 @@ export class Browser {
   }
 
   async #gone(): Promise<void> {
-    await until('the browser to end', () => !this.running, 20_000);
+    await until('the browser to end', () => !this.running);
   }
 
   /** As with the window's cross. */
@@ -168,7 +171,7 @@ async function loadExtensions(child: ChildProcess, folders: readonly string[]): 
     await until(`the extension in ${folder}`, async () => {
       const id = ++n;
       give.write(`${JSON.stringify({ id, method: 'Extensions.loadUnpacked', params: { path: folder } })}\0`);
-      const answer = await until('an answer', () => answers.get(id), 10_000);
+      const answer = await until('an answer', () => answers.get(id));
       if (/"error"/.test(answer)) throw new Error(answer);
       return true;
     });

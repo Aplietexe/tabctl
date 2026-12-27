@@ -11,12 +11,13 @@ import { type Fact, sayAll } from '../../../src/shared/facts.ts';
 import type { LoginFact } from '../../../src/shared/facts/login.ts';
 import type { BrowserKind, JobId, TabId } from '../../../src/shared/names.ts';
 import { type Agent, startAgent } from '../../harness/agent.ts';
+import { LIMIT } from '../../harness/patience.ts';
+import { recordFailures } from '../../harness/record.ts';
 import { type Host, LoginSite } from './site.ts';
 
 const KIND: BrowserKind = process.env['TABCTL_TEST_BROWSER'] === 'vivaldi' ? 'vivaldi' : 'chrome';
 export const VIVALDI = KIND === 'vivaldi';
-/** For each check. Only what is broken takes this long. */
-export const LIMIT = { timeout: 50_000 };
+export { LIMIT, SLOWER } from '../../harness/patience.ts';
 export const ADA = { user: 'ada@uni', password: 'correct "horse" & battéry', code: '246813' };
 
 /** What came of one login(). */
@@ -101,6 +102,7 @@ export function oneWorld(pages: Parameters<typeof LoginSite.start>[0]): World {
       return { facts: own, error, text: render({ parts: write(sayAll(own), (text) => text) }, newMark()) };
     };
   }, LIMIT);
+  recordFailures(() => here.agent?.test);
   after(async () => {
     here.site?.stop();
     await here.agent?.test.stop();

@@ -8,7 +8,7 @@ import type { Frame, Locator, Page } from 'playwright-core';
 import { Channel } from '../../../src/program/channel.ts';
 import type { Op, Ops } from '../../../src/shared/channel.ts';
 import { type Session, until } from '../../harness/outside.ts';
-import { oneWorld, VIVALDI } from './start.ts';
+import { LIMIT, oneWorld, VIVALDI } from './start.ts';
 
 const here = oneWorld();
 
@@ -73,7 +73,7 @@ const steals = async (thief: Session): Promise<void> => {
     await thief.send('Input.dispatchMouseEvent', { type, x: -50, y: -50, button: 'none', clickCount: 0 });
 };
 
-const ONLY = { skip: !VIVALDI && 'in Chrome each tab has a keyboard of its own', timeout: 120_000 };
+const ONLY = { skip: !VIVALDI && 'in Chrome each tab has a keyboard of its own', ...LIMIT };
 /** The Windows for tests runs inside a virtual machine, where a key takes most of a second while somebody takes the keyboard. */
 const LESS = process.platform === 'win32' ? 3 : 1;
 
@@ -154,7 +154,7 @@ test('the same right after the other one was clicked', ONLY, () =>
 test('keys too, each once and in their order', ONLY, () =>
   whileItGoesAway('form.html', async (page) => {
     const typed = 'What-an-agent-types-key-by-key-IS-all-there.';
-    await page.locator('#name').pressSequentially(typed, { timeout: 90_000 });
+    await page.locator('#name').pressSequentially(typed);
     for (let left = 5; left > 0; left--) await page.keyboard.press('Backspace');
     assert.equal(await nameIn(page), typed.slice(0, -5));
     const keys = ((await heard(page)) as string[]).filter((one) => /^key(down|up) /.test(one) && !/Shift/.test(one));
@@ -513,7 +513,7 @@ const FIELDS = `document.body.innerHTML = '<input id="number" type="number"><inp
   '<div id="rich" contenteditable></div><input id="fixed" readonly value="as it was"><button id="none">None</button>' +
   '<iframe id="frame" srcdoc="<input id=inside>"></iframe>'`;
 
-test('every kind of field gets its text once, and what takes none is left alone', { timeout: 60_000 }, async () => {
+test('every kind of field gets its text once, and what takes none is left alone', LIMIT, async () => {
   const page = await here.agent.open(here.site.url(`form.html?page=${here.name()}`));
   await page.evaluate(FIELDS);
   await page.evaluate(HEARS);

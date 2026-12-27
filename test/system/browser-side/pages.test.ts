@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { PARTS, type Tell } from '../../../src/page/own-world/parts.ts';
 import type { TabEvent } from '../../../src/program/browser.ts';
 import { until } from '../../harness/outside.ts';
-import { LIMIT, oneWorld, VIVALDI } from './start.ts';
+import { LIMIT, oneWorld, SOON_MS, VIVALDI } from './start.ts';
 
 const here = oneWorld();
 
@@ -157,7 +157,7 @@ for (const late of [0, 700])
       await popup.locator('#save').click();
       await here.site.wait(name, 'clicked');
       const took = Date.now() - from;
-      assert.ok(took < LIMIT.timeout / 5, `the click came after ${took} ms`);
+      assert.ok(took < SOON_MS, `the click came after ${took} ms`);
       const since = here.agent.events.length;
       await popup.evaluate(
         "Object.assign(document.createElement('a'), { href: 'say.js', download: 'note.txt' }).click()",
@@ -204,7 +204,7 @@ test('going back to a page that the browser kept, also one from before tabctl', 
   const page = await browser.connect(tab, 'person');
   for (const turn of [1, 2, 3]) {
     const since = here.agent.events.length;
-    await page.goBack({ timeout: 5_000 });
+    await page.goBack();
     assert.match(page.url(), /kept\.html/);
     await page.locator('#count').click();
     for (const title of ['near', 'apart'])
@@ -216,7 +216,7 @@ test('going back to a page that the browser kept, also one from before tabctl', 
     const { result } = await browser.cdp(tab, 'Runtime.evaluate', params);
     assert.equal((result as { value?: unknown }).value, 'function/kept.html');
     assert.deepEqual(told(since, 'cut'), []);
-    await page.goForward({ timeout: 5_000 });
+    await page.goForward();
     assert.match(page.url(), /form\.html/, `turn ${turn}`);
   }
   const kept = here.site.of(name, 'shown').filter(({ more }) => more === true);

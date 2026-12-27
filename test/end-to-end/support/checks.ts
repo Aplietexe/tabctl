@@ -1,4 +1,5 @@
 // The words the sets are written in.
+import { LIMIT, SLOWER } from '../../harness/patience.ts';
 import type { Agent, Ask, Said } from './agent.ts';
 import type { Kind } from './browser.ts';
 import type { Bench } from './bench.ts';
@@ -12,8 +13,6 @@ export interface SetOptions {
   readonly clock?: boolean;
   /** Nothing else runs meanwhile: it measures moments, and a busy computer makes them longer. */
   readonly quiet?: boolean;
-  /** Single messages between the browser and the program can be held or dropped: `bench.gate`. */
-  readonly gate?: boolean;
   /** How many of its checks run at the same time. */
   readonly atOnce?: number;
   /** More for the browser's command line. */
@@ -93,7 +92,13 @@ export function check(
   run: (t: Test) => Promise<void>,
   o: { alone?: boolean; within?: number; only?: Kind } = {},
 ): Check {
-  return { name, run, alone: o.alone ?? false, within: o.within ?? 60_000, ...(o.only && { only: o.only }) };
+  return {
+    name,
+    run,
+    alone: o.alone ?? false,
+    within: Math.max(LIMIT.timeout, SLOWER * (o.within ?? 0)),
+    ...(o.only && { only: o.only }),
+  };
 }
 
 /** A text as it stands in a script. */

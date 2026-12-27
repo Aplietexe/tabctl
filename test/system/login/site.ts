@@ -3,6 +3,7 @@
 // uni.localhost and evil.localhost are two sites, and both count as secure, because they are on this machine.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { until } from '../../harness/outside.ts';
+import { note } from '../../harness/record.ts';
 
 export type Host = `${'uni' | 'www.uni' | 'evil' | 'shop' | 'bare'}.localhost` | 'uni.test';
 export interface Got {
@@ -57,8 +58,11 @@ export class LoginSite {
     const fields = Object.fromEntries(new URLSearchParams(body));
     const page = url.searchParams.get('page') ?? '';
     if (request.method === 'POST') this.got.push({ host: url.hostname, path: url.pathname, page, fields });
-    const answer = this.#pages[url.pathname];
-    const text = await answer?.(url, fields);
+    const about = `${request.method} ${url.hostname}${url.pathname}${url.search} ${body}`;
+    note('site', about);
+    const since = Date.now();
+    const text = await this.#pages[url.pathname]?.(url, fields);
+    if (Date.now() - since > 100) note('site', `answers after ${Date.now() - since} ms: ${about}`);
     const type = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' };
     // {{evil}}, {{uni}}: the same server under another name
     const names = (all: string, name: string): string =>

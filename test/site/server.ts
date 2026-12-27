@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { until } from '../harness/outside.ts';
+import { note } from '../harness/record.ts';
 
 const HERE = new URL('./', import.meta.url);
 const TYPES: Readonly<Record<string, string>> = {
@@ -53,9 +54,11 @@ export class Site {
       let body = '';
       for await (const piece of request) body += String(piece);
       this.said.push(JSON.parse(body) as Said);
+      note('page', `says ${body}`);
       response.writeHead(204, { 'access-control-allow-origin': '*' }).end();
       return;
     }
+    note('site', `${request.method} ${request.headers.host}${request.url}`);
     if (url.pathname === '/go') {
       response.writeHead(302, { location: url.searchParams.get('to') ?? '/' }).end();
       return;

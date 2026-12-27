@@ -43,8 +43,8 @@ test('the window of the person covers all others', LIMIT, async () => {
 /** The buttons look different under the mouse, so the page has to be drawn each time. */
 async function click(page: Page): Promise<void> {
   for (let round = 0; round < 3; round++) {
-    await page.locator('#count').click({ timeout: 5_000 });
-    await page.locator('#save').hover({ timeout: 5_000 });
+    await page.locator('#count').click();
+    await page.locator('#save').hover();
   }
   await page.mouse.wheel(0, 50);
   assert.equal(await page.locator('#count').textContent(), '3');

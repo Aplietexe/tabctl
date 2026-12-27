@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { openAnotherApp } from '../../harness/hands.ts';
 import { until } from '../../harness/outside.ts';
 import { cornerOfFront, seen } from './observed.ts';
-import { oneWorld } from './start.ts';
+import { oneWorld, SLOWER } from './start.ts';
 
 const skip = process.platform === 'linux' && 'No desktop of Linux tells every program which app is in front.';
 const here = skip ? undefined : oneWorld('observe.html?page=hand');
@@ -28,7 +28,7 @@ const TIMES = 4;
 for (const [moment, inFront] of Object.entries(MOMENTS))
   test(
     `who goes to the browser right after an agent opened a tab stays there: ${moment}`,
-    { timeout: 180_000, skip },
+    { timeout: 180_000 * SLOWER, skip },
     async () => {
       assert.ok(here);
       const { agent, site } = here;

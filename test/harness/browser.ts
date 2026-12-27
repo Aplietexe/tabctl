@@ -12,6 +12,8 @@ import { type Host, startHost } from './channel-test-host.ts';
 import { type Display, startDisplay } from './display.ts';
 import { comesToFront } from './hands.ts';
 import { Outside, type Target, until } from './outside.ts';
+import { SLOW } from './patience.ts';
+import { pauseProcesses } from './slow.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '../..');
@@ -185,6 +187,7 @@ export class TestBrowser {
     const { Browser } = await until('the browser answers', () => this.outside.version(), 30_000);
     // Vivaldi updates itself while it runs, and the next start is another version.
     console.log(`${this.kind} on ${Browser}`);
+    if (SLOW !== undefined && browser.pid) pauseProcesses(browser.pid, SLOW);
     // Chrome forgets extensions that came over the pipe when it ends. What they had saved stays.
     if (this.kind === 'chrome') for (const folder of [this.extension, others]) await this.#load(folder);
     if (this.kind === 'chrome' && !again) {

@@ -4,6 +4,7 @@ import { type ChildProcess, execFile, execFileSync, spawn, spawnSync } from 'nod
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { until } from './outside.ts';
+import { note } from './record.ts';
 
 export interface Hands {
   /** In points of the screen, which pages count in too. */
@@ -55,6 +56,7 @@ export function handsOnLinux(env: Readonly<Record<string, string>>): Hands {
       execFile(program, args, options, (error, text) => (error ? fail(error) : done(text.trim()))),
     );
   const x = async (...args: readonly string[]): Promise<void> => {
+    note('hands', args.join(' '));
     await run('xdotool', ...args);
   };
   return {
@@ -123,6 +125,7 @@ class Helper {
 export function handsOfHelper(): { readonly hands: Hands; stop(): void } {
   const helper = new Helper();
   const does = async (what: string, ...args: readonly (string | number)[]): Promise<void> => {
+    note('hands', [what, ...args].join(' '));
     await helper.ask(what, ...args);
   };
   const key = (name: string): string => `${SHIFTED.test(name) ? 'shift' : 'plain'}:${name === ' ' ? 'Space' : name}`;

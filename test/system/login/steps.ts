@@ -1,6 +1,7 @@
 // Runs login() again and again, and lets something happen before each command that it sends to the browser: at the first
 // one in the first run, at the second one in the second, until all is sent. So it happens at every single step there is,
-// and none is left to luck.
+// and none is left to luck. While login() waits it looks at the page again and again. Of looks at the same page that ask
+// the same, only the first is a step: how many there are depends on the computer, and each run takes some seconds.
 import assert from 'node:assert/strict';
 import { Channel } from '../../../src/program/channel.ts';
 import type { Op, Ops } from '../../../src/shared/channel.ts';
@@ -36,7 +37,7 @@ interface Hold {
   readonly goes: Promise<unknown>;
 }
 /** Called before the command goes to the browser. */
-const holds = new Map<TabId, (method: string) => Hold>();
+const holds = new Map<TabId, (method: string, asks: string) => Hold>();
 /** In Vivaldi whatever goes out last has the keyboard, so no input may overtake what is held back for another tab. */
 let input: Promise<unknown> = Promise.resolve();
 const send = Reflect.get(Channel.prototype, 'ask');
@@ -47,7 +48,10 @@ Channel.prototype.ask = async function <O extends Op>(
 ): Promise<Ops[O]['get']> {
   if (op === 'cdp' && 'tab' in give && 'method' in give) {
     const isOfLogin = /^(Runtime\.(evaluate|callFunctionOn)|Input\.|DOM\.|Page\.createIsolatedWorld)/.test(give.method);
-    const hold = isOfLogin ? holds.get(give.tab)?.(give.method) : undefined;
+    const { functionDeclaration, expression } = give.params;
+    const hold = isOfLogin
+      ? holds.get(give.tab)?.(give.method, JSON.stringify(functionDeclaration ?? expression ?? null))
+      : undefined;
     if (give.method.startsWith('Input.')) await (input = Promise.allSettled([input, hold?.change]));
     await hold?.goes;
   }
@@ -79,9 +83,14 @@ export async function atEveryStep(here: World, change: Change, judge: (ran: Ran)
       let changing: ReturnType<Change['run']> | undefined;
       const { promise: silence, reject: endSilence } = Promise.withResolvers<never>();
       silence.catch(() => {});
-      holds.set(tab, (method) => {
+      const known = new Set<string>();
+      let acts = 0;
+      holds.set(tab, (method, asks) => {
         const isAfter = change.after === undefined || here.site.sent(name).some(({ path }) => path === change.after);
-        if (isAfter && (change.only?.test(method) ?? true)) count++;
+        if (method.startsWith('Input.') || /found\.(fill|press)/.test(asks)) acts++;
+        const look = `${here.site.sent(name).length} ${acts} ${method} ${asks}`;
+        if (isAfter && !known.has(look) && (change.only?.test(method) ?? true)) count++;
+        known.add(look);
         if (count === step && !changing && !here.site.isLeft(name)) {
           at = method;
           changing = change.run(session, name, tab);

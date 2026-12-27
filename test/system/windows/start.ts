@@ -12,7 +12,7 @@ import type { Options } from '../../harness/browser.ts';
 import { until } from '../../harness/outside.ts';
 import { oneWorld, type World } from '../browser-side/start.ts';
 
-export { KIND, LIMIT, VIVALDI } from '../browser-side/start.ts';
+export { KIND, LIMIT, SLOWER, VIVALDI } from '../browser-side/start.ts';
 
 export interface WindowsWorld extends World {
   readonly told: Fact[];

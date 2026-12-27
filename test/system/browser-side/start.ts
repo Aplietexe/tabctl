@@ -1,7 +1,7 @@
 // What the checks of the browser side share: a browser with the test itself as the program, and pages that tell the
 // server what happened to them.
 import assert from 'node:assert/strict';
-import { after, afterEach, before, type TestContext } from 'node:test';
+import { after, before } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { BrowserKind, TabId } from '../../../src/shared/names.ts';
 import { type Agent, startAgent } from '../../harness/agent.ts';
@@ -9,12 +9,13 @@ import type { Options } from '../../harness/browser.ts';
 import type { Entry } from '../../harness/gate.ts';
 import { fits } from '../../harness/imitation-log.ts';
 import { until } from '../../harness/outside.ts';
+import { LIMIT } from '../../harness/patience.ts';
+import { recordFailures } from '../../harness/record.ts';
 import { Site } from '../../site/server.ts';
 
 export const KIND: BrowserKind = process.env['TABCTL_TEST_BROWSER'] === 'vivaldi' ? 'vivaldi' : 'chrome';
 export const VIVALDI = KIND === 'vivaldi';
-/** For each check. Only what is broken takes this long. The Windows and the macOS for tests are several times slower. */
-export const LIMIT = { timeout: process.platform === 'linux' ? 20_000 : 60_000 };
+export { LIMIT, SOON_MS, SLOWER } from '../../harness/patience.ts';
 
 export interface World {
   agent: Agent;
@@ -87,44 +88,22 @@ function likeTheImitation(log: readonly Entry[]): void {
 /** One browser for a whole file. `front`: the page that the person looks at. `ready`: for what needs the browser first. */
 export function oneWorld(front = 'form.html?page=person', ready?: (here: World) => void, options?: Options): World {
   const here = {} as World;
-  let logged = 0;
-  // the first start on a new Windows takes half a minute
-  before(
+  before(async () => {
+    Object.defineProperties(here, Object.getOwnPropertyDescriptors(await world(front, options)));
+    ready?.(here);
+  }, LIMIT);
+  recordFailures(
+    () => here.agent?.test,
     async () => {
-      Object.defineProperties(here, Object.getOwnPropertyDescriptors(await world(front, options)));
-      ready?.(here);
-    },
-    { timeout: 120_000 },
-  );
-  afterEach(async (test) => {
-    if (!here.agent) return;
-    const { log, events } = here.agent;
-    if (!(test as TestContext & { passed?: boolean }).passed) {
-      const telling = log
-        .slice(logged)
-        .filter(({ kind, method = '' }) => kind !== 'reply' && !/creencast/.test(method));
-      const words = here.agent.test.host.log().flatMap(({ message }) => ('error' in message ? [message] : []));
-      const lines = telling.slice(-60).map(({ to, kind, tab, method, id }) => {
-        const why = kind === 'refusal' ? `: ${words.findLast(({ reply }) => reply === id)?.error}` : '';
-        return `${to[0]} ${tab ?? ''} ${method ?? kind}${why}`;
-      });
-      console.log(
-        `${lines.join('\n')}\nevents: ${events
-          .slice(-15)
-          .map((event) => JSON.stringify(event))
-          .join('\n')}`,
-      );
       const windows = `chrome.windows.getAll({ populate: true }).then((all) => all.map(({ id, focused, state, type, tabs }) =>
         [id, focused, state, type, tabs.length, tabs.find((tab) => tab.active)?.url].join()).join(' '))`;
-      console.log('windows:', await here.inExtension(windows).catch(String), here.agent.test.errors());
       // When keys or clicks went astray, another app may have been there.
-      const inFront = await here.agent.test.display.hands
-        .appsInFront(() => new Promise((later) => setTimeout(later, 300)))
-        .catch(String);
-      console.log('in front:', inFront);
-    }
-    logged = log.length;
-  });
+      const inFront = () =>
+        here.agent.test.display.hands.appsInFront(() => new Promise((later) => setTimeout(later, 300)));
+      const said = [await here.inExtension(windows), await inFront().catch(String)].map((one) => JSON.stringify(one));
+      return `windows: ${said[0]}\nin front: ${said[1]}`;
+    },
+  );
   after(async () => {
     here.site?.stop();
     const log = here.agent?.test.host.log() ?? [];

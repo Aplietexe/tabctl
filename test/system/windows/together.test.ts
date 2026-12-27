@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { until } from '../../harness/outside.ts';
 import type { TabId } from '../../../src/shared/names.ts';
-import { windowsWorld } from './start.ts';
+import { SLOWER, windowsWorld } from './start.ts';
 
 const here = windowsWorld();
 const address = (count: number): string =>
@@ -20,10 +20,10 @@ const persons = async (url: string): Promise<TabId> =>
 const statusOf = (tab: TabId): Promise<unknown> =>
   here.inExtension(`chrome.tabs.get(${tab}).then(({ status, url }) => url ? status : 'nothing')`);
 
-test('every page finishes loading, also those of the person', { timeout: 300_000 }, async () => {
+test('every page finishes loading, also those of the person', { timeout: 300_000 * SLOWER }, async () => {
   const agents = await Promise.all(Array.from({ length: 6 }, () => here.agent.open('about:blank')));
   for (let round = 0; round < 12; round++) {
-    const loading = agents.map((page, count) => page.goto(address(count + round), { timeout: 40_000 }));
+    const loading = agents.map((page, count) => page.goto(address(count + round)));
     const tabs = await Promise.all([0, 1, 2].map((count) => persons(address(count))));
     const ends = await Promise.allSettled(loading);
     assert.deepEqual(

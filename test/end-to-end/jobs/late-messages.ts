@@ -27,7 +27,7 @@ async function begin(t: Test, tab: string, code: string) {
 const textOf = (said: string | { readonly text: string }): string => (typeof said === 'string' ? said : said.text);
 
 export const lateMessages = set('late-messages', {
-  options: { atOnce: 1, gate: true },
+  options: { atOnce: 1 },
   pages: {
     '/shop': page(
       'Shop',

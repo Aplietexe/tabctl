@@ -216,7 +216,7 @@ test(
 );
 
 // Vivaldi gives up to a third of the events to the page around the frame then, and says nothing of it.
-test('other tabs open and close meanwhile: each click in a frame arrives there', { timeout: 60_000 }, async () => {
+test('other tabs open and close meanwhile: each click in a frame arrives there', LIMIT, async () => {
   const name = here.name();
   const page = await here.agent.open(here.site.url(`observe.html?page=${name}`));
   const both = await sides(name);
@@ -254,7 +254,7 @@ const PLACES = {
   'of another zoom': 'left: 300px; top: 40px; zoom: 1.3',
 };
 
-test('wherever a frame lies, the mouse is where the browser itself would have it', { timeout: 60_000 }, async () => {
+test('wherever a frame lies, the mouse is where the browser itself would have it', LIMIT, async () => {
   const name = here.name();
   const page = await here.agent.open(here.site.url(`observe.html?page=${name}`));
   const both = await sides(name);
