@@ -24,9 +24,10 @@ let last: Promise<unknown> = Promise.resolve();
 /** One after the other: many tabs at once would take the computer from the person. */
 export function pdfOf(browser: Browser, copy: Copy): Promise<Buffer> {
   const made = last.then(async () => {
-    const first = make(browser, copy);
-    const both = async (): Promise<Buffer> => Promise.any([first, make(browser, copy)]);
-    const pdf = (await soon(AGAIN_MS, first)) ?? (await soon(MOST - AGAIN_MS, both()));
+    using tabs = new DisposableStack();
+    const attempt = (): Promise<Buffer> => make(browser, copy, tabs);
+    const first = attempt();
+    const pdf = (await soon(AGAIN_MS, first)) ?? (await soon(MOST - AGAIN_MS, Promise.any([first, attempt()])));
     if (!pdf) throw Error('The PDF was not ready in time.');
     return pdf;
   });
@@ -34,8 +35,11 @@ export function pdfOf(browser: Browser, copy: Copy): Promise<Buffer> {
   return made;
 }
 
-async function make(browser: Browser, { html, url }: Copy): Promise<Buffer> {
+async function make(browser: Browser, { html, url }: Copy, tabs: DisposableStack): Promise<Buffer> {
   const { tab } = await browser.call('create', {});
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => void browser.call('close', { tab }).catch(() => {}));
+  tabs.use(cleanup);
   const cdp = (method: string, params: JsonObject = {}): Promise<JsonObject> =>
     command(browser, tab, null, method, params);
   const loaded = Promise.withResolvers<void>();
@@ -44,6 +48,7 @@ async function make(browser: Browser, { html, url }: Copy): Promise<Buffer> {
     if (event.method === 'Fetch.requestPaused') void serve(event.params);
     if (event.method === 'Page.loadEventFired') loaded.resolve();
   });
+  cleanup.defer(off);
   let served = false;
   const serve = (params: JsonObject): Promise<unknown> => {
     const requestId = textIn(params, 'requestId');
@@ -56,25 +61,20 @@ async function make(browser: Browser, { html, url }: Copy): Promise<Buffer> {
       body: Buffer.from(html).toString('base64'),
     }).catch(() => {});
   };
-  try {
-    await browser.call('attach', { tab, agents: true });
-    const address = /^https?:/.test(url) ? url : NOWHERE;
-    // By rule. The older command counts for the whole process, and a tab of the person can be in it.
-    const offline = { urlPattern: '', offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 };
-    await Promise.all([
-      cdp('Page.enable'),
-      cdp('Emulation.setScriptExecutionDisabled', { value: true }),
-      cdp('Network.enable'),
-      cdp('Network.setBypassServiceWorker', { bypass: true }),
-      cdp('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: [offline] }),
-      cdp('Fetch.enable', { patterns: [{ urlPattern: '*' }] }),
-    ]);
-    const { errorText } = await cdp('Page.navigate', { url: address });
-    if (typeof errorText === 'string') throw Error(errorText);
-    await soon(LOADS, loaded.promise);
-    return Buffer.from(textIn(await cdp('Page.printToPDF', { preferCSSPageSize: true }), 'data'), 'base64');
-  } finally {
-    off();
-    void browser.call('close', { tab }).catch(() => {});
-  }
+  await browser.call('attach', { tab, agents: true });
+  const address = /^https?:/.test(url) ? url : NOWHERE;
+  // By rule. The older command counts for the whole process, and a tab of the person can be in it.
+  const offline = { urlPattern: '', offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 };
+  await Promise.all([
+    cdp('Page.enable'),
+    cdp('Emulation.setScriptExecutionDisabled', { value: true }),
+    cdp('Network.enable'),
+    cdp('Network.setBypassServiceWorker', { bypass: true }),
+    cdp('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: [offline] }),
+    cdp('Fetch.enable', { patterns: [{ urlPattern: '*' }] }),
+  ]);
+  const { errorText } = await cdp('Page.navigate', { url: address });
+  if (typeof errorText === 'string') throw Error(errorText);
+  await soon(LOADS, loaded.promise);
+  return Buffer.from(textIn(await cdp('Page.printToPDF', { preferCSSPageSize: true }), 'data'), 'base64');
 }
