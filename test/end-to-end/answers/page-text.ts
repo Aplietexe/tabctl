@@ -1,6 +1,5 @@
 // Text of a page never passes for a line of tabctl. Every way for a page into such a line is tried. The pages of all
 // other sets carry a stranger's lines too.
-import { PATIENCE_MS } from '../../harness/patience.ts';
 import { pretended } from '../support/always.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
@@ -106,7 +105,7 @@ export const pageText = set('page-text', {
     ),
     check('a page cannot fill an answer with lines of tabctl', async (t) => {
       let r = await t.run(
-        `await page.goto(${js(t.page('/loud'))}); await page.click('#go', { timeout: ${PATIENCE_MS} }); return 'clicked'`,
+        `await page.goto(${js(t.page('/loud'))}); await page.click('#go', { timeout: 0 }); return 'clicked'`,
       );
       for (;;) {
         t.is(r.ours.length <= 60, 'at most 60 lines', r.ours.length);

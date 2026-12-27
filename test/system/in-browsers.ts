@@ -21,6 +21,7 @@ interface Round {
 }
 interface Outcome {
   readonly count: number;
+  readonly skipped: number;
   readonly failed: readonly { readonly name: string; readonly why: unknown }[];
 }
 
@@ -62,6 +63,7 @@ async function runOne(
 ): Promise<Outcome & { said: string }> {
   const failed: { name: string; why: unknown }[] = [];
   let count = 0;
+  let skipped = 0;
   let said = '';
   const stream = run({
     files: [file],
@@ -79,7 +81,10 @@ async function runOne(
   for await (const { type, data } of stream) {
     if (type === 'test:stdout' || type === 'test:stderr') said += data.message;
     // Of the file: without it, of all files, and then a file without a check counts as one.
-    if (type === 'test:summary' && data.file) count += data.counts.tests - data.counts.skipped - data.counts.todo;
+    if (type === 'test:summary' && data.file) {
+      count += data.counts.tests;
+      skipped += data.counts.skipped + data.counts.todo;
+    }
     if (type === 'test:fail') {
       const { error } = data.details;
       if ('failureType' in error && error.failureType === 'subtestsFailed') continue;
@@ -87,7 +92,7 @@ async function runOne(
     }
   }
   if (count === 0 && failed.length === 0 && !name) failed.push({ name: path.basename(file), why: 'No check ran.' });
-  return { count, failed, said };
+  return { count: count - skipped, skipped, failed, said };
 }
 
 export async function runFiles(folder: string): Promise<void> {
@@ -98,12 +103,14 @@ export async function runFiles(folder: string): Promise<void> {
   const work = async (): Promise<void> => {
     for (let round = left.pop(); round; round = left.pop()) {
       const began = Date.now();
-      const { count: own, failed, said } = await runOne(round, name, slow);
-      if (own === 0 && failed.length === 0) continue;
+      const { count: own, skipped, failed, said } = await runOne(round, name, slow);
+      if (own === 0 && skipped === 0 && failed.length === 0) continue;
       count += own;
       const { kind, file, number } = round;
       const seed = slow === undefined ? '' : ` --slow ${slow + number - 1}`;
-      const of = failed.length ? `${failed.length} of ${own} failed` : `${own}`;
+      const of = failed.length ? `${failed.length} failed` : `${own}`;
+      const state = failed.length ? 'FAIL' : own ? 'ok  ' : 'skip';
+      const omitted = skipped ? `, ${skipped} skipped` : '';
       const took = `${Math.round((Date.now() - began) / 1000)} s`;
       // Only what failed is worth reading.
       if (failed.length) console.log(said);
@@ -113,7 +120,7 @@ export async function runFiles(folder: string): Promise<void> {
         const known = failures.get(`${kind}: ${one.name}`);
         failures.set(`${kind}: ${one.name}`, { times: (known?.times ?? 0) + 1, why: why.split('\n')[0] ?? '' });
       }
-      console.log(`${failed.length ? 'FAIL' : 'ok  '} ${kind} ${path.basename(file)}${seed}: ${of}, ${took}`);
+      console.log(`${state} ${kind} ${path.basename(file)}${seed}: ${of}${omitted}, ${took}`);
     }
   };
   await Promise.all(Array.from({ length: Math.min(together, rounds.length) }, work));
