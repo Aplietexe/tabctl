@@ -1,5 +1,5 @@
 import { seemInFront } from './debug.ts';
-import { isPersonIn, markAgents, mayCome, visited } from './focus.ts';
+import { isPersonIn, markAgents, makingIn, visited } from './focus.ts';
 
 const OUR_PAGE = chrome.runtime.getURL('agents.html');
 
@@ -36,10 +36,10 @@ async function personsWindow(agents: number): Promise<number | undefined> {
 /** Puts a tab into the agents' window without that window coming over the person's. */
 export async function makeTab(url: string, agents: number, at: number = -1): Promise<chrome.tabs.Tab> {
   const beside = (await isVivaldi()) ? await personsWindow(agents) : undefined;
-  // Vivaldi brings that window to the front, up to half a second later.
-  if (beside !== undefined) mayCome(beside, 1_000);
-  const tab = await chrome.tabs.create({ url, windowId: beside ?? agents, active: false });
-  if (beside !== undefined && tab.id !== undefined) await chrome.tabs.move(tab.id, { windowId: agents, index: at });
+  const make = (windowId: number) => chrome.tabs.create({ url, windowId, active: false });
+  if (beside === undefined) return make(agents);
+  const tab = await makingIn(beside, () => make(beside));
+  if (tab.id !== undefined) await chrome.tabs.move(tab.id, { windowId: agents, index: at });
   return tab;
 }
 

@@ -39,7 +39,7 @@ Object.assign(globalThis, { chrome: api() });
 
 interface Focus {
   listen(): void;
-  mayCome(window: number, ms: number): void;
+  makingIn<T>(window: number, make: () => Promise<T>): Promise<T>;
   markAgents(window: number): void;
   onPerson(listener: () => void): void;
   onFocus(listener: (window: number, at: number) => void): void;
@@ -174,18 +174,38 @@ test('the person can go to the window of the agents, once it has opened', async 
   assert.deepEqual([brought, here], [[], 1]);
 });
 
-test('who goes to another window stays there, though a tab is being made in the one they were in', async () => {
-  focus.mayCome(LEFT, 1_000);
-  await comes(RIGHT);
-  assert.deepEqual([brought, here], [[], 1]);
-  await pass(60);
-  await comes(LEFT);
-  assert.deepEqual([brought, here], [[RIGHT], 1]);
-});
+/** A tab is made in this window. Gives what ends that. */
+function making(window: number): () => Promise<void> {
+  const made = Promise.withResolvers<void>();
+  void focus.makingIn(window, () => made.promise);
+  return async () => {
+    made.resolve();
+    await settle();
+  };
+}
 
-test('who comes back from there after half a second is not sent away again', async () => {
-  focus.mayCome(LEFT, 1_000);
+for (const [when, ends] of [
+  ['while', false],
+  ['right after', true],
+] as const)
+  test(`who goes to another window stays there, when the one they were in comes to the front ${when} a slow browser makes a tab there`, async () => {
+    const end = making(LEFT);
+    await comes(RIGHT);
+    assert.deepEqual([brought, here], [[], 1]);
+    await pass(5_000);
+    if (ends) {
+      await end();
+      await pass(60);
+    }
+    await comes(LEFT);
+    assert.deepEqual([brought, here], [[RIGHT], 1]);
+    await end();
+  });
+
+test('who comes back a moment after the tab is made is not sent away again', async () => {
+  const end = making(LEFT);
   await comes(RIGHT);
+  await end();
   await pass(600);
   await comes(LEFT);
   assert.deepEqual([brought, here], [[], 2]);
@@ -199,11 +219,12 @@ test('the front that is on its way back does not take the person out of the wind
   assert.deepEqual(brought, [LEFT, RIGHT]);
 });
 
-test('who comes back to the window they were in is noticed, also right after a tab was made there', async () => {
-  focus.mayCome(LEFT, 1_000);
+test('who comes back to the window they were in is noticed, also while a tab is made there', async () => {
+  const end = making(LEFT);
   await comes(NONE);
   await comes(LEFT);
   assert.deepEqual([brought, here], [[], 1]);
+  await end();
 });
 
 test('that the front was given back is not taken for the person', async () => {

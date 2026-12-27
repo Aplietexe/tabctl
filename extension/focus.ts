@@ -15,13 +15,29 @@ const agents = new Set<number>();
 const comes = new Map<number, { readonly from: number; readonly until: number }>();
 /** Once when it is made, and once more when the system shows it. A busy computer took 663 ms from one to the other. */
 const OPENING_MS = 3_000;
-/** On a busy computer the focus came 0.47 s after a tab began to be made. Nobody leaves a window and is back so soon. */
+/** The focus can still be on its way to a window that the person has left since. Nobody leaves one and is back so soon. */
 const SOON_MS = 500;
 
 export const isPersonIn = (window: number): boolean => window === persons[0];
 export const visited = (): readonly number[] => persons.filter((window) => !agents.has(window));
 
-export function mayCome(window: number, ms: number): void {
+/**
+ * Tabs that the browser makes for an agent in a window of the person's. That brings the window to the front when the tab is
+ * there: 5 ms later, or 0.37 s on a busy computer. Making it can take a second itself.
+ */
+const made = new Set<{ readonly window: number; until: number }>();
+export async function makingIn<T>(window: number, make: () => Promise<T>): Promise<T> {
+  const one = { window, until: Infinity };
+  made.add(one);
+  try {
+    return await make();
+  } finally {
+    one.until = Date.now() + SOON_MS;
+    setTimeout(() => made.delete(one), SOON_MS);
+  }
+}
+
+function mayCome(window: number, ms: number): void {
   const now = Date.now();
   comes.set(window, { from: now, until: Math.max(comes.get(window)?.until ?? 0, now + ms) });
 }
@@ -73,6 +89,7 @@ async function sendBack(): Promise<void> {
 function isOurDoing(window: number): boolean {
   const now = Date.now();
   if (isPersonIn(window)) return now < returning;
+  if ([...made].some((one) => one.window === window && now < one.until)) return true;
   const coming = comes.get(window);
   if (!coming || now >= coming.until) return false;
   // One of their own they can have left since, and be coming back.
