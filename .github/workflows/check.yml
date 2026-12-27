@@ -72,7 +72,7 @@ jobs:
       - *pins
       - *node
       - *packages
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool wmctrl x11-utils openbox faketime xfsprogs btrfs-progs openssh-server
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool wmctrl x11-utils openbox faketime acl xfsprogs btrfs-progs openssh-server
       - run: |
           curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o "$RUNNER_TEMP/chrome.deb"
           sudo apt-get install -y -qq "$RUNNER_TEMP/chrome.deb"
@@ -81,8 +81,9 @@ jobs:
           sudo ln -sf "$(command -v node)" /usr/local/bin/node
           sudo env "PATH=$PATH" npm install --global --prefix /usr/local @anthropic-ai/claude-code @openai/codex
           sudo ln -s /opt/microsoft/powershell/7 /opt/pwsh
-          # GitHub gives everybody the folder of its own user.
+          # GitHub gives everybody the folder of its own user, and lets that user write in the folders of all.
           sudo sed -i '/^XDG_CONFIG_HOME=/d' /etc/environment
+          sudo setfacl -k /home
       - run: set -- ${{ matrix.program }}; node "test/system/$1.ts" "${@:2}"
         env: { TABCTL_THROWAWAY: '1' }
   browsers:

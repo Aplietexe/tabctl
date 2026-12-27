@@ -42,6 +42,8 @@ export class Stage {
     mkdirSync(path.join(work, 'releases'));
     const me = execFileSync('id', ['-un'], { encoding: 'utf8' }).trim();
     const store = await newStore(path.join(work, 'disks'), me);
+    // Without it no server for SSH starts.
+    await sudo('mkdir', '-p', '/run/sshd');
     return new Stage(work, { kind, store, halts, repository }, await startSite(), pairs);
   }
 
@@ -55,7 +57,6 @@ export class Stage {
 
   /** `old`: what every machine has at first. */
   async setUp(old: string): Promise<void> {
-    await sudo('mkdir', '-p', '/run/sshd');
     await sudo('chmod', '-R', 'a+rX', this.#world.repository, this.releases);
     await Promise.all(this.pairs.map((pair) => pair.setUp(old, `${this.site.url}/page`)));
   }
