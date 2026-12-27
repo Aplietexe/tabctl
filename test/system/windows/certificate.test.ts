@@ -101,7 +101,13 @@ function look(): { windows: number; front: string } {
     front: xdotool('getactivewindow', 'getwindowname'),
   };
 }
-const screen = (): Promise<ReturnType<typeof look>> => until('the screen is seen', look);
+/** Not before the person's window, the first one, is in front: that of the agents has it for a moment when it opens. */
+const screen = (): Promise<ReturnType<typeof look>> =>
+  until('the person has the front', async () => {
+    const isIn = await here.inExtension('chrome.windows.getAll().then(([{ focused }]) => focused)');
+    const now = look();
+    return isIn === true && !now.front.startsWith("Agents' window") && now;
+  });
 
 async function told(page: Page, start: ReturnType<typeof look>): Promise<void> {
   const [fact] = await here.fact(page, 'only a person');

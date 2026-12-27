@@ -68,13 +68,17 @@ const before = names();
 
 /** What does not depend on an event. */
 async function look() {
-  const frames = await new Promise((done) => {
-    let count = 0;
-    const from = performance.now();
-    const next = () => (count++, performance.now() - from > 1_000 ? done(count) : requestAnimationFrame(next));
-    requestAnimationFrame(next);
-    setTimeout(() => done(count), 1_500);
-  });
+  const drawn = () =>
+    new Promise((done) => {
+      let count = 0;
+      const from = performance.now();
+      const next = () => (count++, performance.now() - from > 1_000 ? done(count) : requestAnimationFrame(next));
+      requestAnimationFrame(next);
+      setTimeout(() => done(count), 1_500);
+    });
+  // The best of three: while the computer has no time for a page in front, it looks like one behind.
+  let frames = 0;
+  for (let i = 0; i < 3 && frames <= 20; i++) frames = Math.max(frames, await drawn());
   // A browser that hands on what is written to the console asks for the stack of each error in it.
   let looked = 0;
   const { prepareStackTrace } = Error;

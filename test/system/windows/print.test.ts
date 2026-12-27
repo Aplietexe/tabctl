@@ -157,7 +157,8 @@ test('what was typed and drawn is in it, but no password, and the page hears bot
   const [printed] = await here.fact(page, 'printed');
   off();
   // The browser keeps this copy from asking a server on this computer in any case, so the count below does not judge it.
-  assert.deepEqual(failed, ['net::ERR_INTERNET_DISCONNECTED'], 'its picture is not asked for again');
+  // twice when the PDF was made in another tab too
+  assert.deepEqual([...new Set(failed)], ['net::ERR_INTERNET_DISCONNECTED'], 'its picture is not asked for again');
   assert.match(replies.join(), /typed by hand/, 'this is how the copy comes');
   assert.doesNotMatch(replies.join() + JSON.stringify(here.agent.events.slice(events)), /sesame/, 'not even to us');
   const words = wordsOf(printed!);

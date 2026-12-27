@@ -57,11 +57,15 @@ for (const more of ['', '&listens'])
         assert.deepEqual(isBehind ? { ...own, got: 'waits' } : own, all, what);
       }
       // What nobody can know unless code of the page runs is told all the same.
-      const facts = here.factsOf(here.tabOf(page)).map((fact) => {
-        if (fact.is !== 'only a person') return fact.is;
-        return `${fact.asks}${fact.waits ? ' waits' : ''}`;
-      });
-      assert.deepEqual([...new Set(facts)].toSorted(), ['passkey', 'permission', 'screen waits']);
+      const facts = (): string[] => {
+        const all = here.factsOf(here.tabOf(page)).map((fact) => {
+          if (fact.is !== 'only a person') return fact.is;
+          return `${fact.asks}${fact.waits ? ' waits' : ''}`;
+        });
+        return [...new Set(all)].toSorted();
+      };
+      await until('it is told', () => facts().length >= 3).catch(() => {});
+      assert.deepEqual(facts(), ['passkey', 'permission', 'screen waits']);
       await page.close();
       await here.agent.browser.close(tab);
     },

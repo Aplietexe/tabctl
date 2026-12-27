@@ -275,7 +275,8 @@ export const isolation = set('isolation', {
       );
       t.is(!r.ok, 'it is refused', r.text);
       t.has(r.text, /page|tab/i, 'with a reason');
-      await t.run(`await page.click('#go'); await page.reload(); await page.click('#go'); await sleep(300)`, {
+      const goes = `await Promise.all([page.waitForResponse(/data/), page.click('#go')]); await sleep(300)`;
+      await t.run(`${goes}; await page.reload(); await page.click('#go'); await sleep(300)`, {
         tab: other.tab,
       });
       t.is(probes(t).length === 2 && probes(t).every(untouched), 'another tab has the real year', probes(t));

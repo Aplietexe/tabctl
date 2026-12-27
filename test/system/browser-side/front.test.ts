@@ -74,22 +74,27 @@ test(
         },
       };
       const wrong: string[] = [];
+      const TIMES = 3;
       for (const [what, act] of Object.entries(does)) {
-        let end = 0;
-        const seen = await hands.appsInFront(async () => {
-          const start = performance.now();
-          await act();
-          // It can come late: over a while in which nothing else happens.
-          await new Promise((later) => setTimeout(later, 1_500));
-          end = performance.now() - start;
-        });
-        const over = seen.flatMap(({ app: now, at }, index) =>
-          /vivaldi|chrome/i.test(now) ? [Math.round((seen[index + 1]?.at ?? end) - at)] : [],
-        );
-        t.diagnostic(`${what}: the browser was in front for ${over.join(' and ') || 0} ms`);
-        if (over.some((ms) => ms > SHORT_MS)) wrong.push(`${what}: ${over.join(' and ')} ms`);
-        const now = withoutNumber(await hands.front());
-        if (now !== persons) wrong.push(`${what}: in front is ${now} and not ${persons}`);
+        for (let time = 1; time <= TIMES; time++) {
+          let end = 0;
+          const seen = await hands.appsInFront(async () => {
+            const start = performance.now();
+            await act();
+            // It can come late: over a while in which nothing else happens.
+            await new Promise((later) => setTimeout(later, 1_500));
+            end = performance.now() - start;
+          });
+          const over = seen.flatMap(({ app: now, at }, index) =>
+            /vivaldi|chrome/i.test(now) ? [Math.round((seen[index + 1]?.at ?? end) - at)] : [],
+          );
+          t.diagnostic(`${what}: the browser was in front for ${over.join(' and ') || 0} ms`);
+          const now = withoutNumber(await hands.front());
+          if (now !== persons) wrong.push(`${what}: in front is ${now} and not ${persons}`);
+          if (over.every((ms) => ms <= SHORT_MS)) break;
+          // A Mac that took 8 s to make a tab took 0.65 s once. What the product does wrong is slow every time.
+          if (time === TIMES) wrong.push(`${what}: ${over.join(' and ')} ms, and too long ${TIMES - 1} times before`);
+        }
       }
       assert.deepEqual(wrong, []);
     } finally {

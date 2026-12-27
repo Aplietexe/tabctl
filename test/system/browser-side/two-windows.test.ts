@@ -89,6 +89,8 @@ test('who goes to another window of theirs right after an agent opened a tab sta
  */
 async function clickOnce(): Promise<void> {
   const { hands } = here.agent.test.display;
+  // The check before this one can have ended in another window of theirs.
+  await goTo(Number(await here.inExtension('chrome.windows.getAll().then(([{ id }]) => id)')));
   const { x, y } = await cornerOfFront(here, 'left');
   await hands.move(x + 200, y + 55);
   const from = seen(here.site, 'left').length;

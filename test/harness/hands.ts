@@ -72,7 +72,15 @@ export function handsOnLinux(env: Readonly<Record<string, string>>): Hands {
         }),
       ),
     type: (text) => x('type', '--delay', String(KEY_MS), text),
-    front: () => run('xdotool', 'getactivewindow'),
+    front: async () => {
+      // None has the keyboard for a moment when one loses it before the other gets it.
+      for (let left = 20; left > 0; left--) {
+        const window = await run('xdotool', 'getactivewindow').catch(() => undefined);
+        if (window !== undefined) return window;
+        await new Promise((later) => setTimeout(later, 100));
+      }
+      return run('xdotool', 'getactivewindow');
+    },
     cover: async () => {
       await run('wmctrl', '-r', ':ACTIVE:', '-b', 'add,above,fullscreen');
     },
