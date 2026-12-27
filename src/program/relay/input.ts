@@ -168,10 +168,11 @@ export class Input {
   /**
    * A page stands in the browser's print window until then. In Vivaldi that takes the input of all tabs in some cases: the
    * window of one that was opened a moment ago can lie over all of them, and what they are given is thrown away.
+   * Undefined: it lies over its own tab only.
    */
-  prints(until: Promise<unknown>): void {
+  prints(until: Promise<unknown> | undefined): void {
     this.#wentOn = new WeakMap();
-    if (!this.#outside.vivaldi) return;
+    if (!this.#outside.vivaldi || !until) return;
     const over: Promise<unknown> = until.catch(() => {}).then(() => this.#held.delete(over));
     this.#held.add(over);
   }
@@ -200,6 +201,7 @@ export class Input {
     const stops = this.#hasStops(line);
     if (!this.#outside.vivaldi && line.owner === 'person' && !this.#awake.has(line)) await this.#mustBeAwake(line);
     await Promise.all([stops, line.firstDrawing]);
+    if (this.#outside.vivaldi && !ends(params)) await this.#outside.drawn.forInput(line);
     if (this.#outside.vivaldi && !ends(params)) await this.#goesOn(line);
   }
 

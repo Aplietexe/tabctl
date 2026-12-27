@@ -161,8 +161,10 @@ export interface Browser {
   shown(tab: TabId, text: string): void;
   readonly numbers: Numbers;
   callOffInput(tab: TabId): void;
-  /** A page stands in the browser's print window until then. */
-  prints(until: Promise<unknown>): void;
+  /** What has not come into the tab yet never does. */
+  stopLoading(tab: TabId): Promise<void>;
+  /** A page stands in the browser's print window until then. Undefined: that lies over its own tab only. */
+  prints(until: Promise<unknown> | undefined): void;
   inputSent(tab: TabId): number;
   /** Whatever Playwright is asked about a tab waits for this first, if it gives something to wait for. */
   beforeEach(wait: (tab: TabId, method: string) => Promise<unknown> | undefined): void;
@@ -369,6 +371,7 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     vouches: (tab) => relay.trust.vouches(tab),
     shown: (tab, text) => relay.line(tab)?.references.show(text),
     callOffInput: (tab) => relay.callOffInput(tab),
+    stopLoading: (tab) => relay.stopLoading(tab),
     prints: (until) => relay.prints(until),
     inputSent: (tab) => relay.inputSent(tab),
     beforeClosing: (wait) => void (relay.beforeClosing = wait),

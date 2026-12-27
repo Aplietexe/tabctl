@@ -138,12 +138,18 @@ export class Relay implements ConnectOverCDPTransport {
     return line.pastWarning(address);
   }
 
-  prints(until: Promise<unknown>): void {
+  prints(until: Promise<unknown> | undefined): void {
     this.#input.prints(until);
   }
   callOffInput(tab: TabId): void {
     const line = this.#lines.get(tab);
     if (line) this.#input.callOff(line);
+  }
+  /** What has not come into the tab yet never does. */
+  async stopLoading(tab: TabId): Promise<void> {
+    this.#visits.callOff(tab);
+    const line = this.#lines.get(tab);
+    await line?.whenConnected(() => line.cdp('Page.stopLoading'));
   }
   inputSent(tab: TabId): number {
     const line = this.#lines.get(tab);

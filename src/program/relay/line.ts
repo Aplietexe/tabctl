@@ -204,6 +204,9 @@ export class Line {
   get hasDrawn(): boolean {
     return this.#own.hasDrawn;
   }
+  get neverDrew(): boolean {
+    return this.#own.neverDrew;
+  }
   readonly #frameOf = (child: Child): string => (child === null ? this.target : (this.#frames.of(child) ?? ''));
   get top(): World | undefined {
     return this.#own.top;

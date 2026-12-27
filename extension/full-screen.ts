@@ -8,10 +8,8 @@
 import type { TabId } from '../src/shared/names.ts';
 import { isUsed } from './debug.ts';
 import { tell } from './port.ts';
-import { takeBack } from './focus.ts';
-import { agentsWindow, isVivaldi } from './windows.ts';
-
-const inFront = new Map<number, number>();
+import { onFocus, takeBack } from './focus.ts';
+import { agentsWindow, isVivaldi, onInFront, tabInFront } from './windows.ts';
 
 /** Whether the window of this tab can be over everything. Vivaldi does not say so. */
 const covers = async (window: number): Promise<boolean> =>
@@ -52,11 +50,10 @@ async function settles(tab: number, { width, height }: chrome.tabs.Tab): Promise
   await chrome.scripting.executeScript({ target: { tabId: tab }, func, injectImmediately: true });
 }
 
-const justNow = (): number => Date.now() - 100;
 /** The browser tells of the tab and of its window, one right after the other. The first one does it. */
 const leaving = new Set<number>();
 
-/** `since`: a little before the browser told of it. Taken there, because a slow computer needs long for each question. */
+/** `since`: when the browser told of it. Taken there, because a slow computer needs long for each question. */
 async function check(tab: number, window: number, before: number | undefined, since: number): Promise<void> {
   if (!isUsed(tab) || !(await covers(window)) || leaving.has(tab)) return;
   leaving.add(tab);
@@ -81,21 +78,16 @@ async function check(tab: number, window: number, before: number | undefined, si
 }
 
 export function listen(): void {
-  void chrome.tabs.query({ active: true }).then((tabs) => {
-    for (const { id, windowId } of tabs) if (id !== undefined) inFront.set(windowId, id);
-  });
   // It fails when the tab is gone, and on the browser's own pages.
-  chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
-    const before = inFront.get(windowId);
-    inFront.set(windowId, tabId);
-    void check(tabId, windowId, before, justNow()).catch(() => {});
+  onInFront((tab, window, before) => {
+    // The browser can have told of its window right before.
+    void check(tab, window, before, Date.now() - 100).catch(() => {});
   });
-  chrome.windows.onFocusChanged.addListener((window) => {
-    const since = justNow();
+  onFocus((window, at) => {
     void agentsWindow()
       .then((agents) => {
-        const tab = inFront.get(window);
-        return window === agents && tab !== undefined ? check(tab, window, undefined, since) : undefined;
+        const tab = tabInFront(window);
+        return window === agents && tab !== undefined ? check(tab, window, undefined, at) : undefined;
       })
       .catch(() => {});
   });

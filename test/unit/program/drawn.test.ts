@@ -92,3 +92,16 @@ test('in a minimized window the wheel turns only in a page that still draws', as
     'it takes long to say',
   );
 });
+
+test('a click does not go into a page that has never drawn in a minimized window, where it would be lost', async () => {
+  const given = async (state: string, neverDrew: boolean): Promise<void> => {
+    const { channel, heard, say } = browser();
+    const stop = answers({ heard, say }, (name) => ({
+      result: name === 'tabs.get' ? { id: TAB, windowId: AGENTS } : { id: AGENTS, state },
+    }));
+    await new Drawn(channel).forInput({ tab: TAB, neverDrew }).finally(stop);
+  };
+  await assert.rejects(given('minimized', true), /nothing was done. Load the page again/);
+  await given('minimized', false);
+  await given('normal', true);
+});

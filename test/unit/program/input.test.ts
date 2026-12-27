@@ -75,7 +75,7 @@ function browser(vivaldi = true) {
     for (const heard of kept.splice(0)) heard();
     return true;
   };
-  const drawn = { forWheel: async ({ tab }: Line) => wheels.get(tab)?.(), wake };
+  const drawn = { forInput: async () => {}, forWheel: async ({ tab }: Line) => wheels.get(tab)?.(), wake };
   /** Which documents were told to hear nothing for a while. */
   const deaf: string[] = [];
   /** What the agent is told of. */
@@ -603,6 +603,13 @@ void describe('input in Vivaldi', { concurrency: true }, () => {
     second.reject(Error('it is gone'));
     await work;
     assert.deepEqual(got.slice(2), ['b Pressed']);
+  });
+
+  void test('a print window that lies over its own tab only holds up no other', async () => {
+    const { got, input, tab } = browser();
+    input.prints(undefined);
+    await tab('b').mouse('mousePressed');
+    assert.deepEqual(got, ['b Pressed']);
   });
 
   for (const vivaldi of [true, false])

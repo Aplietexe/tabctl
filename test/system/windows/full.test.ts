@@ -16,10 +16,15 @@ const windows = async (): Promise<string> =>
         ({ id, focused, state, front: tabs.find(({ active }) => active)?.url })))`,
     ),
   );
+/** Not before the person's window, the first one, is in front again: the check before this one can have taken that from it. */
+async function asTheyAre(): Promise<string> {
+  let now = '';
+  await until("the person's window is in front", async () => /^[^}]*"focused":true/.test((now = await windows())));
+  return now;
+}
 /** The page is told no `times`, and the windows are again as they were. */
 async function refused(page: Page, does: () => Promise<unknown>, times = 1): Promise<void> {
-  const before = await windows();
-  assert.match(before, /"focused":true/);
+  const before = await asTheyAre();
   await does();
   await here.fact(page, 'no full screen', times);
   assert.equal(await page.evaluate(() => document.fullscreenElement), null);
@@ -114,7 +119,7 @@ const FILLS = { ...LIMIT, skip: VIVALDI && 'Vivaldi always refuses, as the check
 test('there Chrome fills only the tab, or refuses, and nothing else changes', FILLS, async () => {
   const name = here.name();
   const page = await inFront(`windows/full.html?page=${name}`);
-  const before = await windows();
+  const before = await asTheyAre();
   await page.locator('#full').click();
   const { more } = await here.site.wait(name, 'got');
   const { full } = more as { full: boolean };
@@ -132,7 +137,7 @@ for (const size of ['normal', 'maximized']) {
   test(`a tab of the person, behind in a ${size} window`, { ...LIMIT, skip }, async () => {
     const resize = (state: string): Promise<unknown> =>
       here.inExtension(
-        `chrome.windows.getAll().then((all) => chrome.windows.update(all.find(({ focused }) => focused).id, { state: '${state}' })).then(() => 0)`,
+        `chrome.windows.getAll().then(([theirs]) => chrome.windows.update(theirs.id, { state: '${state}' })).then(() => 0)`,
       );
     await resize(size);
     const name = here.name();

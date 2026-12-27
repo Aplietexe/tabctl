@@ -39,7 +39,9 @@ const its = <T>(file: string): Promise<T> => import(new URL(`../../../extension/
 // By name: the compiler knows the browser's functions only in the extension.
 const debug = await its<{ attach(give: object): Promise<unknown> }>('debug.ts');
 const fullScreen = await its<{ listen(): void; settled(tab: number): Promise<void> | undefined }>('full-screen.ts');
+const windows = await its<{ listen(): void }>('windows.ts');
 await debug.attach({ tab: 1, agents: true, does: 'acts' });
+windows.listen();
 fullScreen.listen();
 
 async function pass(ms: number): Promise<void> {

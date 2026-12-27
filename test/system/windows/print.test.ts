@@ -91,6 +91,18 @@ test('in Vivaldi a click waits until the print window of any other tab is closed
   await Promise.all([page.close(), other.close()]);
 });
 
+test('a page that prints over and over holds up no click in another tab', LIMIT, async () => {
+  const [page, other] = [await open(here.name()), await open(here.name())];
+  mayClose = Promise.resolve();
+  await page.evaluate('void setTimeout(() => { for (let i = 0; i < 15; i++) print(); over = Date.now() }, 20)');
+  await sleep(500);
+  await other.locator('#count').click();
+  const clicked = Date.now();
+  const over = await page.evaluate<number>('new Promise((done) => setTimeout(() => done(over)))');
+  assert.ok(clicked < over, `the click came ${clicked - over} ms after the last print`);
+  await Promise.all([page.close(), other.close()]);
+});
+
 for (const [way, words] of [
   ['simple', /Order 4711/],
   ['command', /Order 4711/],
@@ -171,6 +183,27 @@ test('two prints right after each other are two PDFs', LIMIT, async () => {
   await here.site.wait(name, 'went on');
   await works(page);
   await page.close();
+});
+
+// Its print window is there before it can be closed, and some of its frames say that they print only after the first try.
+test('a window that a page opened prints twice at once, and goes on', LIMIT, async () => {
+  const opener = await open(here.name());
+  for (let round = 0; round < 10; round++) {
+    const address = here.site.url(`windows/print.html?page=${here.name()}`);
+    const [page] = await Promise.all([opener.waitForEvent('popup'), opener.evaluate(`void open('${address}')`)]);
+    // until then the browser makes one of them
+    await page.waitForLoadState();
+    await page.evaluate("void setTimeout(() => document.querySelector('#go-twice').click())");
+    const printed = await here.fact(page, 'printed', 2);
+    assert.deepEqual(
+      printed.map((fact) => /^(Order 4711|The second one)/.exec(wordsOf(fact))?.[0]),
+      ['Order 4711', 'The second one'],
+      `round ${round}`,
+    );
+    await works(page);
+    await page.close();
+  }
+  await opener.close();
 });
 
 test('the end of a script waits for its PDF', LIMIT, async () => {

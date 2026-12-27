@@ -4,7 +4,7 @@
 // one of their own windows stays there.
 import { isAgents } from './debug.ts';
 import { tell } from './port.ts';
-import { agentsWindow, isKnownVivaldi, isOurPage, windowInFront } from './windows.ts';
+import { agentsWindow, isKnownVivaldi, isOurPage, tabInFront, windowInFront } from './windows.ts';
 
 const NONE = chrome.windows.WINDOW_ID_NONE;
 
@@ -96,11 +96,11 @@ export async function pressing<T>(tab: number, { type }: { type?: unknown }, run
     pressed.set(tab, Math.min(latest, Date.now() + 100));
   }
 }
-async function cameByPress(window: number): Promise<boolean> {
+function cameByPress(window: number): boolean {
   const now = Date.now();
   for (const [tab, until] of pressed) if (until < now) pressed.delete(tab);
-  const [front] = await chrome.tabs.query({ active: true, windowId: window });
-  return front?.id !== undefined && pressed.has(front.id);
+  const front = tabInFront(window);
+  return front !== undefined && pressed.has(front);
 }
 
 let looking: Promise<void> | undefined;
@@ -117,21 +117,27 @@ function isHere(): void {
   for (const listener of whenHere) listener();
 }
 
-async function hasFocus(window: number): Promise<void> {
+const whenFocused: ((window: number, at: number) => void)[] = [];
+/**
+ * `at`: the moment that is written down for whoever comes. Two listeners that each look at the clock were 128 ms apart on a
+ * busy computer, though the browser told both of the same thing.
+ */
+export const onFocus = (listener: (window: number, at: number) => void): void => void whenFocused.push(listener);
+
+async function hasFocus(window: number, at: number): Promise<void> {
   if (window === NONE) return;
   // At once if possible. A listener that comes after this one would ask the browser something first.
   if (looking) await looking;
-  const byPress = pressed.size > 0 && !isOurDoing(window) && (await cameByPress(window));
   // Nothing waits from here on. A window can turn out to be the agents' right after it got the focus, and then it must not
   // be written down as the one that the person is in.
-  const ours = byPress || isOurDoing(window);
+  const ours = isOurDoing(window) || cameByPress(window);
   if (isPersonIn(window)) {
     if (!ours) isHere();
     returning = 0;
   } else if (ours) void sendBack();
   else {
     persons = [window, ...persons.filter((other) => other !== window)];
-    since = Date.now();
+    since = at;
     isHere();
   }
 }
@@ -156,7 +162,11 @@ const cameWith = new Map<number, number>();
 
 export function listen(): void {
   looking = look().finally(() => (looking = undefined));
-  chrome.windows.onFocusChanged.addListener((window) => void hasFocus(window));
+  chrome.windows.onFocusChanged.addListener((window) => {
+    const at = Date.now();
+    void hasFocus(window, at);
+    for (const listener of whenFocused) listener(window, at);
+  });
   chrome.windows.onRemoved.addListener((window) => {
     for (const known of [agents, comes, empty]) known.delete(window);
     persons = persons.filter((other) => other !== window);

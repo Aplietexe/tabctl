@@ -183,7 +183,23 @@ export async function keepOursInFront(tab: number): Promise<void> {
   await chrome.tabs.update(ours.id, { active: true });
 }
 
+/** By window. By the time that the browser answers which tab it is, an agent can have closed that one. */
+const inFront = new Map<number, number>();
+export const tabInFront = (window: number): number | undefined => inFront.get(window);
+type CameToFront = (tab: number, window: number, before: number | undefined) => void;
+const whenInFront: CameToFront[] = [];
+export const onInFront = (listener: CameToFront): void => void whenInFront.push(listener);
+
 export function listen(): void {
-  chrome.tabs.onActivated.addListener(({ tabId }) => void shown.add(tabId));
+  void chrome.tabs.query({ active: true }).then((tabs) => {
+    for (const { id, windowId } of tabs) if (id !== undefined && !inFront.has(windowId)) inFront.set(windowId, id);
+  });
+  chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+    shown.add(tabId);
+    const before = inFront.get(windowId);
+    inFront.set(windowId, tabId);
+    for (const listener of whenInFront) listener(tabId, windowId, before);
+  });
   chrome.tabs.onRemoved.addListener((tab) => void shown.delete(tab));
+  chrome.windows.onRemoved.addListener((window) => void inFront.delete(window));
 }

@@ -160,19 +160,27 @@ test('two Enters arrive one right after the other: the form is sent once', LIMIT
   await page.close();
 });
 
-test('Enter takes very long: login() waits for it and presses no second one', LIMIT, async () => {
-  const { name, page } = await open('/slow');
-  let presses = 0;
-  hold = async () => {
-    presses++;
-    await new Promise((done) => setTimeout(done, 7_000));
-  };
-  const done = await here.login(page, { vault: inMemory(here) });
-  assert.equal(presses, 1);
-  assert.equal(here.site.sent(name).length, 1, done.text);
-  assert.equal(done.error, undefined, done.text);
-  await page.close();
-});
+for (const [when, busy] of [
+  ['', 0],
+  [', also when the page says nothing for a while', 5_000],
+] as const)
+  test(`Enter takes very long${when}: login() waits for it and presses no second one`, LIMIT, async () => {
+    const { name, page } = await open('/slow');
+    let presses = 0;
+    hold = async () => {
+      presses++;
+      if (busy)
+        void page.evaluate((ms) => {
+          for (const end = Date.now() + ms; Date.now() < end;);
+        }, busy);
+      await new Promise((done) => setTimeout(done, 7_000));
+    };
+    const done = await here.login(page, { vault: inMemory(here) });
+    assert.equal(presses, 1);
+    assert.equal(here.site.sent(name).length, 1, done.text);
+    assert.equal(done.error, undefined, done.text);
+    await page.close();
+  });
 
 // In Vivaldi all tabs share one keyboard, and each waits for the one before.
 test('other tabs keep Enter back until the page is another one: it does not go out', LIMIT, async () => {

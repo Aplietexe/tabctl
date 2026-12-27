@@ -208,6 +208,8 @@ test(
   async () => {
     const name = here.name();
     const page = await here.agent.open(here.site.url(`still.html?page=${name}`));
+    // One that never drew before gets no click there.
+    await page.evaluate(() => new Promise(requestAnimationFrame));
     const window = `chrome.tabs.get(${String(here.agent.browser.tabOf(page))}).then(({ windowId }) => windowId)`;
     const make = (state: string) =>
       here.inExtension(`${window}.then((id) => chrome.windows.update(id, { state: '${state}', focused: false }))`);
@@ -264,7 +266,7 @@ test(
 test(
   "a window of the person's hides the agents' window: pages that load there can be used, and a picture comes or says why not",
   LIMIT,
-  async () => {
+  async (t) => {
     const before = await here.agent.open(here.site.url('still.html'));
     const tab = here.agent.browser.tabOf(before);
     const [agents, persons] = (await here.inExtension(
@@ -291,7 +293,12 @@ test(
             return Promise.race([drawn, new Promise((done) => void setTimeout(done, 300, false))]);
           })
         : ours.run("document.visibilityState === 'visible'");
-    await until("the agents' window is covered", async () => !(await shows()));
+    try {
+      await until("the agents' window is covered", async () => !(await shows()));
+    } catch (error) {
+      if (!IS_SLOW) throw error;
+      return t.skip('This Vivaldi goes on drawing a window that is covered');
+    }
 
     const name = here.name();
     const page = await here.agent.open(here.site.url(`still.html?page=${name}`));

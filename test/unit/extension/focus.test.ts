@@ -13,6 +13,8 @@ const brought: unknown[] = [];
 let inFront: number | undefined;
 /** Windows that are open, besides the one in front. */
 let behind: readonly number[] = [];
+/** The window with our own page in it. */
+let ours: number | undefined;
 
 function answer(name: string, [first]: readonly unknown[]): unknown {
   if (name === 'runtime.getURL') return `chrome-extension://tabctl/${String(first)}`;
@@ -21,7 +23,8 @@ function answer(name: string, [first]: readonly unknown[]): unknown {
     const all = [...behind, ...(inFront === undefined ? [] : [inFront])];
     return Promise.resolve(all.map((id) => ({ id, focused: id === inFront })));
   }
-  return Promise.resolve(name === 'tabs.query' ? [] : undefined);
+  if (name === 'tabs.query') return Promise.resolve(ours === undefined ? [] : [{ windowId: ours }]);
+  return Promise.resolve(undefined);
 }
 const api = (name = ''): unknown =>
   new Proxy(() => {}, {
@@ -39,10 +42,14 @@ interface Focus {
   mayCome(window: number, ms: number): void;
   markAgents(window: number): void;
   onPerson(listener: () => void): void;
+  onFocus(listener: (window: number, at: number) => void): void;
+  takeBack(moment: number): Promise<void>;
   pressing<T>(tab: number, press: { type?: unknown }, run: () => Promise<T>): Promise<T>;
 }
 // By name: the compiler knows the browser's functions only in the extension.
-const focus = (await import(new URL('../../../extension/focus.ts', import.meta.url).href)) as Focus;
+const its = <T>(file: string): Promise<T> => import(new URL(`../../../extension/${file}`, import.meta.url).href);
+const focus = await its<Focus>('focus.ts');
+const windows = await its<{ listen(): void }>('windows.ts');
 
 const settle = (): Promise<void> => new Promise((next) => setImmediate(next));
 function happens(name: string, what: unknown): void {
@@ -62,6 +69,7 @@ async function pass(ms: number): Promise<void> {
 /** How often the person was seen to come. */
 let here = 0;
 mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
+windows.listen();
 focus.listen();
 focus.onPerson(() => here++);
 await settle();
@@ -112,12 +120,22 @@ test('also when that is known in the same moment', async () => {
   assert.deepEqual(brought, [LEFT, LEFT], 'and not to the window of the agents');
 });
 
-test('also while the browser is asked where a press went', async () => {
-  await focus.pressing(1, { type: 'mousePressed' }, () => Promise.resolve());
-  const first = comes(AGENTS + 4);
-  focus.markAgents(AGENTS + 4);
+const press = (tab: number): Promise<void> => focus.pressing(tab, { type: 'mousePressed' }, () => Promise.resolve());
+
+test('a press in the tab in front of a window brings it here: it goes back, also when that tab is closed at once', async () => {
+  happens('tabs.onActivated', { tabId: 7, windowId: RIGHT });
+  await press(7);
+  const first = comes(RIGHT);
+  happens('tabs.onActivated', { tabId: 8, windowId: RIGHT });
   await first;
-  assert.deepEqual(brought, [LEFT]);
+  assert.deepEqual([brought, here], [[LEFT], 0]);
+});
+
+test('a press in a tab behind another brings nothing here, so it is the person who comes', async () => {
+  happens('tabs.onActivated', { tabId: 7, windowId: RIGHT });
+  await press(9);
+  await comes(RIGHT);
+  assert.deepEqual([brought, here], [[], 1]);
 });
 
 test('also when the person has not been in any of their windows: one of theirs comes to the front', async () => {
@@ -127,6 +145,26 @@ test('also when the person has not been in any of their windows: one of theirs c
   await comes(AGENTS + 5);
   assert.deepEqual([brought, here], [[9], 0]);
   behind = [];
+});
+
+test('one that a page brought to the front goes back, however long the computer needs', async () => {
+  ours = AGENTS + 6;
+  let told = 0;
+  focus.onFocus((_, at) => (told = at));
+  const first = comes(ours);
+  await pass(1_000);
+  await focus.takeBack(told);
+  await first;
+  assert.deepEqual(brought, [LEFT]);
+});
+
+test('but not when the person was in it before', async () => {
+  ours = AGENTS + 6;
+  await comes(ours);
+  await pass(1_000);
+  await focus.takeBack(Date.now());
+  assert.deepEqual(brought, []);
+  ours = undefined;
 });
 
 test('the person can go to the window of the agents, once it has opened', async () => {

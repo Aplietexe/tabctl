@@ -437,7 +437,7 @@ async function play(scripts: readonly Script[], happens: readonly Happens[], del
       return {};
     },
   };
-  const drawn = { forWheel: async () => {}, wake: async () => true };
+  const drawn = { forInput: async () => {}, forWheel: async () => {}, wake: async () => true };
   const lines = () => window.tabs.map(({ line }) => line);
   const outside = { vivaldi: true, drawn, channel, report: () => {}, isConnected: () => true, lines };
   const input = new Input(outside as unknown as ConstructorParameters<typeof Input>[0]);
