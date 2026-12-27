@@ -29,13 +29,11 @@ export class Witness {
       "the person's other extension",
       async () => {
         const { targetInfos } = await cdp.send('Target.getTargets');
-        for (const t of targetInfos.filter((x) => x.type === 'service_worker' && x.url.endsWith('/worker.js'))) {
-          const target = await attach(cdp, t.targetId);
-          const name = await target.evaluate('chrome.runtime.getManifest().name');
-          if (name === "Stands for the person's other extensions") return target;
-          await target.leave();
-        }
-        return undefined;
+        // Leave tabctl's worker alone, especially while the browser is replacing it in an update.
+        const helper = targetInfos.find(
+          (t) => t.type === 'service_worker' && /^chrome-extension:\/\/[^/]+\/witness\.js$/.test(t.url),
+        );
+        return helper && attach(cdp, helper.targetId);
       },
       30_000,
       200,

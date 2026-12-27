@@ -4,7 +4,7 @@
   "version": "1",
   "permissions": ["tabs", "debugger", "downloads", "history", "webRequest", "webRequestAuthProvider"],
   "host_permissions": ["<all_urls>"],
-  "background": { "service_worker": "worker.js" },
+  "background": { "service_worker": "witness.js" },
   "content_scripts": [{ "matches": ["<all_urls>"], "js": ["adds-frame.js"], "run_at": "document_idle" }],
   "web_accessible_resources": [{ "resources": ["frame.html"], "matches": ["<all_urls>"] }]
 }
