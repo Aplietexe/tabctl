@@ -1,5 +1,6 @@
 // References such as e14, long after an agent got them. They lead to the same element or to none, and never to another
 // one.
+import { SOON_MS } from '../../harness/patience.ts';
 import { check, js, set } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import { until } from '../support/wait.ts';
@@ -9,7 +10,7 @@ const button = (word: string, extra = '') => `<button onclick="tell('acted', '${
 const refOf = (text: string, word: string) =>
   new RegExp(`button "${word}"[^\\n]{0,4}?((?:f\\d+)?e\\d+)`).exec(text)?.[1] ?? 'none';
 const refsIn = (text: string) => [...text.matchAll(/\b(?:f\d+)?e\d+\b/g)].map(([ref]) => ref);
-const click = (ref: string) => `await page.locator('aria-ref=${ref}').click({ timeout: 2500 })`;
+const click = (ref: string, ms = SOON_MS) => `await page.locator('aria-ref=${ref}').click({ timeout: ${ms} })`;
 
 export const references = set('references', {
   options: { atOnce: 1 },
@@ -38,7 +39,8 @@ export const references = set('references', {
           `first.innerHTML = '<button onclick="tell(\\'acted\\', \\'NEW\\')">NEW</button>'; two.remove(); 1`,
         );
 
-        const [one, two, closed, framed] = refs.map((ref) => click(ref));
+        const [one, , closed, framed] = refs.map((ref) => click(ref));
+        const two = click(refs[1] ?? '', 2_500);
         const back = await t.run(
           `${one}; ${closed}; ${framed}; const gone = await (async () => { ${two} })().then(() => 'clicked', () => 'refused'); return [gone, await look(page)]`,
           { tab: seen.tab },

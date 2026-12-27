@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import type { TabId } from '../../../src/shared/names.ts';
 import { happens } from '../../end-to-end/support/wait.ts';
 import { until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { LIMIT, windowsWorld } from './start.ts';
 
 const here = windowsWorld();
@@ -69,7 +70,7 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   const heard = await Promise.race([
     page.run('[...heard]').catch(() => 'nothing'),
     // On a Mac the browser itself can stand still for a while when it opens a window of the system.
-    sleep(process.platform === 'darwin' ? 5_000 : 500).then(() => 'it stands still'),
+    sleep(process.platform === 'darwin' || IS_SLOW ? 5_000 : 500).then(() => 'it stands still'),
   ]);
   // The one for a passkey takes the keyboard from the page. A page only says so when nothing is connected to its tab.
   if (what === 'passkey') await here.agent.browser.letGo(tab);

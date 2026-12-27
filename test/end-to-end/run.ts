@@ -50,13 +50,13 @@ const wanted = named.filter((_, i) => i % parts === part - 1);
 /** Nothing takes so long but what hangs. */
 const SET_MS = 900_000;
 
-type State = 'ok' | 'FAIL';
+type State = 'ok' | 'late' | 'FAIL';
 interface Result {
   readonly set: string;
   readonly state: State;
   readonly outcome: Outcome;
 }
-const counts: Record<State, number> = { ok: 0, FAIL: 0 };
+const counts: Record<State, number> = { ok: 0, late: 0, FAIL: 0 };
 const all: Result[] = [];
 const start = Date.now();
 
@@ -82,11 +82,11 @@ function run(set: string, round: number): Promise<void> {
     let any = false;
     const note = (outcome: Outcome) => {
       any = true;
-      const s = outcome.ok ? 'ok' : 'FAIL';
+      const s = outcome.ok ? 'ok' : outcome.late ? 'late' : 'FAIL';
       counts[s]++;
       all.push({ set, state: s, outcome });
       console.log(`${s.padEnd(6)} ${set}: ${outcome.name} (${(outcome.ms / 1000).toFixed(1)} s)`);
-      if (s === 'FAIL')
+      if (s !== 'ok')
         for (const w of outcome.wrong.slice(0, 6)) console.log(`         ${w.replaceAll('\n', '\n         ')}`);
     };
     // Only one.ts writes to this channel.

@@ -1,12 +1,9 @@
 // No click and no text is lost while many other tabs are busy. It would happen once in hundreds of times, so hundreds
 // are made, and the pages count them.
-import type { Said } from '../support/agent.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 
 const [AGENTS, PAGES] = [12, 8];
-
-const running = (r: Said) => (r.running ? /[\w.-]+\/(?:chrome|vivaldi)[^\s"']*\/job-\w+/.exec(r.text)?.[0] : undefined);
 
 /** `one` opens the page at `address` as `p`, `end` is done with it. */
 async function count(t: Test, one: string, end: string): Promise<void> {
@@ -20,10 +17,7 @@ async function count(t: Test, one: string, end: string): Promise<void> {
       return failed`;
   const work = Array.from({ length: AGENTS }, async (_, n) => {
     const agent = await t.agent();
-    let said = await agent.ask({ code: code(n) });
-    // On a busy computer it takes longer than the 50 seconds after which an answer comes in any case.
-    for (let job = running(said); job; job = running(said)) said = await agent.ask({ job });
-    return said;
+    return t.end(await agent.ask({ code: code(n) }), agent);
   });
   const all = await Promise.all(work);
   t.is(
@@ -65,10 +59,12 @@ export const inputUnderLoad = set('input-under-load', {
     // The first one here, because a click of another kind can bring along what these need.
     check('clicks at once on elements that a script has at hand: each arrives once', async (t) => {
       const rounds = 12;
-      const r = await t.run(`await page.goto(${js(t.page('/acts'))} + '&here=both');
+      const r = await t.end(
+        await t.run(`await page.goto(${js(t.page('/acts'))} + '&here=both');
         const [one, two] = await page.$$('button');
         for (let i = 0; i < ${rounds}; i++) await Promise.all([one.click(), two.click(), one.click()]);
-        return 'done'`);
+        return 'done'`),
+      );
       t.has(r.text, /done/, 'the script ran to its end');
       eachOnce(t, rounds);
     }),
@@ -84,9 +80,11 @@ export const inputUnderLoad = set('input-under-load', {
     ),
     check('clicks that a script gives to one page at once: each arrives once', async (t) => {
       const rounds = 12;
-      const r = await t.run(`await page.goto(${js(t.page('/acts'))} + '&here=both');
+      const r = await t.end(
+        await t.run(`await page.goto(${js(t.page('/acts'))} + '&here=both');
         for (let i = 0; i < ${rounds}; i++) await Promise.all([page.click('#one'), page.click('#two'), page.click('#one')]);
-        return 'done'`);
+        return 'done'`),
+      );
       t.has(r.text, /done/, 'the script ran to its end');
       eachOnce(t, rounds);
     }),

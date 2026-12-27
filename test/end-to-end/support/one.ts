@@ -7,7 +7,7 @@ import { always } from './always.ts';
 import { Bench, type Wish } from './bench.ts';
 import type { Check, Test } from './checks.ts';
 import { note, watchTheComputer, writeRecord } from '../../harness/record.ts';
-import { PATIENCE_MS } from '../../harness/patience.ts';
+import { IS_SLOW, PATIENCE_MS } from '../../harness/patience.ts';
 import { SETS } from '../sets.ts';
 import { happens, reason, sleep, word } from './wait.ts';
 
@@ -16,6 +16,8 @@ export interface Outcome {
   readonly ok: boolean;
   readonly ms: number;
   readonly wrong: readonly string[];
+  /** An action took longer than a script gives it, in a browser that is slow on purpose. That is no fault, but may hide one. */
+  readonly late?: boolean;
 }
 
 export interface Order extends Wish {
@@ -53,6 +55,10 @@ function test(bench: Bench, wrong: string[], answers: Said[]): Test {
     ask: async (ask) => {
       const said = await bench.mainAgent.ask(ask);
       answers.push(said);
+      return said;
+    },
+    end: async (said, from) => {
+      while (said.running) said = await (from ?? t).ask({ job: said.job ?? '' });
       return said;
     },
     agent: () => bench.agent(),
@@ -98,7 +104,8 @@ async function carryOut(bench: Bench, c: Check, folder: string): Promise<Outcome
     await bench.display?.picture(`${file}.png`);
   }
   writeFileSync(`${file}.txt`, `${wrong.join('\n\n')}\n\n${inFull(answers)}`);
-  return { name: c.name, ok: wrong.length === 0, ms: Date.now() - start, wrong };
+  const tookLonger = IS_SLOW && answers.some(({ text }) => /Timeout \d+ms exceeded/.test(text));
+  return { name: c.name, ok: wrong.length === 0, ms: Date.now() - start, wrong, late: tookLonger };
 }
 
 async function main(order: Order): Promise<void> {

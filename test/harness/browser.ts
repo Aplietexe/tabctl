@@ -82,6 +82,8 @@ export interface Options {
   readonly asks?: boolean;
   /** Pages of one site share a process, as they do when a person has many tabs. */
   readonly shares?: boolean;
+  /** Where messages are late on purpose: no more than this, in ms. */
+  readonly lateAtMost?: number;
 }
 
 /** Vivaldi stays when a test ends without closing it, and some of those take all memory. */
@@ -125,7 +127,7 @@ export class TestBrowser {
 
   static async start(
     kind: BrowserKind,
-    { url = 'about:blank', asks = false, shares = false }: Options = {},
+    { url = 'about:blank', asks = false, shares = false, lateAtMost }: Options = {},
   ): Promise<TestBrowser> {
     const home = mkdtempSync(path.join(process.env['RUNNER_TEMP'] ?? tmpdir(), `tabctl-${kind}-`));
     const profile = path.join(home, 'profile');
@@ -135,7 +137,7 @@ export class TestBrowser {
     register(home, profile);
     const build = [path.join(ROOT, 'scripts/release/build-extension.ts'), path.join(home, 'extension')];
     execFileSync(process.execPath, build, { stdio: ['ignore', 'ignore', 'inherit'] });
-    const host = await startHost(path.join(home, 'gate.json'), path.join(home, 'gate.log'));
+    const host = await startHost(path.join(home, 'gate.json'), path.join(home, 'gate.log'), lateAtMost);
     const browser = new TestBrowser(kind, home, host, await startDisplay(), await freePort(), url, shares);
     try {
       await browser.launch();

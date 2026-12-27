@@ -61,6 +61,12 @@ export async function developerMode(cdp: Cdp, witness: Witness): Promise<void> {
   await until('developer mode', inNewTab);
 }
 
+/** What tells one page of the site from the next. Else, what is there instead. */
+const TOKEN = `(() => {
+  if (typeof TOKEN === 'string') return TOKEN;
+  throw new Error('there is ' + document.readyState + ' ' + location.href + ' ' + document.title);
+})()`;
+
 export class Bench {
   readonly kind: Kind;
   readonly folder: string;
@@ -168,7 +174,7 @@ export class Bench {
     if (!was) return;
     const now = (await this.witness.tabs()).find((t) => t.url === was.url);
     if (!now) return;
-    const token = await until('the page', () => this.witness.page(now.id, 'TOKEN'));
+    const token = await until('the page', () => this.witness.page(now.id, TOKEN));
     this.persons[i] = { ...was, id: now.id, token: String(token) };
   }
 
@@ -225,7 +231,7 @@ export class Bench {
     return id;
   }
   async #mine(id: number, url: string): Promise<void> {
-    const token = await until('the page', () => this.witness.page(id, 'TOKEN'));
+    const token = await until('the page', () => this.witness.page(id, TOKEN));
     this.persons.push({ id, url, token: String(token) });
   }
   /** From here on this tab may change: an agent was given it, or the person closed it. */

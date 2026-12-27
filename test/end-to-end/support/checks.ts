@@ -55,6 +55,8 @@ export interface Test {
   /** The answer to a script. */
   run(code: string, more?: Omit<Ask, 'code'>): Promise<Said>;
   ask(ask: Ask): Promise<Said>;
+  /** The last answer of a script that can take longer than the 50 seconds after which one comes in any case. */
+  end(said: Said, from?: Agent): Promise<Said>;
   /** Another agent, with a connector of its own. */
   agent(): Promise<Agent>;
   /** Judge something. `seen` is printed if it is wrong. */

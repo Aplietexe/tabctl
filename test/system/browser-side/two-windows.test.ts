@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { cornerOfFront, seen } from './observed.ts';
 import { KIND, LIMIT, oneWorld } from './start.ts';
 
@@ -11,7 +12,9 @@ const here = oneWorld('observe.html?page=left');
 
 const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
 
-test('who goes to another window of theirs right after an agent opened a tab stays there', LIMIT, async () => {
+// The browser may take half a second to bring a window to the front. A click within that looks the same, so only time tells.
+const IN_TIME = { skip: IS_SLOW && 'a slow browser brings a window to the front when the person does', ...LIMIT };
+test('who goes to another window of theirs right after an agent opened a tab stays there', IN_TIME, async () => {
   const { agent, site } = here;
   const { hands } = agent.test.display;
   const right = JSON.stringify(site.url('observe.html?page=right'));

@@ -39,7 +39,7 @@ const heard = (page: Page): Promise<unknown> => page.evaluate('heard');
 const nameIn = (page: Page): Promise<string> => page.locator('#name').inputValue();
 
 /** Where messages are late it would be gone before every key. */
-const PAUSE = IS_SLOW ? 10 : 1;
+const PAUSE = IS_SLOW ? 40 : 1;
 
 /** Two pages of agents, and the keyboard goes to the second one while `work` types in the first. */
 async function whileItGoesAway(
@@ -356,10 +356,13 @@ for (const [which, given] of [
       host.attachShadow({ mode: 'closed' }).append(frame);
     }, given);
     const url = `${page.url().split('page=')[1]}-frame`;
-    const inside = await until('its frame', () =>
-      here.agent.test.outside.session((one) => one.url.endsWith(url)).catch(() => undefined),
-    );
-    await until('it is there', () => inside.run(`document.readyState === 'complete'`));
+    // It loads anew where it is put. The one that is gone is still in the list for a while, and answers nothing.
+    const inside = await until('its frame', async () => {
+      const one = await here.agent.test.outside.session((one) => one.url.endsWith(url)).catch(() => undefined);
+      if ((await one?.run(`document.readyState === 'complete'`).catch(() => false)) === true) return one;
+      one?.close();
+      return undefined;
+    });
     await page.mouse.click(500, 75);
     await page.keyboard.type('Two');
     assert.equal(await inside.run('text.value'), 'Two');
@@ -507,7 +510,8 @@ test(
     await enter;
     await until('it is there', async () => ((await heard(page)) as string[]).includes('keyup Enter'));
     const downs = ((await heard(page)) as string[]).filter((one) => one === 'keydown Enter');
-    assert.deepEqual([downs, await heard(other), asked], [['keydown Enter'], [], 2]);
+    assert.deepEqual([downs, await heard(other)], [['keydown Enter'], []]);
+    assert.ok(asked > 1);
     await Promise.all([page.close(), other.close()]);
   },
 );

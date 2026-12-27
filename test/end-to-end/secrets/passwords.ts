@@ -114,8 +114,7 @@ export const passwords = set('passwords', {
           const same = await page.evaluate((p) => secret.value === p, PW);
           return [same ? 'typed well' : 'typed badly', await look(page), await page.inputValue('#secret'),
             await page.evaluate(() => ({ value: secret.value, all: document.body.innerHTML }))]`;
-          let r = await t.run(code);
-          while (r.running) r = await t.ask({ job: r.job ?? '' });
+          const r = await t.end(await t.run(code));
           t.has(r.rest, /typed well/, `${way}: it was typed`);
           const again = await t.run(`return [await look(page), await page.inputValue('#secret')]`, { tab: r.tab });
           t.has(again.rest, /Password/, 'the next script sees the field');
@@ -404,7 +403,7 @@ export const passwords = set('passwords', {
         t.has(r.told, /job-/, 'what there is so far');
         t.has(r.text, /note 3/, 'its notes');
         const other = await t.agent();
-        const end = await other.ask({ job: r.job ?? '' });
+        const end = await t.end(r, other);
         t.has(end.rest, /reached/, 'the end');
         going = false;
         await looks;

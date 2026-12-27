@@ -47,8 +47,7 @@ export const jobs = set('jobs', {
         const r = await t.run(
           `await page.goto(${js(t.page('/plain'))}); await sleep(80_000); await page.click('#count'); return 'clicked after a while'`,
         );
-        let end = r;
-        for (let i = 0; i < 3 && end.running; i++) end = await t.ask({ job: r.job ?? '' });
+        const end = await t.end(r);
         t.has(end.rest, /clicked after a while/, 'its end');
         t.is(t.told('says').length === 1, 'and its click', t.told('says'));
       },

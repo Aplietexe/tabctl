@@ -27,7 +27,7 @@ export interface Host {
 }
 
 /** `path`: where the browser's wrapper script looks for the gate's orders. */
-export async function startHost(path: string, log: string): Promise<Host> {
+export async function startHost(path: string, log: string, lateAtMost?: number): Promise<Host> {
   const programs: Socket[] = [];
   const asking: ((socket: Socket) => void)[] = [];
   interface Known {
@@ -76,7 +76,7 @@ export async function startHost(path: string, log: string): Promise<Host> {
   await once(server, 'listening');
   const address = server.address();
   if (typeof address !== 'object' || !address) throw Error('No port.');
-  const config: GateConfig = { port: address.port, log, ...(SLOW !== undefined && { slow: SLOW }) };
+  const config: GateConfig = { port: address.port, log, ...(SLOW !== undefined && { slow: SLOW, lateAtMost }) };
   writeFileSync(path, JSON.stringify(config));
 
   return {

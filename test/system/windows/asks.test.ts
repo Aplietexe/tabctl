@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import type { FrameLocator, Page } from 'playwright-core';
 import type { ForPerson, Permission } from '../../../src/shared/facts/window.ts';
 import { until } from '../../harness/outside.ts';
+import { SOON_MS } from '../../harness/patience.ts';
 import { LIMIT, windowsWorld } from './start.ts';
 
 const here = windowsWorld();
@@ -382,7 +383,7 @@ test('a frame that stands still does not keep the page from being used', LIMIT, 
   await here.site.wait(frame, 'busy');
   const before = Date.now();
   await goesOn(page, name);
-  assert.ok(Date.now() - before < 5000, `it took ${Date.now() - before} ms`);
+  assert.ok(Date.now() - before < SOON_MS, `it took ${Date.now() - before} ms`);
   await page.close();
 });
 

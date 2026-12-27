@@ -317,8 +317,7 @@ export const bigFiles = set('big-files', {
         });
         t.has(during.rest, /meanwhile/, 'another script');
         t.is(during.ms < 10_000, 'without waiting', during.ms);
-        let r = await running;
-        if (r.running) r = await t.ask({ job: r.job ?? '' });
+        const r = await t.end(await running);
         const [file] = r.files;
         const right = createHash('sha256');
         for await (const p of big()) right.update(p);

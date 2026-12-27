@@ -19,6 +19,8 @@ export interface GateConfig {
   readonly log: string;
   /** What decides which messages are late. Without it none is. */
   readonly slow?: number;
+  /** The longest that one of them may be late, in ms. */
+  readonly lateAtMost?: number | undefined;
 }
 
 /** `gate`: one for each program that the browser starts. `late`: it was passed on so many ms later. */
@@ -70,7 +72,7 @@ function about(entry: Entry): Match {
 const fits = (match: Match, what: Match): boolean =>
   (Object.keys(match) as (keyof Match)[]).every((key) => match[key] === what[key]);
 
-const lateness = config.slow === undefined ? undefined : slowness(config.slow);
+const lateness = config.slow === undefined ? undefined : slowness(config.slow, config.lateAtMost);
 /** What waits in each direction. */
 const lines = { program: Promise.resolve(), extension: Promise.resolve() };
 

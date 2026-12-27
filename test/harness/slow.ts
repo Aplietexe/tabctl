@@ -7,9 +7,10 @@ import { note } from './record.ts';
 /**
  * Between the browser and the program. Each direction keeps its order, but a message can overtake those of the other one, as
  * when one of the two sides gets no time. Each number makes other kinds of messages late. Were they all late alike,
- * everything would just take longer. `kind`: of the message. Gives how long to hold this one, in ms.
+ * everything would just take longer. `kind`: of the message. Gives how long to hold this one, in ms. `most`: a check of
+ * something that gives up after a while would otherwise only find that it does.
  */
-export function slowness(seed: number): (kind: string, now: number) => number {
+export function slowness(seed: number, most = 6_000): (kind: string, now: number) => number {
   if (seed % 3 === 2) return () => 0;
   const random = randomFrom(seed);
   const usual = [0, 5, 30, 100][Math.floor(random() * 4)] ?? 0;
@@ -24,6 +25,7 @@ export function slowness(seed: number): (kind: string, now: number) => number {
     }
     // Now and then any message is.
     if (random() < 1 / 200) ms = longTime(random());
+    ms = Math.min(ms, most);
     const short = -usual * Math.log(1 - random());
     if (!ms || now < free) return Math.round(short);
     // Everything behind it waits too. So a third of the time at most, or nothing would ever be done.

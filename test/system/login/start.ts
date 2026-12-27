@@ -70,7 +70,8 @@ export function oneWorld(pages: Parameters<typeof LoginSite.start>[0]): World {
   const here = {} as { agent: Agent; site: LoginSite; login: World['login'] };
   before(async () => {
     here.site = await LoginSite.start(pages);
-    here.agent = await startAgent(KIND, { url: here.site.url('evil.localhost', '/') });
+    // login() gives up when a browser takes long to answer, and says so.
+    here.agent = await startAgent(KIND, { url: here.site.url('evil.localhost', '/'), lateAtMost: 700 });
     const { browser, test } = here.agent;
     process.env['TABCTL_HOME'] = test.home;
     writeFileSync(path.join(test.home, 'login.json'), JSON.stringify({ key: 'made up' }));
