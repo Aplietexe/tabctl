@@ -55,7 +55,7 @@ export const ASKS: Readonly<Record<string, Ask>> = {
   'PaymentRequest.prototype.show': {},
 };
 
-/** What stands in each document, under a name that no page knows. In the copy that name stands for a file. */
+/** What stands in each document, under a name that no page knows. In the copy a file begins with that name. */
 export const inEach = (name: string): string =>
   `const ${name} = (${String(inPage)})(${JSON.stringify(ASKS)}, '${name}')`;
 
@@ -85,6 +85,8 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
   const isActive = getter('UserActivation', 'isActive')!;
   const isAborted = getter('AbortSignal', 'aborted')!;
   const sizeOf = getter('Blob', 'size')!;
+  const typeOf = getter('Blob', 'type')!;
+  const nameOf = getter('File', 'name')!;
   const kindOf = getter('FileSystemHandle', 'kind');
   const zoomOf = getter('CaptureController', 'zoomLevel');
   const { userActivation } = navigator;
@@ -156,11 +158,18 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
     }
   }
   const ODD = own({});
-  /** Of texts, numbers, lists and simple objects, after nothing in it was a Proxy. Throws at anything else. */
+  /**
+   * Of texts, numbers, lists and simple objects, after nothing in it was a Proxy. Throws at anything else. A file becomes
+   * a text: see `fileOf` in answers.ts.
+   */
   const copy = (value: unknown): unknown => {
     if (typeof value === 'symbol' || typeof value === 'bigint' || typeof value === 'function') throw ODD;
     if (!isObject(value)) return value;
-    if (isOne(sizeOf, value)) return file;
+    if (isOne(sizeOf, value)) {
+      const type = apply(typeOf, value, []) as string;
+      const name = isOne(nameOf, value) ? `/${apply(nameOf, value, []) as string}` : '';
+      return `${file} ${apply(sizeOf, value, []) as number} ${type.length} ${type}${name}`;
+    }
     const isList = isArray(value);
     const up = getPrototypeOf(value) as object | null;
     if (up !== null && up !== (isList ? list : prototype)) throw ODD;
@@ -210,8 +219,9 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
       kinds[path] = own({ fields: fields?.split(' ') ?? null, click });
     }
   const forObjects = [defineProperty, getOwnPropertyDescriptor, getPrototypeOf, hasOwn, isExtensible, isArray, step];
-  const others = [apply, deleteProperty, ownKeys, DOMException, captureStackTrace, isActive, isAborted, sizeOf];
-  for (const [i, tool] of [...forObjects, ...others, kindOf, zoomOf].entries()) if (tool) found[`tool ${i}`] = tool;
+  const others = [apply, deleteProperty, ownKeys, DOMException, captureStackTrace, isActive, isAborted];
+  for (const [i, tool] of [...forObjects, ...others, sizeOf, typeOf, nameOf, kindOf, zoomOf].entries())
+    if (tool) found[`tool ${i}`] = tool;
 
   type Call = {
     readonly path: string;

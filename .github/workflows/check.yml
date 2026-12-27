@@ -14,8 +14,17 @@ on:
       only: { description: 'with a part: only its files with such names, for example "person acting"', default: '' }
 permissions: { contents: read }
 jobs:
+  measure:
+    if: ${{ inputs.part == 'measure' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: '26.15.1' }
+      - run: node scripts/ci/measure.ts
   code:
-    if: ${{ !inputs.only && contains(fromJSON('["", "all", "ubuntu-24.04"]'), inputs.os || '') }}
+    if: ${{ inputs.part != 'measure' && !inputs.only && contains(fromJSON('["", "all", "ubuntu-24.04"]'), inputs.os || '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -34,7 +43,7 @@ jobs:
       - run: npm run types
       - run: npm run lint
   units:
-    if: ${{ !inputs.only }}
+    if: ${{ inputs.part != 'measure' && !inputs.only }}
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +60,7 @@ jobs:
         run: npm run test:machines
   browsers:
     # A release calls this for its tag.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
+    if: ${{ inputs.part != 'measure' && github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
     strategy:
       fail-fast: false
       matrix:

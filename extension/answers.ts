@@ -62,7 +62,7 @@ const WAYS: Readonly<Record<string, Way>> = {
   'Navigator.prototype.share': {
     what: 'share',
     no: { name: 'AbortError', message: 'Share canceled' },
-    click: 'last',
+    click: 'first',
     uses: true,
   },
   'USB.prototype.requestDevice': {
@@ -163,7 +163,7 @@ function calls(what: string, given: Options, file: string): Promise<unknown>[] {
       }),
     ],
     digital: () => ['credentials', 'get', { digital: { requests: [{ protocol: 'a', data: {} }] } }, []],
-    'Navigator.prototype.share': () => ['navigator', 'share', { text: 'a' }, []],
+    'Navigator.prototype.share': () => ['shares', 'share', { text: 'a' }, []],
     'Element.prototype.requestFullscreen': () => ['nowhere', 'requestFullscreen', {}, []],
     // `file` is no name of a service either, and none that a page would give
     'Bluetooth.prototype.requestDevice': () => [
@@ -176,12 +176,21 @@ function calls(what: string, given: Options, file: string): Promise<unknown>[] {
   const [on, does, right, mistakes] = tries[what]?.() ?? ['window', what, {}, []];
   // An element that is nowhere cannot fill the screen. Its own document hears that, and not the page's.
   const nowhere = document.implementation.createHTMLDocument('').body;
-  const others: Readonly<Record<string, unknown>> = { window, navigator, nowhere };
+  // It looks for a click before anything else, uses it up, and has a function that only says whether it likes something.
+  const shares = {
+    share: async (of: ShareData) => {
+      if (!navigator.canShare(of)) throw new Error('no');
+    },
+  };
+  const others: Readonly<Record<string, unknown>> = { window, navigator, nowhere, shares };
   const at = (others[on] ?? navigator[on as keyof Navigator]) as Record<string, (of: unknown) => Promise<unknown>>;
   const { files } = given;
-  const page = Array.isArray(files)
-    ? { ...given, files: files.map((one: unknown) => (one === file ? new File([], 'a') : one)) }
-    : given;
+  const like = (one: unknown): unknown => {
+    if (typeof one !== 'string' || !one.startsWith(`${file} `)) return one;
+    const [, , length, ...rest] = one.split(' ');
+    return rest.join(' ').length > Number(length) ? new File([], 'a') : new Blob();
+  };
+  const page = Array.isArray(files) ? { ...given, files: files.map(like) } : given;
   return (mistakes.length > 0 ? mistakes : [(of: Options) => of]).flatMap((wrong) =>
     [right, page].map((of) => {
       const call = at[does]!(wrong(of));
@@ -202,6 +211,16 @@ const hasOddFilter = ({ filters = [], exclusionFilters = [] }: Options): boolean
   [...(filters as Filters), ...(exclusionFilters as Filters)].some((one) =>
     Object.entries(BESIDE).some(([field, first]) => field in one && !(first in one)),
   );
+/** A file in the copy that asks.ts makes: a word, its size, how long its type is, its type, and `/` with its name. */
+function fileOf(text: string): { readonly size: number; readonly type: string; readonly name: string } {
+  const [, size, length, rest = ''] = /^\S+ (\d+) (\d+) (.*)$/s.exec(text) ?? [];
+  return { size: Number(size), type: rest.slice(0, Number(length)), name: rest.slice(Number(length) + 1) };
+}
+/** Those that Chrome lets a page share (chrome/browser/webshare/share_service_impl.cc). Of others it says no by itself. */
+const SHARED_NAMES =
+  /\.(avif|bmp|css|csv|ehtml|flac|gif|html?|ico|jfif|jpe?g|m4[av]|mp[34]|mpe?g|og[agmv]|opus|pdf|pjpe?g?|png|shtml?|svgz?|text|tiff?|txt|wav|web[amp]|xbm)$/i;
+const SHARED_TYPES =
+  /^(application\/pdf|audio\/(flac|mp3|mpeg|ogg|wav|webm|x-m4a)|image\/(avif|bmp|gif|jpeg|png|svg\+xml|tiff|webp|x-icon|x-ms-bmp|x-xbitmap)|text\/(comma-separated-values|css|csv|html|plain)|video\/(mp4|mpeg|ogg|webm))$/;
 /**
  * The mistakes that the browser finds after all others, or tells of only when the page goes on. By then it has read the
  * options, so each field is of the right kind.
@@ -220,6 +239,18 @@ const HAS_MISTAKE: Readonly<Record<string, (options: Options) => boolean>> = {
     );
   },
   digital: ({ digital }) => !(digital as { requests?: readonly unknown[] }).requests?.length,
+  'Navigator.prototype.share'({ files, text, title, url }) {
+    const isLong = (what: unknown, kilobytes: number): boolean => String(what).length > kilobytes * 1024;
+    const given = ((files ?? []) as readonly string[]).map(fileOf);
+    return (
+      isLong(title, 16) ||
+      isLong(text, 1024) ||
+      isLong(url, 16) ||
+      given.length > 10 ||
+      given.reduce((sum, { size }) => sum + size, 0) > 50 * 1024 * 1024 ||
+      given.some(({ name, type }) => !SHARED_NAMES.test(name) || !SHARED_TYPES.test(type))
+    );
+  },
   'USB.prototype.requestDevice': hasOddFilter,
   'HID.prototype.requestDevice'(options) {
     const { filters = [], exclusionFilters } = options as { filters?: Filters; exclusionFilters?: Filters };
@@ -342,6 +373,7 @@ export async function answer(
   const isLiked = await isRight(at, world, what, options, page.name);
   const isRefused = isLiked && way.no !== undefined && (await page.refuse(way.no));
   if (isUsed && (!isLiked || (isRefused && !way.uses))) await giveClick(at, world);
+  if (isRefused && way.uses && !isUsed) await useClick(at, world);
   if (!isLiked) return NOTHING;
   return isRefused || isUsed || (way.click && (await useClick(at, world))) ? refused : { words: [way.what] };
 }
