@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import type { TabId } from '../../../src/shared/names.ts';
+import { happens } from '../../end-to-end/support/wait.ts';
 import { until } from '../../harness/outside.ts';
 import { LIMIT, windowsWorld } from './start.ts';
 
@@ -72,7 +73,8 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   ]);
   // The one for a passkey takes the keyboard from the page. A page only says so when nothing is connected to its tab.
   if (what === 'passkey') await here.agent.browser.letGo(tab);
-  const hasFocus = what === 'passkey' && (await page.run('document.hasFocus()'));
+  // On a Mac it can come later than this.
+  const hasFocus = what === 'passkey' && !(await happens(async () => !(await page.run('document.hasFocus()')), 5_000));
   const opened = windows().filter((window) => !atFirst.has(window));
   // The browser does not close a tab that asks something. Whoever is connected to it last can answer.
   const answer = ['Page.handleJavaScriptDialog', { accept: true }] as const;

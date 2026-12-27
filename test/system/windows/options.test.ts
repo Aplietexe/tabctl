@@ -2,6 +2,7 @@
 // this browser. Right ones: what the browser says after Cancel. And it finds nothing in what it gave.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { type Session, until } from '../../harness/outside.ts';
 import { LIMIT, windowsWorld } from './start.ts';
 
@@ -59,9 +60,14 @@ async function openByHand(address: string): Promise<void> {
 async function seen(page: Session, what: string, userGesture: boolean): Promise<Seen> {
   const expression = `run(${JSON.stringify(what)})`;
   const params = { expression, awaitPromise: true, returnByValue: true, userGesture };
+  const late = setTimeout(10_000, undefined, { ref: false }).then(() => assert.fail(`${what}: no answer in 10 s`));
   try {
-    return ((await page.send('Runtime.evaluate', params)) as { result: { value: Seen } }).result.value;
+    const { result } = (await Promise.race([page.send('Runtime.evaluate', params), late])) as {
+      result: { value: Seen };
+    };
+    return result.value;
   } catch (error) {
+    if (error instanceof assert.AssertionError) throw error;
     // a window is open, or the page is held for ever
     return { got: String(error), isSame: true, click: [userGesture, userGesture], rejections: [] };
   }
