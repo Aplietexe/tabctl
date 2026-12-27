@@ -146,6 +146,9 @@ export const typing = set('typing', {
 /** In the person's Vivaldi tabs a click or a key has the keyboard for about 3 ms, so one in eight comes at the time of a key. Three times that is
  *  allowed here. */
 const PER_CLICK = 0.36;
+/** Where processes stand still, a click has the keyboard for as long as they do. */
+const forClicks = (t: Test, o: Outcome, clicks: number): number =>
+  t.kind === 'chrome' ? 0 : IS_SLOW ? whileAway(o) : PER_CLICK * o.done * clicks;
 
 /** A tab of the person that is not in front. */
 async function another(t: Test): Promise<string> {
@@ -175,7 +178,7 @@ export const typingInPersonsTabs = set('typing-in-persons-tabs', {
         `await page.click('#go'); await page.setChecked('#gift', done % 2 === 0)`,
         await another(t),
       );
-      judge(t, o, t.kind === 'chrome' ? 0 : PER_CLICK * o.done * 2);
+      judge(t, o, forClicks(t, o, 2));
       t.is(t.told('says').length >= o.done, 'every click arrived', { clicks: t.told('says').length, done: o.done });
     }),
     check('the person types while an agent presses keys in another of their tabs', async (t) => {
@@ -185,10 +188,11 @@ export const typingInPersonsTabs = set('typing-in-persons-tabs', {
         `await page.locator('#name').pressSequentially('AG'); await page.locator('#name').press('Enter')`,
         await another(t),
       );
-      judge(t, o, t.kind === 'chrome' ? 0 : PER_CLICK * o.done * 5);
+      judge(t, o, forClicks(t, o, 5));
       const values = t.told('field').map((x) => String(field(x.data, 'value')));
       t.is(
-        values.some((v) => v.includes('AGAG')),
+        // A key of the person can land between them.
+        values.some((v) => v.replaceAll(/[a-z]/g, '').includes('AGAG')),
         'the text of the agent arrived',
         values.slice(0, 9),
       );
