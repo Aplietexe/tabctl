@@ -162,6 +162,7 @@ function browser(vivaldi = true) {
     const isConnected = (is: boolean): void => void ([isCut, connections] = [!is, connections + Number(is)]);
     const loads = (): void => void Object.assign(line, { first: { session: null, world: 2 } });
     return {
+      line,
       mouse,
       click,
       key,
@@ -175,8 +176,25 @@ function browser(vivaldi = true) {
     };
   };
   const keepsMove = (): Promise<void> => new Promise((heard) => kept.push(heard));
-  return { got, sent, typed, deaf, told, steps, input, tab, keepsMove };
+  return { got, sent, typed, deaf, told, steps, input, tab, ready, keepsMove };
 }
+
+void test('a cancelled text does not take another turn when its page stays silent', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const { tab, sent, deaf } = browser();
+  tab('b', { hears: () => null });
+  const silent = Promise.withResolvers<number>();
+  const a = tab('a', { hears: () => silent.promise });
+  const text = assert.rejects(a.text('first'), /Nobody waits/);
+  await new Promise((next) => setImmediate(next));
+  assert.deepEqual(deaf, ['b']);
+  a.callOff();
+  t.mock.timers.tick(3_000);
+  await new Promise((next) => setImmediate(next));
+  silent.resolve(0);
+  await text;
+  assert.deepEqual([sent, deaf], [[], ['b']]);
+});
 
 void describe('input in Vivaldi', { concurrency: true }, () => {
   void test('nothing of another tab comes between a press and its release', async () => {
@@ -560,6 +578,74 @@ void describe('input in Vivaldi', { concurrency: true }, () => {
     assert.deepEqual(got, ['a text']);
   });
 
+  void test('an empty composition has no deadline left over from an earlier key', async () => {
+    const { tab, input, got } = browser();
+    tab('b', { hears: () => null });
+    const a = tab('a');
+    await a.key();
+    assert.ok(input.notAfter(a.line, 'Input.dispatchKeyEvent', { text: '' }));
+    assert.ok(input.notAfter(a.line, 'Input.imeSetComposition', { text: 'a' }));
+    assert.equal(input.notAfter(a.line, 'Input.imeSetComposition', { text: '' }), undefined);
+    await input.send(a.line, null, 'Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    assert.deepEqual(got, ['a keyDown', 'a text']);
+  });
+
+  void test('a key refused as too late stays ahead of the next text, but another tab goes on', async () => {
+    const { tab, got } = browser();
+    const a = tab('a');
+    const b = tab('b', { hears: () => null });
+    const send = a.line.cdp.bind(a.line);
+    a.line.cdp = async (method) => {
+      assert.equal(method, 'Input.dispatchKeyEvent');
+      assert.ok(a.wentOut());
+      a.line.cdp = send;
+      await b.key();
+      throw Error('tooLate');
+    };
+    await Promise.all([a.key(), a.text('second')]);
+    assert.deepEqual(got, ['b keyDown', 'a keyDown', 'a text']);
+    assert.equal(a.wentOut(), 2);
+  });
+
+  for (const what of ['text', 'capital'])
+    void test(`a cancelled ${what} refused as too late stops there and only a Shift already sent counts`, async () => {
+      const { tab, sent, steps, deaf } = browser();
+      tab('b', { hears: () => null });
+      const a = tab('a', {
+        isRefused: (type) => {
+          if (type !== 'text' && type !== 'keyDown') return false;
+          a.callOff();
+          throw Error('tooLate');
+        },
+      });
+      await assert.rejects(what === 'text' ? a.text('first') : a.key(undefined, 'A'), /Nobody waits/);
+      assert.deepEqual([steps, deaf], [['a has the keyboard', ANSWER], ['b']]);
+      assert.deepEqual([sent, a.wentOut()], what === 'text' ? [[], 0] : [['a rawKeyDown'], 1]);
+    });
+
+  void test('a lost reply after the browser took the key counts as sent and is not repeated', async () => {
+    const { tab, got } = browser();
+    const a = tab('a', { hears: () => (got.length ? null : 0) });
+    const send = a.line.cdp.bind(a.line);
+    a.line.cdp = async (...args) => {
+      const reply = await send(...args);
+      if (args[0] !== 'Input.dispatchKeyEvent') return reply;
+      a.isConnected(false);
+      throw Error('Detached while handling command.');
+    };
+    await a.key();
+    assert.deepEqual([got, a.wentOut()], [['a keyDown'], 1]);
+  });
+
+  void test('a veto after a cut ends the key even when the page says it heard nothing', async () => {
+    const { tab, got } = browser();
+    let attempts = 0;
+    const a = tab('a', { hears: () => got.length, isRefused: (type) => type === 'keyDown' && !attempts++ });
+    let asked = 0;
+    await a.key(async () => ++asked !== 2);
+    assert.deepEqual([got, asked, a.wentOut()], [[], 2, 0]);
+  });
+
   void test('a text that goes into a page of the person without the keyboard has gone out', async () => {
     const { got, tab } = browser();
     const persons = tab('persons', { owner: 'person', takesText: true });
@@ -684,6 +770,31 @@ void describe('input in Vivaldi', { concurrency: true }, () => {
     });
     await assert.rejects(fails);
     assert.equal(await coming.run({ type: 'mouseMoved' }, Promise.resolve(), async (step) => step.isHeld()), false);
+  });
+
+  void test('an old refusal after a failed ready request does not erase a newer text', async () => {
+    const { tab, ready, got } = browser();
+    tab('b', { hears: () => null });
+    const a = tab('a');
+    const sent = Promise.withResolvers<void>();
+    const late = Promise.withResolvers<void>();
+    const send = a.line.cdp.bind(a.line);
+    a.line.cdp = async () => {
+      a.line.cdp = send;
+      sent.resolve();
+      await late.promise;
+      throw Error('tooLate');
+    };
+    const old = assert.rejects(a.text('first'), /Nobody waits/);
+    await sent.promise;
+    ready.set('a', Promise.reject(Error('not ready')));
+    await assert.rejects(a.key(), /not ready/);
+    ready.delete('a');
+    await a.text('next');
+    const before = a.wentOut();
+    late.resolve();
+    await old;
+    assert.deepEqual([got, a.wentOut()], [['a text'], before]);
   });
 
   void test('a key that is not wanted any more is not taken for one that went astray', async () => {
@@ -957,6 +1068,27 @@ void test('nothing of a click goes out if its first part cannot, and the next cl
 
 for (const vivaldi of [true, false])
   void describe(`input that nobody waits for any more, ${vivaldi ? 'Vivaldi' : 'Chrome'}`, () => {
+    for (const when of ['at first', 'after a cut'])
+      void test(`a failed ready request holds back the input ${when}`, async () => {
+        const { tab, sent, ready } = browser(vivaldi);
+        const fail = () => ready.set('a', Promise.reject(Error('not ready')));
+        let cut = when === 'after a cut';
+        const a = tab('a', {
+          isRefused: (type) => {
+            if (type !== 'keyDown' || !cut) return false;
+            cut = false;
+            fail();
+            return true;
+          },
+        });
+        if (when === 'at first') fail();
+        await assert.rejects(a.key(), /not ready/);
+        assert.deepEqual(sent, []);
+        ready.delete('a');
+        await a.key();
+        assert.deepEqual(sent, ['a keyDown']);
+      });
+
     void test('it never reaches the page, and what comes later does', async () => {
       const { got, tab } = browser(vivaldi);
       const { promise, resolve } = Promise.withResolvers<void>();

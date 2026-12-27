@@ -12,6 +12,7 @@ import timers, { setTimeout as sleep } from 'node:timers/promises';
 import * as fc from 'fast-check';
 import type { World } from '../../../src/program/browser.ts';
 import { Input } from '../../../src/program/relay/input.ts';
+import { KeyLost } from '../../../src/program/relay/keyboard.ts';
 import { Line } from '../../../src/program/relay/line.ts';
 import type { Child } from '../../../src/program/relay/worlds.ts';
 import type { JsonObject } from '../../../src/shared/channel.ts';
@@ -385,6 +386,7 @@ class Tab {
       hasFramesIn: () => false,
       isFrame: () => false,
       ownWorld: () => undefined,
+      asks: () => new Promise<void>(() => {}),
       inEveryFrame: async () => [],
       presses: () => {},
       cut: () => this.#hearsOfCut(),
@@ -422,7 +424,7 @@ interface Did {
   readonly wasSilent: boolean;
   /** When its script began with it. */
   readonly from: number;
-  readonly failed: string | undefined;
+  readonly failed: unknown;
 }
 
 async function play(scripts: readonly Script[], happens: readonly Happens[], delays: readonly number[]) {
@@ -464,7 +466,7 @@ async function play(scripts: readonly Script[], happens: readonly Happens[], del
       const id = `${op.does} ${++count}`;
       const from = clock.now;
       tab.isSilent = from < tab.stuck;
-      let failed: string | undefined;
+      let failed: unknown;
       try {
         if (op.does === 'pause') await sleep(op.ms);
         else if (op.does === 'text') await send('insertText', { text: id });
@@ -477,7 +479,7 @@ async function play(scripts: readonly Script[], happens: readonly Happens[], del
           for (const type of ['keyDown', 'keyUp'])
             await send('dispatchKeyEvent', { type, key: op.does === 'capital' ? 'A' : 'a', code: id });
       } catch (error) {
-        failed = String(error);
+        failed = error;
       }
       log(tab.name, id, 'is done', failed ?? '');
       did.push({ id, op, tab, wasSilent: tab.isSilent, from, failed });
@@ -513,6 +515,8 @@ function wrongs({ window, did }: Awaited<ReturnType<typeof play>>): string[] {
   const says = (what: string, { id, tab }: Did): void => void wrong.push(`${what}: ${id} of ${tab.name}`);
   for (const one of did) {
     const { op, id, tab, failed } = one;
+    if (failed !== undefined && !(failed instanceof KeyLost))
+      says(failed instanceof Error ? failed.message : 'unexpected failure', one);
     if (op.does === 'pause' || op.does === 'focus') continue;
     const isClick = op.does === 'click';
     const type = isClick ? 'mousePressed' : op.does === 'text' ? 'text' : 'keyDown';
