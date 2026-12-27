@@ -71,11 +71,24 @@ test('it stays where it is when that would not help or would show', async () => 
   assert.deepEqual(await pushed({ others: [{ id: 3, incognito: true }] }), [], 'a private window is not for this');
 });
 
-test('the wheel does not turn in a minimized window, also when the page takes long to say whether it draws', async () => {
+/** What is said of the wheel in a minimized window whose page says this when it is asked whether it draws. */
+async function wheel(draws: (ms: number) => Promise<boolean | undefined>): Promise<void> {
   const { channel, heard, say } = browser();
   const stop = answers({ heard, say }, (name) => ({
     result: name === 'tabs.get' ? { id: TAB, windowId: AGENTS } : { id: AGENTS, state: 'minimized' },
   }));
-  const line = { tab: TAB, draws: () => new Promise<never>(() => {}), cdp: async () => ({}) };
-  await assert.rejects(new Drawn(channel).forWheel(line).finally(stop), /window of this tab is minimized/);
+  await new Drawn(channel).forWheel({ tab: TAB, draws, cdp: async () => ({}) }).finally(stop);
+}
+
+test('in a minimized window the wheel turns only in a page that still draws', async () => {
+  await wheel(async (ms) => ms > 1_000);
+  await assert.rejects(
+    wheel(async () => false),
+    /window of this tab is minimized/,
+  );
+  await assert.rejects(
+    wheel(() => new Promise<never>(() => {})),
+    /window of this tab is minimized/,
+    'it takes long to say',
+  );
 });

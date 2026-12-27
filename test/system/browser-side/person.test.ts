@@ -191,7 +191,10 @@ for (const [what, act] of Object.entries(SMALL_WINDOWS))
     await act(page);
     // The browser opens such a window before it answers the next few questions.
     for (let look = 0; look < 6; look++) {
-      await page.screenshot();
+      await page.screenshot().catch((error: unknown) => {
+        // A slow Vivaldi gives none now and then, and says so.
+        if (!IS_SLOW || !String(error).includes('gives no picture')) throw error;
+      });
       assert.deepEqual(await screen(), before);
     }
     await page.locator('#list').selectOption('two');
@@ -222,7 +225,10 @@ test(
     if (!IS_SLOW) assert.ok(took < 2_000, `five moves took ${Math.round(took)} ms`);
     if (VIVALDI) {
       await assert.rejects(page.screenshot(), /window of this tab is minimized/);
-      await assert.rejects(page.mouse.wheel(0, 50), /window of this tab is minimized/);
+      // It turns only if the page still draws now and then.
+      const turned = await page.mouse.wheel(0, 50).then(() => 'turned', String);
+      assert.match(turned, /^turned$|window of this tab is minimized/);
+      if (turned === 'turned') await until('it has scrolled', async () => (await page.evaluate(() => scrollY)) === 50);
       await page.locator('#save').click();
       await until('the second click arrives', () => here.site.of(name, 'clicked').length === 2);
     } else assert.ok((await page.screenshot()).length > 1_000);

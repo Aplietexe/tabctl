@@ -44,10 +44,11 @@ export class Drawn {
 
   /** Before the wheel turns: a page that is not drawn does not scroll. */
   async forWheel(line: Pick<Line, 'tab' | 'draws' | 'cdp'>): Promise<void> {
-    if (await this.#draws(line, 100)) return;
-    // Asked before anything else: a wheel that turns there never comes to an end.
+    const draws = await this.#draws(line, SELDOM_MS);
+    if (draws) return;
+    // Also when the page has not answered: a wheel that turns there never comes to an end.
     if (await this.#isMinimized(line.tab)) throw Error(MINIMIZED);
-    if ((await this.#draws(line, SELDOM_MS)) !== false) return;
+    if (draws === undefined) return;
     await this.wake(line);
     for (const end = Date.now() + AGAIN_MS; Date.now() < end;) if ((await this.#draws(line, 100)) !== false) return;
     throw Error(NO_WHEEL);

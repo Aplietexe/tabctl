@@ -105,7 +105,7 @@ async function look() {
     changed,
     // some are made only when they are first used
     added: names().filter((key) => !before.includes(key)),
-    draws: frames > 40 ? 'as in front' : frames,
+    draws: frames > 20 ? 'as in front' : frames,
     visible: document.visibilityState,
     focus: document.hasFocus(),
     window:

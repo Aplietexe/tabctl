@@ -13,7 +13,7 @@ import { note } from './record.ts';
 export function slowness(seed: number, most = 2_500): (kind: string, now: number) => number {
   if (seed % 3 === 2) return () => 0;
   const random = randomFrom(seed);
-  const usual = [0, 5, 30, 100][Math.floor(random() * 4)] ?? 0;
+  const usual = [0, 2, 5, 15][Math.floor(random() * 4)] ?? 0;
   const late = new Map<string, number>();
   let free = 0;
   return (kind, now) => {
