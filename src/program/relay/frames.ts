@@ -21,7 +21,7 @@ interface Apart {
   readonly parent: Child;
 }
 
-/** For how long a frame that moved to another process may be without a session. The browser names it before it moves. */
+/** How long to wait before checking for a session after a frame moves to another process. */
 const MOVES_MS = 1_000;
 
 const NOTHING: Near = { document: '', url: '', failed: false };
@@ -39,7 +39,7 @@ export class Frames {
   readonly #near = new Map<string, Near>();
   readonly #apart = new Map<string, Apart>();
   /** Frames that moved to another process and have no session yet. */
-  readonly #moving = new Map<string, NodeJS.Timeout>();
+  readonly #moving = new Map<string, { readonly timer: NodeJS.Timeout; readonly parent: Child }>();
   #goesBack = false;
   /** Frames that the browser named before the page they are in. By session. */
   readonly #early = new Map<string, () => void>();
@@ -93,14 +93,19 @@ export class Frames {
    */
   #moves(frame: string, child: Child): void {
     const goes = (): void => {
+      if (this.#moving.get(frame)?.timer !== timer) return;
       this.#moving.delete(frame);
       this.#near.delete(frame);
       this.#emit('Page.frameDetached', { frameId: frame, reason: 'remove' }, child);
     };
-    this.#moving.set(frame, setTimeout(goes, MOVES_MS).unref());
+    // If Target.setAutoAttach was late, the parent names its frames before it answers this.
+    const timer = setTimeout(() => {
+      void this.#line.cdp('Target.getTargetInfo', {}, child).then(goes, goes);
+    }, MOVES_MS).unref();
+    this.#moving.set(frame, { timer, parent: child });
   }
   #arrived(frame: string): void {
-    clearTimeout(this.#moving.get(frame));
+    clearTimeout(this.#moving.get(frame)?.timer);
     this.#moving.delete(frame);
   }
 
@@ -113,7 +118,7 @@ export class Frames {
       if (isPage) {
         this.#near.clear();
         for (const moving of this.#moving.keys()) this.#arrived(moving);
-      }
+      } else this.#arrived(id);
       this.#worlds.forget(child, isPage ? undefined : id);
       if (child === null) this.#near.set(id, near(frame));
       this.#emit(method, params, child);
@@ -125,7 +130,7 @@ export class Frames {
     const id = textIn(params, 'frameId');
     if (method === 'Page.frameAttached') {
       // Playwright breaks when it hears of a frame twice, unless the frame comes back from a process of its own.
-      const isNew = !this.#near.has(id) || this.#isApart(id);
+      const isNew = !this.#moving.has(id) && (!this.#near.has(id) || this.#isApart(id));
       this.#arrived(id);
       if (child === null) this.#near.set(id, NOTHING);
       if (isNew) this.#emit(method, params, child);
@@ -148,6 +153,7 @@ export class Frames {
       const session = textIn(params, 'sessionId');
       // a worker, which Playwright never heard of
       if (!this.#apart.delete(session)) return;
+      for (const [frame, move] of this.#moving) if (move.parent === session) this.#arrived(frame);
       this.#worlds.forget(session);
       if (this.#early.delete(session)) return;
     }
