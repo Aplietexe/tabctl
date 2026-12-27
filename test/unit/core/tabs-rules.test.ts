@@ -422,6 +422,25 @@ void describe('after the program ended', () => {
     assert.equal(next.state.open.get(id(52))?.secret, true);
   });
 
+  void test('the browser restores a secret popup of which only the site was saved', () => {
+    const core = before();
+    const address = 'https://site/private';
+    core.at(1, { on: 'popup', tab: id(3), opener: id(2), address });
+    const next = new Core(write(core.state), [], SECOND).begins(a);
+    next.at(
+      SECOND,
+      { on: 'appeared', ...agents(50, address), agents: false },
+      { on: 'appeared', ...agents(51, 'https://site/1') },
+      { on: 'appeared', ...agents(53, address) },
+    );
+    assert.equal(next.state.open.has(id(50)), false);
+    assert.equal(next.state.open.get(id(51))?.secret, false);
+    assert.equal(next.state.open.get(id(53))?.secret, true);
+    assert.ok(!write(next.state).includes('private'));
+    const why = { is: 'reopened', tab: 3, now: 53, because: 'restart', idle: 2 * HOUR, address: 'https://site/' };
+    assert.deepEqual(next.wants(SECOND, a, 3, 7), [{ do: 'refuse', ask: 7, why }]);
+  });
+
   void test('a tab of the person that no script has used yet is marked secret: it stays so', () => {
     const persons = { ...agents(1, 'https://person'), agents: false };
     const core = new Core('', [persons], 0, browser(1));

@@ -129,13 +129,12 @@ export function appeared(turn: Turn, { tab: id, address, agents }: Event<'appear
   if (!agents || turn.open.get(id)?.of === 'agents' || turn.gone.has(id) || turn.early.has(id)) return;
   // Every new tab is empty at first. We may hear in a moment what this one was made for, and otherwise nobody needs it.
   if (address === BLANK) return adopt(turn, id, NEW, true);
-  const lost = lostJustNow(turn, id, address);
-  const missing = lost.find(({ how }) => how.next.is === 'none');
-  // Or its page has been opened again already, or is being opened.
-  const found = missing ?? lost.find(({ how }) => !hasCopy(how.next));
+  // A popup of a secret page can have just its site on file. Prefer an exact match and keep only what was saved.
+  const site = siteOf(address);
+  const found = lostJustNow(turn, id, address) ?? (site && site !== address && lostJustNow(turn, id, site, true));
   if (!found) return;
   const { tab: old, gone, how } = found;
-  adopt(turn, id, { address, idle: how.idle, secret: how.secret }, !missing);
+  adopt(turn, id, { address: gone.address, idle: how.idle, secret: how.secret }, how.next.is !== 'none');
   // One copy for each: the next tab like it is something else.
   const next = theCopyCame(how.next, id);
   (turn.again.has(old) ? turn.again : turn.gone).set(old, { ...gone, how: { ...how, next } });
@@ -164,10 +163,14 @@ function adopt(turn: Turn, id: TabId, its: Pick<Tab, 'address' | 'idle' | 'secre
 const whereItIs = ({ address, meanwhile }: Tab) => meanwhile ?? address;
 
 /** The last restart first: two can come within minutes. And of those the one that had this number, if there is one. */
-const lostJustNow = (turn: Turn, id: TabId, address: string) =>
-  [...turn.gone, ...turn.again]
+function lostJustNow(turn: Turn, id: TabId, address: string, secretOnly = false) {
+  const lost = [...turn.gone, ...turn.again]
     .flatMap(([tab, gone]) =>
       gone.how.is === 'lost' && gone.how.because === 'restart' ? [{ tab, gone, how: gone.how }] : [],
     )
-    .filter(({ gone }) => gone.address === address && turn.now < gone.at + COMING_BACK)
+    .filter(
+      ({ gone, how }) => gone.address === address && (!secretOnly || how.secret) && turn.now < gone.at + COMING_BACK,
+    )
     .toSorted((a, b) => b.gone.at - a.gone.at || +(b.tab === id) - +(a.tab === id) || a.tab - b.tab);
+  return lost.find(({ how }) => how.next.is === 'none') ?? lost.find(({ how }) => !hasCopy(how.next));
+}
