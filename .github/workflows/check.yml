@@ -1,4 +1,4 @@
-# Every check, in real browsers on each system. A release runs all of it (release.yml), and nothing less.
+# The checks, in real browsers on each system. A release runs all of it (release.yml), and nothing less.
 # A push and a pull request run what needs no browser.
 #   gh workflow run check.yml -f os=windows-2025 -f browser=vivaldi -f part=browser-side -f only='person acting'
 name: check

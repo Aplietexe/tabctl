@@ -26,7 +26,9 @@ npm run system chrome                                           # everything tha
 ## All three systems, on GitHub
 
 `gh workflow run check.yml --ref <branch> -f os=macos-26 -f browser=vivaldi -f part=browser-side -f only='person acting'` runs only these checks.
-Without `-f` it runs everything on all three systems.
+Without `-f` it runs everything, and so does a release. The whole product (`part=end-to-end`) and what makes users, updates
+machines or cuts their power (`part=people`) run on Linux only. `test/system/mixed.ts` is not in it: it needs an older release.
+The machines with macOS are few, so their jobs can wait for hours or be cancelled. Start those again.
 
 ## Where things are
 
