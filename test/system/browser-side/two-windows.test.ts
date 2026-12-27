@@ -192,7 +192,7 @@ test(
     );
     const [opened] = await Promise.all([page.context().waitForEvent('page'), page.locator('a').click()]);
     await opened.locator('#text').click();
-    assert.equal(await agent.test.display.hands.front(), front);
+    await until('it is in front again', async () => (await agent.test.display.hands.front()) === front);
     await opened.close();
   },
 );

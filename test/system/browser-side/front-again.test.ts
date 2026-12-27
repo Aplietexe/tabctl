@@ -18,8 +18,8 @@ const MOMENTS = {
 /** On macOS the number of the window comes after the app, and it is another one while the app is only on its way. */
 const appOf = (front: string): string => front.split(/[ ,]/, 1)[0] ?? '';
 
-/** So long the person can be out of the browser again. macOS gives the front back up to half a second after it was told. */
-const OUT_MS = process.platform === 'darwin' ? 500 : 0;
+/** So long the person can be out of the browser again: the system gives the front back only some time after it was told. */
+const OUT_MS = process.platform === 'darwin' ? 500 : 100;
 
 /** Often enough: where Windows is in all this when the person clicks is not the same twice. */
 const TIMES = 25;
@@ -44,11 +44,14 @@ for (const [moment, inFront] of Object.entries(MOMENTS))
             return now !== browsers && now !== '0' && !now.includes('behind') && now;
           });
           let step = 0;
+          // The time before, the other app was somewhere else.
+          const since = seen(site, 'hand').length;
           const free = await until('the mouse is over the page, where the other app does not cover it', async () => {
             const across = 15 + 70 * Math.floor(step / 25);
             await hands.move(x + across, y + 15 + 20 * (step++ % 25));
             // Moves arrive late, also those from before the other app came.
-            return seen(site, 'hand').findLast((event) => event.type === 'mousemove' && event['x'] === across);
+            const heard = seen(site, 'hand').slice(since);
+            return heard.findLast((event) => event.type === 'mousemove' && event['x'] === across);
           });
           // Where this event itself was: what a page says of its place right after the start can be wrong.
           const [left = 0, top = 0] = free['fromScreen'] as number[];
