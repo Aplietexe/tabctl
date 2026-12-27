@@ -22,19 +22,31 @@ export const isPersonIn = (window: number): boolean => window === persons[0];
 export const visited = (): readonly number[] => persons.filter((window) => !agents.has(window));
 
 /**
- * Tabs that the browser makes for an agent in a window of the person's. That brings the window to the front when the tab is
- * there: 5 ms later, or 0.37 s on a busy computer. Making it can take a second itself.
+ * The windows of the person's in which the browser makes a tab for an agent, one entry for each tab. That brings the window
+ * to the front, once, when the tab is there: 5 ms later, or as late as the browser answers anything else.
  */
-const made = new Set<{ readonly window: number; until: number }>();
+const made = new Set<{ readonly window: number }>();
 export async function makingIn<T>(window: number, make: () => Promise<T>): Promise<T> {
-  const one = { window, until: Infinity };
+  const one = { window };
   made.add(one);
   try {
     return await make();
   } finally {
-    one.until = Date.now() + SOON_MS;
-    setTimeout(() => made.delete(one), SOON_MS);
+    void halfASecond().finally(() => made.delete(one));
   }
+}
+/** Of a browser that answers. One that stands still for a second brings nothing to the front meanwhile. */
+async function halfASecond(): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    await new Promise((next) => setTimeout(next, SOON_MS / 10));
+    await windowInFront();
+  }
+}
+/** Who comes there after that is the person. */
+function cameByTab(window: number): boolean {
+  if (isPersonIn(window)) return false;
+  const one = [...made].find((other) => other.window === window);
+  return one !== undefined && made.delete(one);
 }
 
 function mayCome(window: number, ms: number): void {
@@ -76,20 +88,19 @@ async function findPerson(): Promise<void> {
   giveBack();
 }
 
-/** At once, and again for as long as a window that came by itself is still in front. */
-async function sendBack(): Promise<void> {
+/** At once, and again for as long as a window that came by itself is still in front, such as `from`. */
+async function sendBack(from?: number): Promise<void> {
   giveBack();
   for (const ms of AGAIN_MS) {
     await new Promise((next) => setTimeout(next, ms));
     const now = await windowInFront();
-    if (now !== undefined && !isPersonIn(now) && isOurDoing(now)) giveBack();
+    if (now !== undefined && !isPersonIn(now) && (now === from || isOurDoing(now))) giveBack();
   }
 }
 
 function isOurDoing(window: number): boolean {
   const now = Date.now();
   if (isPersonIn(window)) return now < returning;
-  if ([...made].some((one) => one.window === window && now < one.until)) return true;
   const coming = comes.get(window);
   if (!coming || now >= coming.until) return false;
   // One of their own they can have left since, and be coming back.
@@ -147,11 +158,11 @@ async function hasFocus(window: number, at: number): Promise<void> {
   if (looking) await looking;
   // Nothing waits from here on. A window can turn out to be the agents' right after it got the focus, and then it must not
   // be written down as the one that the person is in.
-  const ours = isOurDoing(window) || cameByPress(window);
+  const ours = isOurDoing(window) || cameByTab(window) || cameByPress(window);
   if (isPersonIn(window)) {
     if (!ours) isHere();
     returning = 0;
-  } else if (ours) void sendBack();
+  } else if (ours) void sendBack(window);
   else {
     persons = [window, ...persons.filter((other) => other !== window)];
     since = at;

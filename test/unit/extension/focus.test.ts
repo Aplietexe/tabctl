@@ -15,11 +15,14 @@ let inFront: number | undefined;
 let behind: readonly number[] = [];
 /** The window with our own page in it. */
 let ours: number | undefined;
+/** It answers nothing. */
+let isStill = false;
 
 function answer(name: string, [first]: readonly unknown[]): unknown {
   if (name === 'runtime.getURL') return `chrome-extension://tabctl/${String(first)}`;
   if (name === 'windows.update') brought.push(first);
   if (name === 'windows.getAll') {
+    if (isStill) return new Promise(() => {});
     const all = [...behind, ...(inFront === undefined ? [] : [inFront])];
     return Promise.resolve(all.map((id) => ({ id, focused: id === inFront })));
   }
@@ -62,8 +65,11 @@ async function comes(window: number): Promise<void> {
   await settle();
 }
 async function pass(ms: number): Promise<void> {
-  mock.timers.tick(ms);
-  await settle();
+  // in steps, for what waits several times
+  for (let left = ms; left > 0; left -= 50) {
+    mock.timers.tick(Math.min(left, 50));
+    await settle();
+  }
 }
 
 /** How often the person was seen to come. */
@@ -202,13 +208,38 @@ for (const [when, ends] of [
     await end();
   });
 
-test('who comes back a moment after the tab is made is not sent away again', async () => {
+test('who comes back after the tab brought the window to the front once is not sent away again', async () => {
+  const end = making(LEFT);
+  await comes(RIGHT);
+  await end();
+  await comes(LEFT);
+  await comes(RIGHT);
+  await pass(100);
+  brought.length = 0;
+  await comes(LEFT);
+  await pass(5_000);
+  assert.deepEqual([brought, here], [[], 2]);
+});
+
+test('nor is who comes back later, when the tab brought nothing to the front', async () => {
   const end = making(LEFT);
   await comes(RIGHT);
   await end();
   await pass(600);
   await comes(LEFT);
   assert.deepEqual([brought, here], [[], 2]);
+});
+
+test('a browser that stands still brings it later', async () => {
+  const end = making(LEFT);
+  await comes(RIGHT);
+  await end();
+  await pass(100);
+  isStill = true;
+  await pass(2_000);
+  isStill = false;
+  await comes(LEFT);
+  assert.deepEqual([brought, here], [[RIGHT], 1]);
 });
 
 test('the front that is on its way back does not take the person out of the window they go to meanwhile', async () => {

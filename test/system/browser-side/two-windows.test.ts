@@ -12,7 +12,8 @@ const here = oneWorld('observe.html?page=left');
 
 const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
 
-// The browser may take half a second to bring a window to the front. A click within that looks the same, so only time tells.
+// A new tab brings its window to the front within half a second. A click within that looks the same, so only time tells. While
+// Vivaldi's own interface stands still, nothing outside of it knows.
 const IN_TIME = { skip: IS_SLOW && 'a slow browser brings a window to the front when the person does', ...LIMIT };
 test('who goes to another window of theirs right after an agent opened a tab stays there', IN_TIME, async () => {
   const { agent, site } = here;
@@ -55,6 +56,8 @@ test('who goes to another window of theirs right after an agent opened a tab sta
         .slice(from)
         .some(({ type, on }) => type === what && (what === 'focus' || on === 'text'));
     const before = await hands.front();
+    // Nobody goes to a window, writes there and is gone again in less.
+    const stays = new Promise((leaves) => setTimeout(leaves, 1_000));
     await hands.click();
     if (process.platform === 'darwin') {
       // A click on a window that is not in front only brings it there. The page hears nothing of that while the field for
@@ -68,6 +71,7 @@ test('who goes to another window of theirs right after an agent opened a tab sta
     window.typed += word;
     await Promise.all([hands.type(word), open()]);
     assert.equal(await hands.front(), window.id, `after "${word}" the window on the ${window.name} is in front`);
+    await stays;
   }
   assert.notEqual(windows[0]!.id, windows[1]!.id);
   for (const { name, typed } of windows) {
@@ -107,17 +111,25 @@ async function clickOnce(): Promise<void> {
 }
 
 /**
- * The person goes to a window of theirs. Gives its name on the screen. More than once if need be: when a tab was just
- * made there, whoever is back within half a second is not taken for the person.
+ * The person goes to a window of theirs. Gives its name on the screen. More than once if need be: the first who comes
+ * where a tab was just made is not taken for the person.
  */
 async function goTo(window: number): Promise<string> {
-  const isThere = `chrome.windows.getAll().then((all) => all.find(({ focused }) => focused)?.id === ${window})`;
-  const goes = `chrome.windows.update(${window}, { focused: true })`;
-  await until(
-    'the person is there',
-    async () => (await here.inExtension(isThere)) === true || (await here.inExtension(goes), false),
-  );
-  return here.agent.test.display.hands.front();
+  const { hands } = here.agent.test.display;
+  const isThere = async (): Promise<boolean> =>
+    (await here.inExtension(
+      `chrome.windows.getAll().then((all) => all.find(({ focused }) => focused)?.id === ${window})`,
+    )) === true;
+  return until('the person is there', async () => {
+    if (!(await isThere())) {
+      await here.inExtension(`chrome.windows.update(${window}, { focused: true })`);
+      return false;
+    }
+    // The browser says so a moment before the screen shows it, and before the front has gone back.
+    await new Promise((later) => setTimeout(later, 300));
+    const front = await hands.front();
+    return (await isThere()) && front;
+  });
 }
 
 /** Opens tabs until none that waited is left, so that Vivaldi has to make some. After each `inFront` must be there. */
@@ -141,7 +153,10 @@ async function openTabs(count: number, inFront: () => Promise<string | undefined
 
 test(
   'who goes to another window of theirs at the moment a tab is made in the one they were in stays there',
-  { ...LIMIT, skip: KIND !== 'vivaldi' && 'only Vivaldi has its new tabs made beside those of the person' },
+  {
+    ...IN_TIME,
+    skip: IN_TIME.skip || (KIND !== 'vivaldi' && 'only Vivaldi makes new tabs beside those of the person'),
+  },
   async () => {
     await clickOnce();
     const ordinary = "chrome.windows.getAll({ windowTypes: ['normal'], populate: true })";
@@ -176,7 +191,7 @@ test(
   },
 );
 
-test('a small window of the person stays in front, also when tabs are made in another one', LIMIT, async () => {
+test('a small window of the person stays in front, also when tabs are made in another one', IN_TIME, async () => {
   await clickOnce();
   const url = JSON.stringify(here.site.url('still.html'));
   const make = `chrome.windows.create({ url: ${url}, type: 'popup', width: 400, height: 300 }).then(({ id }) => id)`;
