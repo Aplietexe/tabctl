@@ -2,7 +2,7 @@
 import { SECOND, type TabId } from './names.ts';
 import { concluded, factOf } from './tabs-questions.ts';
 import { change, connect, jobOf, refuse, type Turn } from './tabs-turn.ts';
-import { blank, tellAtEnd, wanted } from './tabs-use.ts';
+import { blank, comeBack, tellAtEnd } from './tabs-use.ts';
 import type { AskedFact, Event, Gone, Purpose, Refusal, Tab } from './tabs.ts';
 
 const RESTING: Pick<Tab, 'link' | 'meanwhile'> = { link: { is: 'resting' }, meanwhile: undefined };
@@ -158,9 +158,10 @@ export function removed(turn: Turn, id: TabId): void {
   turn.open.delete(id);
   // Without a script it may be a window that is yet to be announced, as somebody's.
   const left = tab.user.is === 'nobody' ? leftOf(id, tab) : [];
-  turn.gone.set(id, { ...goneFrom(turn, tab), ...(left.length ? { untold: left } : {}) });
+  const gone = { ...goneFrom(turn, tab), ...(left.length ? { untold: left } : {}) };
+  turn.gone.set(id, gone);
   if (tab.user.is === 'tabctl') failed(turn, tab.user.for, CLOSED);
-  for (const { ask, job } of tab.waiting) wanted(turn, { on: 'wanted', ask, job, tab: id });
+  for (const one of tab.waiting) comeBack(turn, one, id, gone);
 }
 
 function goneFrom(turn: Turn, { of, address, closing, idle, secret, user }: Tab): Gone {

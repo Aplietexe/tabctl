@@ -191,6 +191,8 @@ export interface Waiting {
   readonly ask: AskId;
   readonly job: JobId;
   readonly since: Time;
+  /** A script that asked under an old name can only be told where it leads. */
+  readonly lost?: Lost;
 }
 /** What pages of a tab asked: the question that is open now, and what no script has been told yet. */
 export interface Questions {

@@ -53,9 +53,15 @@ export function serve(turn: Turn, id: TabId): void {
 
 function promiseNext(turn: Turn, id: TabId): void {
   const tab = turn.open.get(id);
-  const next = tab?.waiting[0];
-  if (tab?.user.is === 'nobody' && next && !tab.closing)
-    change(turn, id, { user: { is: 'promised', job: next.job, since: turn.now } });
+  if (!tab?.waiting.length || tab.closing) return;
+  const waiting = tab.waiting.filter(({ ask, lost }) => {
+    if (!lost) return true;
+    refuse(turn, ask, { ...lost, ...newest(turn, lost.tab), is: 'reopened', now: id });
+    return false;
+  });
+  if (waiting.length !== tab.waiting.length) change(turn, id, { waiting });
+  const next = waiting[0];
+  if (tab.user.is === 'nobody' && next) change(turn, id, { user: { is: 'promised', job: next.job, since: turn.now } });
 }
 
 function answerOpen(turn: Turn, id: TabId): void {
@@ -130,12 +136,15 @@ export function tellAtEnd(turn: Turn, id: TabId, tab: Tab, job: JobId): void {
 }
 
 /** The page of a name that was lost is opened again, once, whoever asks. No script runs in it. */
-function comeBack(turn: Turn, one: Waiting, name: TabId, old: Gone): void {
+export function comeBack(turn: Turn, one: Waiting, name: TabId, old: Gone): void {
   const { how } = old;
   const address = whereItWas(old);
-  if (how.is === 'closed') return refuse(turn, one.ask, { is: 'closed', tab: name, by: how.by, address });
-  const lost: Lost = { tab: name, because: how.because, idle: how.idle, address };
+  if (how.is === 'closed')
+    return refuse(turn, one.ask, { is: 'closed', tab: one.lost?.tab ?? name, by: how.by, address });
+  const lost: Lost = one.lost ?? { tab: name, because: how.because, idle: how.idle, address };
   const last = newest(turn, name);
+  const tab = turn.open.get(last.now);
+  if (tab?.closing) return change(turn, last.now, { waiting: [...tab.waiting, { ...one, lost }] });
   const gone = turn.gone.get(last.now);
   if (!gone) return refuse(turn, one.ask, { is: 'reopened', ...last, ...lost });
   if (gone.how.is === 'closed')
