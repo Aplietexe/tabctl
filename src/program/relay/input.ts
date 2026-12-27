@@ -461,6 +461,12 @@ export class Input {
     return turn;
   }
 
+  /** A text of nothing only takes the marks off what was written before it. */
+  notAfter(line: Line, method: string, { text }: JsonObject): number | undefined {
+    const isTyped = KEYBOARD.test(method) && line.owner === 'agents' && !(method === 'Input.insertText' && text === '');
+    return isTyped ? this.#keyboard.notAfter(line) : undefined;
+  }
+
   async #inAgentsTab(
     line: Line,
     method: string,

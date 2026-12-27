@@ -39,6 +39,7 @@ export interface Outside {
   report(event: TabEvent): void;
   askAgain(tab: TabId): void;
   asks(tab: TabId): Promise<void>;
+  notAfter(line: Line, method: string, params: JsonObject): number | undefined;
   /** What the browser tells servers about the languages of the person. */
   languages(): Promise<string>;
   readonly numbers: Numbers;
@@ -174,11 +175,13 @@ export class Line {
   cdp(method: string, params: JsonObject = {}, child: Child = null): Promise<JsonObject> {
     const { channel } = this.#outside;
     const life = this.#life;
+    const notAfter = this.#outside.notAfter(this, method, params);
     const reply = channel.ask('cdp', {
       tab: this.tab,
       ...(child === null ? {} : { session: child }),
       method,
       params,
+      ...(notAfter === undefined ? {} : { notAfter }),
     });
     // The browser says so here before its event comes, and until then all that is sent would go nowhere, or too soon.
     reply.catch((error: unknown) => {

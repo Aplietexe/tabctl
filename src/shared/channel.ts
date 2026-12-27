@@ -64,8 +64,18 @@ export interface Ops {
    * input itself then goes out at once. In Vivaldi whatever goes out last has the keyboard, so its order must stay.
    */
   ready: { give: { readonly tab: TabId }; get: null };
+  /**
+   * `notAfter`: of a key or a text, what `Date.now()` may say when it goes out. By then the pages of other agents could hear
+   * it. It is refused after that, with `tooLate`.
+   */
   cdp: {
-    give: { readonly tab: TabId; readonly session?: string; readonly method: string; readonly params: JsonObject };
+    give: {
+      readonly tab: TabId;
+      readonly session?: string;
+      readonly method: string;
+      readonly params: JsonObject;
+      readonly notAfter?: number;
+    };
     get: JsonObject;
   };
   api: { give: { readonly name: string; readonly args: readonly Json[] }; get: Json };

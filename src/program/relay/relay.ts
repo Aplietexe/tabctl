@@ -183,6 +183,7 @@ export class Relay implements ConnectOverCDPTransport {
       report: this.#report,
       askAgain: (tab) => this.questions.again(tab),
       asks: (tab) => this.questions.comes(tab),
+      notAfter: (line, method, params) => this.#input.notAfter(line, method, params),
       emit: (session, method, params) => this.#emit(session, method, params),
       languages: () => (this.#languages ??= this.#askLanguages()),
       numbers: this.numbers,

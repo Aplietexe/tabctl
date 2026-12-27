@@ -79,7 +79,7 @@ const steals = async (thief: Session): Promise<void> => {
 
 const ONLY = { skip: !VIVALDI && 'in Chrome each tab has a keyboard of its own', ...LIMIT };
 /** The Windows for tests runs inside a virtual machine, where a key takes most of a second while somebody takes the keyboard. */
-const LESS = process.platform === 'win32' ? 3 : 1;
+const LESS = IS_SLOW ? 5 : process.platform === 'win32' ? 3 : 1;
 
 test('a text is in the page of its agent, once, also when the keyboard goes away before it', ONLY, () =>
   whileItGoesAway('plain.html', async (page) => {
@@ -256,6 +256,49 @@ test('a page is stuck for longer than it shall be deaf: a key that waited there 
   await page.keyboard.press('x');
   await works;
   assert.deepEqual([await nameIn(page), await heard(other)], ['x', []]);
+  for (const side of [thief!, stuck!]) side.close();
+  await Promise.all([page.close(), other.close()]);
+});
+
+test('a text is on its way for longer than the others are deaf: it is in no page but its own', ONLY, async () => {
+  const [page, other] = (await Promise.all(
+    [1, 2].map(() => here.agent.open(here.site.url(`form.html?page=${here.name()}`))),
+  )) as [Page, Page];
+  for (const one of [other, page]) await one.locator('#name').click();
+  await other.evaluate(HEARS);
+  const thief = await here.agent.test.outside.session(({ url }) => url === other.url());
+  const late = await here.agent.test.host.when(
+    { to: 'extension', method: 'Input.insertText' },
+    { does: 'delay', ms: 2_500, times: 1 },
+  );
+  const typing = page.keyboard.insertText('text');
+  await late.caught;
+  await steals(thief);
+  await typing;
+  assert.deepEqual([await nameIn(page), await nameIn(other), await heard(other)], ['text', '', []]);
+  late.release();
+  thief.close();
+  await Promise.all([page.close(), other.close()]);
+});
+
+test('a page is stuck for longer than it shall be deaf: a text that waited there is not heard then', ONLY, async () => {
+  const [page, other] = (await Promise.all(
+    [1, 2].map(() => here.agent.open(here.site.url(`form.html?page=${here.name()}`))),
+  )) as [Page, Page];
+  for (const one of [other, page]) await one.locator('#name').click();
+  await other.evaluate(HEARS);
+  const [thief, stuck] = await Promise.all(
+    [1, 2].map(() => here.agent.test.outside.session(({ url }) => url === other.url())),
+  );
+  let works: Promise<unknown> | undefined;
+  before.set('text', async () => {
+    await steals(thief!);
+    works = stuck!.run('for (const end = performance.now() + 2300; performance.now() < end; );');
+    await sleep(50);
+  });
+  await page.keyboard.insertText('text');
+  await works;
+  assert.deepEqual([await nameIn(page), await nameIn(other), await heard(other)], ['text', '', []]);
   for (const side of [thief!, stuck!]) side.close();
   await Promise.all([page.close(), other.close()]);
 });
@@ -477,9 +520,17 @@ test(
       await steals(thief);
       isGone = true;
     });
-    await page.keyboard.insertText('text');
+    // Where messages are late it can be told that the text was lost. It says so, and the text is nowhere.
+    const isLost = await page.keyboard.insertText('text').then(
+      () => false,
+      (error: unknown) => {
+        if (!IS_SLOW || !String(error).includes('Input.insertText')) throw error;
+        return true;
+      },
+    );
     assert.ok(isGone);
-    assert.deepEqual([await inPage(page).inputValue(), await deep.locator('#text').inputValue()], ['before, text', '']);
+    const mine = isLost ? 'before, ' : 'before, text';
+    assert.deepEqual([await inPage(page).inputValue(), await deep.locator('#text').inputValue()], [mine, '']);
     thief.close();
     await Promise.all([page.close(), other.close()]);
   },

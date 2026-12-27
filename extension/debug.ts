@@ -151,7 +151,9 @@ export async function ready(tab: TabId): Promise<void> {
   await stops.before(tab, 'Input.', {});
 }
 
-export async function command({ tab, session, method, params }: Ops['cdp']['give']): Promise<object | undefined> {
+export async function command(give: Ops['cdp']['give']): Promise<object | undefined> {
+  const { tab, session, method, params, notAfter = Infinity } = give;
+  if (Date.now() > notAfter) throw Error('tooLate');
   const first = method.startsWith('Input.') ? null : stops.before(tab, method, params);
   if (first) await first;
   const answer = await send(session ? { tabId: tab, sessionId: session } : { tabId: tab }, method, params);

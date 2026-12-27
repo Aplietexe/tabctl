@@ -39,6 +39,8 @@ const KNOWN_MS = 50;
 const SILENT_MS = 3_000;
 /** Short, because the person can go to such a page and type there. */
 const DEAF_MS = 2_000;
+/** From the extension to the page, and for the page to end being deaf. */
+const ARRIVES_MS = 300;
 /**
  * Said again before each whole text, because another document can have the focus there by now. Not before each key: where
  * six agents type at once, one key then took 170 ms and not 65. The first is for the keys of a text that goes on.
@@ -201,14 +203,17 @@ export class Keyboard {
         continue;
       }
       const before = answer?.said;
-      const given = await act(isShifted);
+      const given = await act(isShifted).catch((error: unknown) => {
+        if (!String(error).includes('tooLate')) throw error;
+        return undefined;
+      });
       const after = before && (await this.#heardSince(line, isText));
       const isMine = this.#has === line;
       if (isMine) this.#heard = after || undefined;
       // If the focus went to another document, that one can have heard it, also when the focus is back by now.
       const isKnown = after && before && isSame(after.at, before.at) && after.moved === before.moved;
-      if (!isKnown || after.heard[kind] !== before.heard[kind]) return given;
-      isShifted ||= after.heard.shift !== before.heard.shift;
+      if (given && (!isKnown || after.heard[kind] !== before.heard[kind])) return given;
+      isShifted ||= Boolean(isKnown && after.heard.shift !== before.heard.shift);
       if (isMine) this.went(undefined);
     }
     throw new KeyLost();
@@ -277,10 +282,7 @@ export class Keyboard {
   async deafen(but: Line, again = 0): Promise<void> {
     const now = Date.now();
     const all: Promise<unknown>[] = [];
-    for (const line of this.#lines()) {
-      const page = line.first?.world;
-      // One that is let go hears no keys (own-world/keys.ts).
-      if (line === but || line.owner !== 'agents' || !line.connected || !page) continue;
+    for (const { line, page } of this.#others(but)) {
       const deaf: Deaf = this.#deaf.get(line) ?? { page, since: 0, told: new Map(), isTold: Promise.resolve() };
       if (deaf.page !== page || now - deaf.since >= again) {
         this.#deaf.set(line, Object.assign(deaf, { page, since: now }));
@@ -291,6 +293,20 @@ export class Keyboard {
       all.push(deaf.isTold);
     }
     await Promise.all(all);
+  }
+
+  /** Until when all that could be told are deaf for sure. Each heard of it later than it was told. */
+  notAfter(but: Line): number | undefined {
+    const since = this.#others(but).flatMap(({ line }) => this.#deaf.get(line)?.since || []);
+    return since.length ? Math.min(...since) + DEAF_MS - ARRIVES_MS : undefined;
+  }
+
+  #others(but: Line): { readonly line: Line; readonly page: number }[] {
+    return [...this.#lines()].flatMap((line) => {
+      const page = line.first?.world;
+      // One that is let go hears no keys (own-world/keys.ts).
+      return line !== but && line.owner === 'agents' && line.connected && page ? [{ line, page }] : [];
+    });
   }
 
   #tell(line: Line, deaf: Deaf): Promise<void> {
