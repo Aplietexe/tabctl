@@ -2,9 +2,11 @@
 // agents' window over the person's, and says nothing: the request just never leaves. So one that has not left after a while
 // is looked at, and if it is this, it ends.
 import type { TabId } from '../src/shared/names.ts';
+import { isUsed } from './debug.ts';
 import { tell } from './port.ts';
 import { send } from './send.ts';
 import { takeBack } from './focus.ts';
+import { isKnownVivaldi } from './windows.ts';
 
 /** Enough for a connection to the other end of the world. If not, the server sees one request more. */
 const PATIENCE = 1_000;
@@ -63,7 +65,14 @@ async function stopInside(tab: number): Promise<void> {
  * gives it to the new page, and brings the agents' window over the person's with it.
  */
 const withKeyboard = new Set<number>();
-const NEW_PAGE = /^Page\.frame(StartedNavigating|Navigated)$/;
+
+export function listen(): void {
+  chrome.tabs.onRemoved.addListener((tab) => withKeyboard.delete(tab));
+  for (const event of [chrome.webNavigation.onBeforeNavigate, chrome.webNavigation.onCommitted])
+    event.addListener(({ tabId, frameId }) => {
+      if (frameId === 0 && withKeyboard.has(tabId) && isUsed(tabId)) void takeBack(Date.now());
+    });
+}
 
 const ending = new Set<number>();
 type Waits = { readonly tab: number; readonly url: string; readonly since: number; readonly still: () => boolean };
@@ -80,7 +89,7 @@ async function look({ tab, url, since, still }: Waits): Promise<void> {
       await send({ tabId: tab }, 'Page.stopLoading');
     } else await send({ tabId: tab }, 'Page.navigate', { url: 'about:blank' });
     void takeBack(since);
-    withKeyboard.add(tab);
+    if (isKnownVivaldi()) withKeyboard.add(tab);
     tell({ on: 'asks', tab: tab as TabId, what: 'certificate', refused: true });
   } finally {
     ending.delete(tab);
@@ -101,7 +110,6 @@ export function opened(tab: number): void {
 const LEFT = /^Network\.(requestWillBeSentExtraInfo|responseReceived|loadingFinished|loadingFailed)$/;
 
 export function hears(tab: number, method: string, params: object = {}): void {
-  if (withKeyboard.has(tab) && NEW_PAGE.test(method)) void takeBack(Date.now());
   const { requestId, request } = params as { requestId?: string; request?: { url: string } };
   const key = `${tab} ${requestId}`;
   if (method === 'Network.requestWillBeSent') {

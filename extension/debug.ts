@@ -245,6 +245,7 @@ async function adopt(tab: TabId, opener: TabId, url: string): Promise<boolean> {
 }
 
 export function listen(adopted: (tab: number) => void): void {
+  certificates.listen();
   chrome.debugger.onEvent.addListener((source, method, params) => {
     if (source.tabId === undefined) return;
     const { targetInfo } = (params ?? {}) as { targetInfo?: { type: string } };
