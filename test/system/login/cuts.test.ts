@@ -31,7 +31,11 @@ test('the connection is cut at every step of login()', { timeout: 240_000 * SLOW
   atEveryStep(here, { path: '/shown', run: cut }, async ({ step, at, name, done }) => {
     const sent = here.site.sent(name).map(({ fields }) => fields);
     // A browser that answers too late can take longer than login() waits. Then it has to say so.
-    if (IS_SLOW && sent.length === 0) return assert.ok(done.error, done.text);
+    if (IS_SLOW && sent.length === 0) {
+      assert.equal(done.error, 'nobody is signed in', done.text);
+      assert.deepEqual(done.facts.map((fact) => fact.is), ['no answer'], done.text);
+      return;
+    }
     assert.deepEqual(sent, [{ user: ADA.user, password: ADA.password }], `step ${step}, ${at}: ${done.text}`);
     assert.equal(done.error, undefined, done.text);
   }),

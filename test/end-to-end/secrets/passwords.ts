@@ -1,6 +1,7 @@
 // Every way for a typed password into an answer, an error, a job or a file. After every other set all answers and
 // files are searched too, also for a password packed as JSON, an address or base64.
 import { readFileSync } from 'node:fs';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import { reply } from '../support/site/server.ts';
@@ -197,12 +198,12 @@ export const passwords = set('passwords', {
         const isServers = what.startsWith('server');
         const start = isServers ? '' : `const PW = ${js(pw)};`;
         const r = await t.run(`${start} await page.goto(${js(t.page(path, { v: isServers ? pw : '' }))}); ${code}`);
-        // Of a page that takes over a second to say what is in its fields, an error is cut there.
-        t.has(
-          r.rest,
-          /it is[^]*\((hidden, 15 characters|held back: the page did not answer)\)/,
-          `${what}: only its length`,
-        );
+        // With delayed replies Playwright's error can lose the whole value after a second.
+        const expected =
+          IS_SLOW && what === 'server, in an error'
+            ? /it is[^]*\((hidden, 15 characters|held back: the page did not answer)\)/
+            : /it is[^]*\(hidden, 15 characters\)/;
+        t.has(r.rest, expected, `${what}: only its length`);
         t.hasNot(r.text, /Pw-/, `${what}: nothing of it`);
       });
       await Promise.all(runs);
