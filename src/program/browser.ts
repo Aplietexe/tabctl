@@ -166,6 +166,8 @@ export interface Browser {
   inputSent(tab: TabId): number;
   /** Whatever Playwright is asked about a tab waits for this first, if it gives something to wait for. */
   beforeEach(wait: (tab: TabId, method: string) => Promise<unknown> | undefined): void;
+  /** A tab of an agent is closed only after this, or after two seconds. */
+  beforeClosing(wait: (tab: TabId) => Promise<unknown> | undefined): void;
 
   /** The tab gets what the server of this address sends, whatever the browser warns of. Gives what ends that. */
   pastWarning(tab: TabId, address: string): Promise<() => Promise<void>>;
@@ -369,6 +371,7 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     callOffInput: (tab) => relay.callOffInput(tab),
     prints: (until) => relay.prints(until),
     inputSent: (tab) => relay.inputSent(tab),
+    beforeClosing: (wait) => void (relay.beforeClosing = wait),
     beforeEach: (wait) => {
       before = wait;
     },

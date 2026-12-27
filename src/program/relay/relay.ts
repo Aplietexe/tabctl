@@ -53,6 +53,8 @@ export class Relay implements ConnectOverCDPTransport {
   readonly #channel: Channel;
   readonly #hello: Hello;
   readonly #report: (event: TabEvent) => void;
+  /** What has to be done in the page of an agent's tab as long as it is there. */
+  beforeClosing: (tab: TabId) => Promise<unknown> | undefined = () => undefined;
   readonly #input: Input;
   readonly #drawn: Drawn;
   readonly #front: Front;
@@ -240,7 +242,11 @@ export class Relay implements ConnectOverCDPTransport {
       return;
     }
     this.questions.leaving(tab);
-    if (line) await this.#empty(line);
+    if (line) {
+      const isReady = line.whenConnected(async () => this.beforeClosing(tab));
+      await within(2_000, isReady);
+      await this.#empty(line);
+    }
     await this.#channel.ask('close', { tab });
   }
 

@@ -398,7 +398,8 @@ test('a tab of the person asks, while a script uses it and after that', LIMIT, a
   const outside = await here.agent.test.outside.session(({ url }) => url.includes(name));
   await outside.run(`void want('passkey'); setTimeout(() => say('later'), 300)`);
   await here.site.wait(name, 'later');
-  assert.equal(here.site.of(name, 'got').length, 1);
+  const since = here.site.of(name, 'got').slice(1);
+  assert.deepEqual(since, [], `focus: ${String(await outside.run('document.hasFocus() + document.visibilityState'))}`);
   outside.close();
   await browser.close(tab);
 });
