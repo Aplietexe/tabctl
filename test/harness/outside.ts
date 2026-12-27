@@ -1,9 +1,6 @@
 // A second connection to the browser, over its debugging port and without tabctl. It judges what tabctl did, and does what
 // a person would do in the browser's own pages.
 
-import { spawnSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
 interface Reply {
   readonly id?: number;
   readonly result?: Record<string, unknown>;
@@ -96,19 +93,6 @@ export class Outside {
   close = (id: string): Promise<unknown> => this.#ask(`close/${id}`).catch(() => {});
 }
 
-export function film(what: string): void {
-  const { RUNNER_TEMP } = process.env;
-  if (!RUNNER_TEMP || process.platform === 'linux') return;
-  mkdirSync(path.join(RUNNER_TEMP, 'film'), { recursive: true });
-  const to = path.join(
-    RUNNER_TEMP,
-    'film',
-    `${new Date().toISOString().replaceAll(':', '')} ${what.replaceAll(/\W+/g, ' ').slice(0, 40)}.jpg`,
-  );
-  if (process.platform === 'darwin') spawnSync('/usr/sbin/screencapture', ['-x', '-t', 'jpg', to]);
-  else spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/ci/film.ps1', to]);
-}
-
 /** Waits until something is so, and says what it was when it never is. */
 export async function until<T>(
   what: string,
@@ -124,7 +108,6 @@ export async function until<T>(
     } catch (error) {
       last = error;
     }
-    if (Date.now() > end) film(what);
     if (Date.now() > end) throw Error(`Not within ${ms / 1000} s: ${what}. Last: ${String(last)}`);
     await new Promise((next) => setTimeout(next, 25));
   }

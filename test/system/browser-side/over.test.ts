@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
-import { film, type Session, until } from '../../harness/outside.ts';
+import { type Session, until } from '../../harness/outside.ts';
 import { cornerOfFront } from './observed.ts';
 import { LIMIT, oneWorld } from './start.ts';
 
@@ -104,7 +104,6 @@ test('it comes over a frame and leaves it: page and frame hear the same as by ha
         before = now;
         await sleep(150);
         now = String(await counts());
-        if (Date.now() - since > 10_000) film(step);
         assert.ok(Date.now() - since < 10_000, `${name}, ${step}: heard ${now}`);
       }
     };
