@@ -5,7 +5,7 @@ import { inspect } from 'node:util';
 import type { Said } from './agent.ts';
 import { always } from './always.ts';
 import { Bench, type Wish } from './bench.ts';
-import type { Check, Test } from './checks.ts';
+import { checksFor, type Check, type Test } from './checks.ts';
 import { note, watchTheComputer, writeRecord } from '../../harness/record.ts';
 import { IS_SLOW, PATIENCE_MS } from '../../harness/patience.ts';
 import { SETS } from '../sets.ts';
@@ -123,8 +123,7 @@ async function main(order: Order): Promise<void> {
     console.log(writeRecord(`${order.kind} ${order.set}`, 'start', start, []));
     return void say({ name: 'the browser starts with tabctl', ok: false, ms: Date.now() - start, wrong: [reason(e)] });
   }
-  const mine = (c: Check) => (!c.only || c.only === order.kind) && (!order.only || c.name.includes(order.only));
-  const checks = set.checks.filter(mine);
+  const checks = checksFor(set, order.kind, order.only);
   const line = checks.filter((c) => !c.alone);
   const lane = async () => {
     for (let c = line.shift(); c; c = line.shift()) say(await carryOut(bench, c, answers));

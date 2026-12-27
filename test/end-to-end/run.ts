@@ -1,7 +1,7 @@
 // Uses the whole product as an agent does, in a real browser.
 //   node test/end-to-end/run.ts [chrome|vivaldi] [words in the names of sets, with | between] [options]
 //   --from <folder>         another copy of tabctl, such as one that was broken on purpose
-//   --only <words>          only the checks with these words in their name
+//   --name <words>          only the checks with these words in their name (also --only)
 //   --times 5               each set so many times
 //   --slow 1                with late messages, as on a busy computer. Each time adds one to the number that decides which
 //   --at-once 4             how many sets run at the same time
@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { checksFor } from './support/checks.ts';
 import type { Order, Outcome } from './support/one.ts';
 import { SETS } from './sets.ts';
 
@@ -20,6 +21,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     from: { type: 'string' },
+    name: { type: 'string' },
     only: { type: 'string' },
     'at-once': { type: 'string' },
     times: { type: 'string', default: '1' },
@@ -45,7 +47,8 @@ const named = SETS.filter((s) => {
 });
 if (named.length === 0) throw Error(`no set is called ${filter}`);
 const [part = 1, parts = 1] = values.part.split('/').map(Number);
-const wanted = named.filter((_, i) => i % parts === part - 1);
+const only = values.name || values.only;
+const wanted = named.filter((set, i) => i % parts === part - 1 && checksFor(set, kind, only).length > 0);
 
 /** Nothing takes so long but what hangs. */
 const SET_MS = 900_000;
@@ -70,7 +73,7 @@ function run(set: string, round: number): Promise<void> {
     folder,
     headless: values.headless,
     ...(values.from && { from: path.resolve(values.from) }),
-    ...(values.only && { only: values.only }),
+    ...(only && { only }),
   };
   const began = Date.now();
   return new Promise((done) => {
@@ -100,10 +103,10 @@ function run(set: string, round: number): Promise<void> {
       });
       stopAll(p.pid, folder);
     }, SET_MS);
-    p.on('close', (code) => {
+    p.on('close', (code, signal) => {
       clearTimeout(late);
-      if (!any || code)
-        note({ name: 'the set runs', ok: false, ms: Date.now() - began, wrong: [`it ended with ${code}`] });
+      if (!any || code !== 0)
+        note({ name: 'the set runs', ok: false, ms: Date.now() - began, wrong: [`it ended with ${signal ?? code}`] });
       console.log(`       ${set}: ${Math.round((Date.now() - began) / 1000)} s in all`);
       stopAll(p.pid, folder);
       done();
@@ -156,5 +159,5 @@ if (share >= 5)
   console.log(`Others took ${share} % of this computer's processor meanwhile. Checks of time can fail then.`);
 // Those come after every set, whatever it was about.
 const none = !all.some(({ outcome }) => !outcome.name.startsWith('always:'));
-if (none) console.log(`No check has these words in its name: ${values.only}`);
-process.exitCode = none || counts.FAIL ? 1 : 0;
+if (none) console.log(`No check has these words in its name: ${only}`);
+process.exitCode = none || counts.FAIL || counts.late ? 1 : 0;

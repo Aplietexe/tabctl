@@ -79,14 +79,14 @@ async function runOne(
   for await (const { type, data } of stream) {
     if (type === 'test:stdout' || type === 'test:stderr') said += data.message;
     // Of the file: without it, of all files, and then a file without a check counts as one.
-    if (type === 'test:summary' && data.file) count += data.counts.tests;
+    if (type === 'test:summary' && data.file) count += data.counts.tests - data.counts.skipped - data.counts.todo;
     if (type === 'test:fail') {
-      const { cause: why = data.details.error } = data.details.error;
-      // The one around it says no more.
-      if (!/subtests? failed|^test failed$/.test(String(why))) failed.push({ name: data.name, why });
+      const { error } = data.details;
+      if ('failureType' in error && error.failureType === 'subtestsFailed') continue;
+      failed.push({ name: data.name, why: 'exitCode' in error ? error : (error.cause ?? error) });
     }
   }
-  if (count === 0 && failed.length === 0 && !name) failed.push({ name: path.basename(file), why: 'It has no check.' });
+  if (count === 0 && failed.length === 0 && !name) failed.push({ name: path.basename(file), why: 'No check ran.' });
   return { count, failed, said };
 }
 
@@ -117,7 +117,7 @@ export async function runFiles(folder: string): Promise<void> {
     }
   };
   await Promise.all(Array.from({ length: Math.min(together, rounds.length) }, work));
-  if (count === 0) console.error(`No check has such a name: ${name}`);
+  if (count === 0 && name) console.error(`No check ran with this name: ${name}`);
   console.log(`\n${count} checks, ${[...failures.values()].reduce((sum, { times }) => sum + times, 0)} failed`);
   for (const [what, { times, why }] of failures)
     console.log(`  ${times} times  ${what}\n           ${why.slice(0, 300)}`);

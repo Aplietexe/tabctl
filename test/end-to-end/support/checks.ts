@@ -39,6 +39,9 @@ export interface Check {
   readonly run: (t: Test) => Promise<void>;
 }
 
+export const checksFor = (set: TestSet, kind: Kind, only?: string): Check[] =>
+  set.checks.filter((c) => (!c.only || c.only === kind) && (!only || c.name.includes(only)));
+
 /** What one check gets. */
 export interface Test {
   readonly bench: Bench;
