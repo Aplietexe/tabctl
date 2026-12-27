@@ -149,6 +149,7 @@ class SigningIn {
       if (turn && isReady(turn, seen, waited)) return turn;
       const end = turn || !this.#login ? undefined : outcome(seen, this.#progress, waited, this.#may);
       if (end === 'no field') this.#refuse({ is: 'no field' });
+      if (end === 'no answer') this.#refuse({ is: 'no answer' });
       if (end) return end;
       await pause(LOOK_EVERY_MS);
     }

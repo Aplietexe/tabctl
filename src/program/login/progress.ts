@@ -40,7 +40,7 @@ const QUIET = {
   asksInNewDocument: 1_500,
   asksUnchanged: 3_000,
 } as const;
-const PATIENCE_MS = { first: 10_000, after: 15_000 } as const;
+const PATIENCE_MS = { first: 10_000, answer: 20_000, after: 15_000 } as const;
 /** A document that still loads after this is used all the same: some never end. */
 const LOADING_MS = 3_000;
 
@@ -86,10 +86,11 @@ export function outcome(
   progress: Progress,
   waited: number,
   may: (address: string) => boolean,
-): AfterLogin | 'no field' | undefined {
+): AfterLogin | 'no field' | 'no answer' | undefined {
   const { address, top, places, quietMs, isBusy } = shown;
   const { filled, sent, before } = progress;
   const isStill = (ms: number): boolean => !isBusy && quietMs >= ms;
+  if (filled.size === 0 && !top) return waited > PATIENCE_MS.answer ? 'no answer' : undefined;
   if (filled.size === 0) return waited > PATIENCE_MS.first || isStill(QUIET.noField) ? 'no field' : undefined;
 
   const isLate = waited > PATIENCE_MS.after;

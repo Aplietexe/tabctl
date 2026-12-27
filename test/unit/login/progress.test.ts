@@ -98,6 +98,8 @@ const onlyUser = after('user name');
 type Row = readonly [why: string, now: Shown, progress: Progress, waited: number, is: string | undefined];
 const outcomes: readonly Row[] = [
   ['nothing to fill in', shown(look([])), NOTHING, 3_500, 'no field'],
+  ['no answer yet', shown(look([]), { top: undefined, places: [], isBusy: true }), NOTHING, 11_000, undefined],
+  ['never an answer', shown(look([]), { top: undefined, places: [], isBusy: true }), NOTHING, 21_000, 'no answer'],
   ['nothing yet', shown(look([]), { quietMs: 500 }), NOTHING, 500, undefined],
   ['inside', shown(look([], { document: 'second' })), both, 2_000, 'asks no more'],
   ['inside, but it still changes', shown(look([]), { quietMs: 200 }), both, 2_000, undefined],
