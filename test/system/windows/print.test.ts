@@ -264,11 +264,15 @@ test('a window that a page opened prints twice at once, and goes on', LIMIT, asy
 
 test('a PDF that the browser never finishes is made in another tab', LIMIT, async () => {
   const page = await open(here.name());
+  const tabs = async (): Promise<number[]> =>
+    (await here.agent.browser.call('tabs', {})).filter(({ url }) => url === page.url()).map(({ id }) => id);
+  const before = await tabs();
   isNever = true;
   await go(page, 'simple');
   const [printed] = await here.fact(page, 'printed');
   assert.match(wordsOf(printed!), /Order 4711/);
   assert.equal(isNever, false);
+  assert.deepEqual(await tabs(), before);
   await page.close();
 });
 
