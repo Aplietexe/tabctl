@@ -109,6 +109,9 @@ jobs:
       - name: Vivaldi on Windows
         if: matrix.browser == 'vivaldi' && runner.os == 'Windows'
         run: scripts/ci/install-vivaldi.ps1
+      - name: The harnesses
+        if: matrix.part == 'installed'
+        run: npm install --global @anthropic-ai/claude-code @openai/codex
       - run: node test/system/${{ matrix.part }}.ts ${{ matrix.browser }} ${{ inputs.only }}
         # "installed" takes the usual folders of whoever runs it. Here they are nobody's.
         env: { TABCTL_THROWAWAY: '1' }

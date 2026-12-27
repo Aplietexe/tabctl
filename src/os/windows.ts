@@ -23,6 +23,14 @@ const PROGRAMS: Readonly<Record<BrowserKind, string>> = {
 };
 
 /**
+ * PowerShell looks through all modules there are for the one that has a command. With many of them that takes 15 seconds,
+ * each time, unless the environment says where its list of them is, and harnesses do not pass that on.
+ */
+const load = (...modules: readonly string[]): string =>
+  `Import-Module ${modules.map((name) => `"$PSHOME\\Modules\\${name}"`).join()}`;
+const USUAL = load('Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Utility');
+
+/**
  * Encoded, because three programs in between would each take quotes in their own way. What it prints is UTF-8: by itself it
  * uses the letters of the console, and has none for many names.
  */
@@ -36,7 +44,7 @@ export const powershell = (script: string): Promise<string | undefined> =>
       'Bypass',
       '-EncodedCommand',
       Buffer.from(
-        `$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ${script}`,
+        `$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ${USUAL}; ${script}`,
         'utf16le',
       ).toString('base64'),
     ],
@@ -154,6 +162,7 @@ export const windows: System = {
   },
   async lineage(first) {
     const text = await powershell(`
+      ${load('CimCmdlets')}
       for ($i = ${first}; $i -and $n -lt 3; $n++) {
         $p = Get-CimInstance Win32_Process -Filter "ProcessId=$i"
         if (-not $p) { break }

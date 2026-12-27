@@ -1,6 +1,8 @@
 # front.windows.ps1 <name of the browser's process>. Sees which window is in front, and gives the front back to it when the
 # browser came by itself (FrontWatch in system.ts). It ends when its input does.
 param([string]$Browser)
+# Named, because PowerShell can take long to find it (`load` in windows.ts).
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility"
 Add-Type @'
 using System;
 using System.Diagnostics;

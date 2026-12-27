@@ -243,8 +243,8 @@ await checks.part('The harnesses read their files', async () => {
     ['Claude Code', 'claude mcp list'],
     ['Codex', 'codex mcp list'],
   ] as const) {
-    const { text, code } = await shell.does(command, homedir());
-    if (code && !/tabctl/.test(text))
+    const { text } = await shell.does(command, homedir());
+    if (/not (found|recognized)/.test(text))
       console.log(`     --  ${name} is not on this machine: ${text.trim().split('\n')[0]}`);
     else is(/tabctl.*(Connected|enabled)/.test(text), `${name} lists the tool`, text);
   }
