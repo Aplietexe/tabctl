@@ -33,13 +33,15 @@ const processors = kind === 'vivaldi' ? Math.floor(os.cpus().length / 4) : Math.
 const carries = Math.max(1, Math.min(Math.floor(os.totalmem() / 1.8e9), processors));
 const atOnce = Number(values['at-once'] ?? carries);
 
-const [part = 1, parts = 1] = values.part.split('/').map(Number);
-const wanted = SETS.filter((s) => {
+const named = SETS.filter((s) => {
   if (s.options.only && s.options.only !== kind) return false;
   return filter
     ? new RegExp(`^(${filter})$`).test(s.name) || (!s.options.asked && new RegExp(filter).test(s.name))
     : !s.options.asked;
-}).filter((_, i) => i % parts === part - 1);
+});
+if (named.length === 0) throw Error(`no set is called ${filter}`);
+const [part = 1, parts = 1] = values.part.split('/').map(Number);
+const wanted = named.filter((_, i) => i % parts === part - 1);
 
 type State = 'ok' | 'FAIL';
 interface Result {
@@ -118,6 +120,7 @@ const atStart = processor();
 
 console.log(`${kind}, ${wanted.length} sets, ${atOnce} at once, ${process.platform}, Node ${process.version}`);
 const results = path.join(values.out, `${kind}.json`);
+mkdirSync(values.out, { recursive: true });
 rmSync(results, { force: true });
 const line = wanted.filter((s) => !s.options.quiet);
 await Promise.all(

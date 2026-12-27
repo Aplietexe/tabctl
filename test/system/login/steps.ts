@@ -60,6 +60,7 @@ const TABS = 8;
 /** `judge`: called after each run, while its page is still there. */
 export async function atEveryStep(here: World, change: Change, judge: (ran: Ran) => Promise<void>): Promise<void> {
   const steps: string[] = [];
+  const tooLate: string[] = [];
   let next = 0;
   let isOver = false;
   const work = async (): Promise<void> => {
@@ -98,12 +99,14 @@ export async function atEveryStep(here: World, change: Change, judge: (ran: Ran)
       if (!(await changing)) at = undefined;
       session.close();
       await judge({ step, name, at, done, took });
-      if (at === undefined) isOver = true;
-      else steps.push(at);
+      if (at === undefined) {
+        isOver = true;
+        tooLate.push(`step ${step}, ${took} ms: ${done.text}`);
+      } else steps.push(at);
       await page.close();
     }
   };
   await Promise.all(Array.from({ length: TABS }, work));
   console.log(`${steps.length} steps: ${steps.join(' ')}`);
-  assert.ok(steps.length >= (change.only ? 1 : 5), 'it was hardly tried');
+  assert.ok(steps.length >= (change.only ? 1 : 5), `it was hardly tried\n${tooLate.join('\n')}`);
 }
