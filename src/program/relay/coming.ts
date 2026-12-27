@@ -13,9 +13,11 @@ export interface Step {
   /** The one before it went out, or never will. */
   readonly before: Promise<void>;
   goes(): void;
+  /** A key in Vivaldi can still be refused. Until its last try only other tabs take a turn. */
+  readonly waitForReply: boolean;
   /** The page has the one before it, or never will. Also if that one had to go out again. */
   readonly through: Promise<void>;
-  /** Its connection was cut, so it goes out again, and until then nothing that comes after it. */
+  /** It never reached the browser. Nothing may pass it while it goes out again. */
   refused(): void;
   /** One before it was refused. */
   isBehind(): boolean;
@@ -30,6 +32,7 @@ export class Coming {
   #count = 0;
   /** Those that go out again. */
   readonly #refused = new Set<number>();
+  /** The number of the last step that can have reached the page. A refused step's number is never reused. */
   #sent = 0;
   readonly #down = new Set<string>();
 
@@ -46,8 +49,9 @@ export class Coming {
     { type, button, code, key }: JsonObject,
     ready: Promise<unknown>,
     run: (step: Step) => Promise<T>,
+    waitForReply = false,
   ): Promise<T> {
-    const [now, place] = [this.#calledOff, this.#count++];
+    const [now, place] = [this.#calledOff, ++this.#count];
     const does = typeof type === 'string' ? type : '';
     const name = JSON.stringify(button ?? code ?? key);
     const mustBeWanted = (): void => {
@@ -59,27 +63,43 @@ export class Coming {
     const [before, through] = [this.#last, this.#through];
     [this.#last, this.#through] = [over, isThrough];
     let isOut = false;
-    const goes = (): void => {
-      mustBeWanted();
+    let previous = 0;
+    const noteHeld = (): void => {
       if (DOWN.test(does)) this.#down.add(name);
       if (UP.test(does)) this.#down.delete(name);
-      this.#sent++;
+    };
+    const goes = (): void => {
+      mustBeWanted();
+      previous = this.#sent;
+      this.#sent = place;
       isOut = true;
-      resolve();
+      if (!waitForReply) {
+        noteHeld();
+        resolve();
+      }
+    };
+    const refused = (): void => {
+      if (!waitForReply) return void this.#refused.add(place);
+      // A capital letter's Shift may already be there.
+      if (this.#sent === place) this.#sent = previous;
+      isOut = previous === place;
     };
     const isReady = Promise.all([this.#ready, ready]);
-    this.#ready = isReady.catch(() => {});
+    this.#ready = waitForReply ? isThrough : isReady.catch(() => {});
     try {
       await isReady;
-      return await run({
+      const done = await run({
         mustBeWanted,
         before,
         goes,
+        waitForReply,
         through,
-        refused: () => void this.#refused.add(place),
+        refused,
         isBehind: () => [...this.#refused].some((one) => one < place),
         isHeld: () => this.#down.size > 0,
       });
+      if (waitForReply && isOut) noteHeld();
+      return done;
     } catch (error) {
       // The page never got it, so nothing is down there.
       if (DOWN.test(does)) this.#down.delete(name);

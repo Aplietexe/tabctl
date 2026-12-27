@@ -10,6 +10,7 @@ import type { World } from '../browser.ts';
 import type { Channel } from '../channel.ts';
 import { isObject, objectIn } from '../messages.ts';
 import { within } from '../within.ts';
+import type { Step } from './coming.ts';
 import type { Line } from './line.ts';
 
 /** For the keyboard to come to a tab. Less than that, or another tab would have it by the time the key goes out. */
@@ -153,14 +154,16 @@ export class Keyboard {
     line: Line,
     what: 'key' | 'shift' | 'text' | 'nothing',
     turn: Turn,
+    step: Step,
     may: () => Promise<boolean>,
-    act: (isShifted: boolean) => Promise<JsonObject>,
+    act: (isShifted: boolean) => Promise<JsonObject | undefined>,
   ): Promise<JsonObject> {
     const isText = what === 'text';
     if (what === 'nothing') {
       await turn.again();
+      step.mustBeWanted();
       await this.take(line);
-      return (await may()) ? act(false) : {};
+      return (await may()) ? ((await act(false)) ?? {}) : {};
     }
     // The page heard nothing of what it was told or asked then.
     let connection = '';
@@ -174,10 +177,12 @@ export class Keyboard {
     for (let tried = 0; tried < WAITS_MS.length; tried++) {
       if (WAITS_MS[tried]) await sleep(WAITS_MS[tried]);
       await turn.again();
+      step.mustBeWanted();
       if (!line.connected) {
         await line.whenConnected(async () => {});
         // Others can have had their turn meanwhile, and now it is they who must hear.
         await turn.again();
+        step.mustBeWanted();
       }
       ({ connection } = line);
       const known = isText ? undefined : this.#knownOf(line);
@@ -191,6 +196,7 @@ export class Keyboard {
       };
       if (!known) await within(patience, learn());
       await isReady;
+      step.mustBeWanted();
       // Its own page can take long to answer, and another tab can have come or been connected again meanwhile.
       if (!isLate()) await this.deafen(line, again);
       const now = performance.now();
@@ -204,9 +210,12 @@ export class Keyboard {
       }
       const before = answer?.said;
       const given = await act(isShifted).catch((error: unknown) => {
-        if (!String(error).includes('tooLate')) throw error;
-        return undefined;
+        if (!(error instanceof Error && error.message === 'tooLate')) throw error;
+        step.refused();
+        step.mustBeWanted();
+        return null;
       });
+      if (given === undefined) return {};
       const after = before && (await this.#heardSince(line, isText));
       const isMine = this.#has === line;
       if (isMine) this.#heard = after || undefined;

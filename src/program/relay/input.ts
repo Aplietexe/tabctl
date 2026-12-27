@@ -70,6 +70,7 @@ const isHeld = ({ buttons }: JsonObject): boolean => typeof buttons === 'number'
 /** A mouse is always on a whole pixel. Playwright aims at the middle, and this is still inside of what is a pixel wide. */
 const onPixels = ({ x, y }: JsonObject): Point => ({ x: pixel(x), y: pixel(y) });
 const pixel = (at: Json | undefined): number => (typeof at === 'number' ? Math.ceil(at - 0.5) : 0);
+type Reply = JsonObject | undefined;
 
 /**
  * What a page could tell from a person's input. The rest of the debugger's events is the same as with a real mouse and
@@ -80,8 +81,8 @@ function asByHand(
   method: string,
   params: JsonObject,
   isShifted: boolean,
-  send: (params: JsonObject) => Promise<JsonObject>,
-): Promise<JsonObject> {
+  send: (params: JsonObject) => Promise<Reply>,
+): Promise<Reply> {
   const { type, key, location, modifiers } = params;
   const held = typeof modifiers === 'number' ? modifiers : 0;
   const needsShift = typeof key === 'string' && SHIFTED.test(key) && location !== 3 && (held & SHIFT) === 0;
@@ -181,15 +182,18 @@ export class Input {
     const coming = this.#coming.get(line) ?? new Coming();
     this.#coming.set(line, coming);
     // Side by side for all tabs, and before one takes its turn: in a new page it can take a while.
-    return coming.run(params, this.#takesInput(line, params), (step) =>
-      this.#send(step, line, child, method, params, may),
+    return coming.run(
+      params,
+      this.#takesInput(line, params),
+      (step) => this.#send(step, line, child, method, params, may),
+      this.#outside.vivaldi && line.owner === 'agents' && KEYBOARD.test(method),
     );
   }
 
   /** The extension has its stops in the page (extension/stops.ts). What a page asks for before that opens a window. */
   async #hasStops(line: Line): Promise<void> {
     const { connection } = line;
-    await this.#outside.channel.ask('ready', { tab: line.tab }).catch(() => {});
+    await this.#outside.channel.ask('ready', { tab: line.tab });
     this.#stopped.set(line, connection);
   }
 
@@ -198,9 +202,8 @@ export class Input {
    * throw presses and keys away and report that all went well.
    */
   async #takesInput(line: Line, params: JsonObject): Promise<void> {
-    const stops = this.#hasStops(line);
-    if (!this.#outside.vivaldi && line.owner === 'person' && !this.#awake.has(line)) await this.#mustBeAwake(line);
-    await Promise.all([stops, line.firstDrawing]);
+    const check = !this.#outside.vivaldi && line.owner === 'person' && !this.#awake.has(line);
+    await Promise.all([this.#hasStops(line), line.firstDrawing, check && this.#mustBeAwake(line)]);
     if (this.#outside.vivaldi && !ends(params)) await this.#outside.drawn.forInput(line);
     if (this.#outside.vivaldi && !ends(params)) await this.#goesOn(line);
   }
@@ -225,7 +228,7 @@ export class Input {
 
   async #send(step: Step, line: Line, child: Child, method: string, params: JsonObject, may: May): Promise<JsonObject> {
     const isKey = KEYBOARD.test(method);
-    const goes = async (to: To, turn?: Turn, isShifted = false): Promise<JsonObject> => {
+    const goes = async (to: To, turn?: Turn, isShifted = false): Promise<Reply> => {
       // The page can have become another one while its tab was connected again.
       const mayStill = async (): Promise<boolean> => {
         if (!(await may())) return false;
@@ -234,10 +237,12 @@ export class Input {
       };
       // Another tab can have the keyboard by now.
       const takes = async (): Promise<boolean> => {
+        step.mustBeWanted();
         if (isKey) {
           this.#keyboard.went(undefined);
           if (line.owner === 'agents') {
             await this.#keyboard.prepare(line);
+            step.mustBeWanted();
             await this.#keyboard.deafen(line);
           } else void this.#keyboard.take(line);
         }
@@ -250,33 +255,36 @@ export class Input {
         return true;
       };
       const isStopped = (): boolean => line.connected && this.#stopped.get(line) === line.connection;
-      const deliver = async (given: JsonObject, before: Promise<unknown>): Promise<JsonObject> => {
+      const deliver = async (given: JsonObject, before: Promise<unknown>): Promise<Reply> => {
         const again = async (): Promise<boolean> => {
           step.refused();
           await before;
           do {
+            step.mustBeWanted();
             await line.whenConnected(async () => {});
             await this.#hasStops(line);
             if (!(await goesAgain())) return false;
           } while (!isStopped());
+          if (step.waitForReply) step.goes();
           return true;
         };
-        if ((step.isBehind() || !isStopped()) && !(await again())) return {};
+        if ((step.isBehind() || !isStopped()) && !(await again())) return undefined;
         try {
-          return (await line.once(method, given, to.child, again)) ?? {};
+          return await line.once(method, given, to.child, again);
         } catch (error) {
           if (to.child === child || to.child === null || line.isFrame(to.child)) throw error;
           // The frame went away before it got this.
-          return (await line.once(method, { ...given, ...to.at }, child, again)) ?? {};
+          return line.once(method, { ...given, ...to.at }, child, again);
         }
       };
       to.keeps?.();
-      step.goes();
+      if (!step.waitForReply) step.goes();
       if (params['type'] === 'mousePressed' || params['type'] === 'touchStart') line.presses();
       const passes = to.passes.map(({ child, x, y }) => line.cdp(method, { ...params, x, y }, child).catch(() => {}));
       // One after the other: a capital letter is two.
       let last: Promise<unknown> = step.through;
       const done = await asByHand(method, to.params, isShifted, (given) => {
+        if (step.waitForReply) step.goes();
         const own = deliver(given, last);
         last = own.catch(() => {});
         return own;
@@ -290,7 +298,7 @@ export class Input {
       await step.before;
       if (!isBegun) await this.#goesOn(line);
       const to = await this.#to(line, child, method, params);
-      return (await may()) ? goes(to) : {};
+      return (await may()) ? ((await goes(to)) ?? {}) : {};
     }
     const mouse = method === 'Input.dispatchMouseEvent' ? params['type'] : undefined;
     return this.#whole(line, mouse, async (turn) => {
@@ -307,19 +315,12 @@ export class Input {
         if (tries < 2) to = await this.#to(line, child, method, params);
         return may();
       });
-      const act = (isShifted?: boolean): Promise<JsonObject> => goes(to, turn, isShifted);
-      if (mouse === 'mouseMoved') return (await mayNow()) ? this.#move(line, to, params, act) : {};
+      const act = (isShifted?: boolean): Promise<Reply> => goes(to, turn, isShifted);
+      const send = async (): Promise<JsonObject> => (await act()) ?? {};
+      if (mouse === 'mouseMoved') return (await mayNow()) ? this.#move(line, to, params, send) : {};
       return line.owner === 'agents'
-        ? this.#inAgentsTab(line, method, params, turn, isKey ? may : mayNow, act)
-        : this.#inPersonsTab(
-            line,
-            child,
-            method,
-            params,
-            mayNow,
-            () => goes(to, turn),
-            () => step.goes(),
-          );
+        ? this.#inAgentsTab(step, line, method, params, turn, isKey ? may : mayNow, act)
+        : this.#inPersonsTab(line, child, method, params, mayNow, send, () => step.goes());
     });
   }
 
@@ -467,22 +468,24 @@ export class Input {
 
   /** A text of nothing only takes the marks off what was written before it. */
   notAfter(line: Line, method: string, { text }: JsonObject): number | undefined {
-    const isTyped = KEYBOARD.test(method) && line.owner === 'agents' && !(method === 'Input.insertText' && text === '');
+    const isTyped =
+      KEYBOARD.test(method) && line.owner === 'agents' && (method === 'Input.dispatchKeyEvent' || text !== '');
     return isTyped ? this.#keyboard.notAfter(line) : undefined;
   }
 
   async #inAgentsTab(
+    step: Step,
     line: Line,
     method: string,
     { type = null, text = null, key = null }: JsonObject,
     turn: Turn,
     may: May,
-    act: (isShifted?: boolean) => Promise<JsonObject>,
+    act: (isShifted?: boolean) => Promise<Reply>,
   ): Promise<JsonObject> {
     if (KEYBOARD.test(method)) {
       const kind = key === 'Shift' ? 'shift' : 'key';
       const what = method === 'Input.dispatchKeyEvent' ? kind : text === '' ? 'nothing' : 'text';
-      return this.#keyboard.type(line, what, turn, may, act).catch((error: unknown) => {
+      return this.#keyboard.type(line, what, turn, step, may, act).catch((error: unknown) => {
         if (!(error instanceof KeyLost)) throw error;
         // What the key does it did when it went down.
         if (type === 'keyUp') return {};
@@ -494,7 +497,7 @@ export class Input {
     if (type === 'mousePressed') this.#keyboard.went(line);
     // A mouse that turns its wheel or lets go leaves the keyboard where it is. Of a touch it is not known.
     else if (type !== 'mouseWheel' && type !== 'mouseReleased') this.#keyboard.went(undefined);
-    return act();
+    return (await act()) ?? {};
   }
 
   async #inPersonsTab(

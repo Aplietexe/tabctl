@@ -375,7 +375,7 @@ export class Line {
   /**
    * For what the page may not get twice, such as a click. Playwright repeats an action when its command fails, and the
    * browser cuts the connection as soon as the click brings a frame of another extension.
-   * Undefined: that happened, the page has it, and only the reply is lost. Or it may not go out any more.
+   * A lost reply counts as sent. Undefined means it may not go out any more.
    * `again`: it never went out. Asked at once, so that nothing that comes after it does, and answered when it may.
    */
   async once(
@@ -391,7 +391,7 @@ export class Line {
         if (!CUT.test(String(error))) throw error;
         if (String(error).includes('Detached while handling')) {
           await this.whenConnected(async () => {});
-          return undefined;
+          return {};
         }
         if (!(await again())) return undefined;
       }
