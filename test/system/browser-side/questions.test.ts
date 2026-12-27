@@ -63,27 +63,47 @@ for (const [kind, answer] of [
   });
 
 const EARLY = { ...LIMIT, skip: VIVALDI && 'Nothing closes the box of Vivaldi but closing the tab.' };
+const metrics = { to: 'program', method: 'Performance.getMetrics' } as const;
 for (const kind of ['alert', 'confirm', 'prompt'] as const)
-  test(`a window that asks with ${kind}() before tabctl hears of it does not stand still`, EARLY, async () => {
+  test(`a window that asks with ${kind}() before tabctl hears of it does not stand still`, EARLY, async (t) => {
     const name = here.name();
-    const page = await here.agent.open(here.site.url(`form.html?page=${name}`));
+    const page = await here.agent.open(here.site.url(`form.html?page=${name}&ask=${kind}`));
     const since = here.agent.events.length;
-    const url = JSON.stringify(here.site.url(`asks.html?page=${name}-opened&ask=${kind}`));
+    if (kind === 'prompt') {
+      const held = await here.agent.test.host.when(metrics, { does: 'hold' });
+      t.after(() => held.release());
+    }
     const popup = page.waitForEvent('popup');
-    await page.evaluate(`void setTimeout(() => window.open(${url}), 300)`);
-    // Until then the extension hears nothing.
-    await here.inExtension('{ const end = Date.now() + 1_500; while (Date.now() < end); }');
+    // Open and stop the extension in one turn, before it can hear of the window.
+    await here.inExtension(`{
+      const opening = chrome.debugger.sendCommand({ tabId: ${here.agent.browser.tabOf(page)} }, 'Runtime.evaluate',
+        { expression: "document.querySelector('#open').click()", userGesture: true });
+      const end = Date.now() + 1_500; while (Date.now() < end);
+      opening;
+    }`);
+    const opened = await popup;
+    t.after(() => opened.close());
     const { more } = await here.site.wait(`${name}-opened`, 'answered');
     assert.deepEqual(more, { kind, answer: CANCELED[kind] });
-    const opened = await popup;
     await opened.locator('#count').click();
     assert.equal(await opened.locator('#count').textContent(), '1');
     const told = here.agent.events.slice(since).filter(({ on }) => on === 'suppressed' || on === 'refused');
     assert.deepEqual(told, [{ on: 'suppressed', tab: here.agent.browser.tabOf(opened), kind: 'unknown' }]);
     assert.equal(here.site.requests.filter(({ path }) => path.includes(`${name}-opened`)).length, 1);
-    await opened.close();
     await page.close();
   });
+
+test('a slow reply from a window that asked nothing is not reported as a question', EARLY, async (t) => {
+  const page = await here.agent.open(here.site.url(`form.html?page=${here.name()}`));
+  const since = here.agent.events.length;
+  const held = await here.agent.test.host.when(metrics, { does: 'hold', times: 1 });
+  t.after(() => held.release());
+  const [opened] = await Promise.all([page.waitForEvent('popup'), page.locator('#open').click()]);
+  t.after(() => opened.close());
+  const suppressed = here.agent.events.slice(since).filter(({ on }) => on === 'suppressed');
+  assert.deepEqual(suppressed, []);
+  await page.close();
+});
 
 test('a question that comes while the tab is still being connected', LIMIT, async (t) => {
   const name = here.name();

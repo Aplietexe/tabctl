@@ -1,5 +1,5 @@
 // A window can ask something the moment it opens, before the debugger is there. Then the browser shows a box of its own.
-// Nobody hears of it, the debugger cannot answer it, and the page stands still with it, as does the one that opened it.
+// The debugger cannot answer it. The page stands still with it, as does the one that opened it.
 // Mostly on Windows, with the first window after the browser has started.
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -36,6 +36,12 @@ export class Boxes {
   looked = (tab: TabId): Promise<void> | undefined => this.#looking.get(tab);
 
   hear(tab: TabId, method: string, params: JsonObject): boolean {
+    // Chrome tells us when its box closes even though we missed it opening.
+    if (method === 'Page.javascriptDialogClosed') {
+      if (params['result'] === false && this.#paused.has(tab) && !this.#isAsking(tab))
+        this.#report({ on: 'suppressed', tab, kind: 'unknown' });
+      return false;
+    }
     if (method !== 'Fetch.requestPaused' || textIn(objectIn(params, 'request'), 'url') !== NOWHERE) return false;
     this.#paused.get(tab)?.(textIn(params, 'requestId'));
     return true;
@@ -78,6 +84,5 @@ export class Boxes {
       this.#paused.delete(tab);
       await this.#cdp(tab, 'Fetch.disable');
     }
-    if (await this.#goesOn(tab)) this.#report({ on: 'suppressed', tab, kind: 'unknown' });
   }
 }
