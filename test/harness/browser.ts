@@ -204,7 +204,6 @@ export class TestBrowser {
       await front.send('Page.navigate', { url: this.#url });
       front.close();
     }
-    // Updates need it. In Vivaldi it can only be switched on from its pages, and our extension opens those.
     await until('the extension starts the program', () => this.host.pid !== started, 30_000);
   }
 

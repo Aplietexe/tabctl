@@ -30,10 +30,11 @@ export interface World {
 
 export async function world(front: string, options: Options = {}): Promise<World> {
   const site = await Site.start();
+  const first = site.url(front);
   let count = 0;
   const here: World = {
     site,
-    agent: await startAgent(KIND, { ...options, url: site.url(front) }),
+    agent: await startAgent(KIND, { ...options, url: first }),
     name: () => `page${++count}`,
     persons: async (path) => {
       const url = JSON.stringify(site.url(path));
@@ -53,6 +54,9 @@ export async function world(front: string, options: Options = {}): Promise<World
       }
     },
   };
+  // In Vivaldi connecting to the first tab while its address is still empty can leave it blank forever.
+  const loaded = `chrome.tabs.query({ status: 'complete' }).then(all => all.some(tab => tab.url === ${JSON.stringify(first)}))`;
+  await until('the first page has loaded', async () => (await here.inExtension(loaded)) === true);
   return here;
 }
 
