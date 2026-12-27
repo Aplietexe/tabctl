@@ -126,8 +126,10 @@ test('there Chrome fills only the tab, or refuses, and nothing else changes', FI
   await page.close();
 });
 
-for (const size of ['normal', 'maximized'])
-  test(`a tab of the person, behind in a ${size} window`, LIMIT, async () => {
+for (const size of ['normal', 'maximized']) {
+  const isLost = size === 'maximized' && VIVALDI && process.platform === 'darwin';
+  const skip = isLost && 'There Vivaldi gives a maximized window another size after that, also by hand.';
+  test(`a tab of the person, behind in a ${size} window`, { ...LIMIT, skip }, async () => {
     const resize = (state: string): Promise<unknown> =>
       here.inExtension(
         `chrome.windows.getAll().then((all) => chrome.windows.update(all.find(({ focused }) => focused).id, { state: '${state}' })).then(() => 0)`,
@@ -140,3 +142,4 @@ for (const size of ['normal', 'maximized'])
     await here.inExtension(`chrome.tabs.remove(${tab}).then(() => 0)`);
     await resize('normal');
   });
+}

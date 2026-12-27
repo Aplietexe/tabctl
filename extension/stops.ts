@@ -158,7 +158,7 @@ export function before(tabId: number, method: string, params: object): Promise<u
   if (acts && (tab.busy || tab.starting.size > 0 || ![...tab.parts.values()].every(isReady)))
     void after(tab, async () => {
       // First the script, then the documents in which it has begun by then.
-      await Promise.all([...tab.parts.values()].map(({ script }) => script));
+      await Promise.all([...tab.parts.values()].flatMap(({ script }) => script ?? []));
       for (const { page } of tab.parts.values()) page.parsed.resolve();
       await Promise.all(tab.starting);
       await Promise.all([...tab.parts.values()].map(finish));

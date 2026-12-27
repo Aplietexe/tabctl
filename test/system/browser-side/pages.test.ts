@@ -28,9 +28,9 @@ test('our own script world is there before the page, which cannot see it or spea
     // The frame is a process of its own, so either can be the first.
     assert.deepEqual(
       said()
-        .map(({ what, more }) => `${what} ${String(more)}`)
+        .map(({ what, more }) => JSON.stringify([what, more]))
         .toSorted(),
-      ['at the start other.test,0', 'at the start site.test,0'],
+      ['["at the start",["other.test",0]]', '["at the start",["site.test",0]]'],
     );
     // And again after the tab was let go.
     const { browser } = here.agent;
