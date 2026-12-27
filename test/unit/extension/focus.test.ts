@@ -17,7 +17,7 @@ let behind: readonly number[] = [];
 let ours: number | undefined;
 /** It answers nothing. */
 let isStill = false;
-let previews: Promise<{ url: string }[]> = Promise.resolve([]);
+let previews: Promise<{ id: string; url: string }[]> = Promise.resolve([]);
 
 function answer(name: string, [first]: readonly unknown[]): unknown {
   if (name === 'runtime.getURL') return `chrome-extension://tabctl/${String(first)}`;
@@ -272,18 +272,20 @@ test('that the front was given back is not taken for the person', async () => {
   assert.equal(here, 1, 'the next time it is the person');
 });
 
-const preview = [{ url: 'chrome://print/' }];
+const preview = [{ id: 'a', url: 'chrome://print/' }];
 
 async function openVivaldi(): Promise<void> {
   await windows.isVivaldi();
   focus.markAgents(AGENTS);
   await pass(4_000);
+  await comes(NONE);
 }
 
 test('Vivaldi brings print preview to the front before the frame says it printed', async () => {
   await openVivaldi();
   previews = Promise.resolve(preview);
   prints.hearsPrint('Page.documentOpened');
+  await pass(2_000);
   await comes(AGENTS);
   assert.deepEqual([brought, here], [[LEFT], 0]);
 });
@@ -305,6 +307,36 @@ test('a late answer about print preview cannot undo another visit in the same mi
 test('the person can switch windows while their own preview is open', async () => {
   await openVivaldi();
   previews = Promise.resolve(preview);
+  await comes(NONE);
+  prints.hearsPrint('Page.documentOpened');
+  await comes(AGENTS);
+  assert.deepEqual([brought, here], [[], 1]);
+});
+
+test('a new preview takes focus even when the person already has one open', async () => {
+  await openVivaldi();
+  previews = Promise.resolve(preview);
+  await comes(NONE);
+  previews = Promise.resolve([...preview, { id: 'b', url: 'chrome://print/' }]);
+  await comes(AGENTS);
+  assert.deepEqual([brought, here], [[LEFT], 0]);
+});
+
+test('closing an unrelated window during the lookup leaves the focus decision intact', async () => {
+  await openVivaldi();
+  const first = Promise.withResolvers<typeof preview>();
+  previews = first.promise;
+  prints.hearsPrint('Page.documentOpened');
+  await comes(AGENTS);
+  happens('windows.onRemoved', RIGHT);
+  first.resolve(preview);
+  await settle();
+  assert.deepEqual([brought, here], [[LEFT], 0]);
+});
+
+test('a visit counts even when the browser cannot list previews', async () => {
+  await openVivaldi();
+  previews = Promise.reject(Error('target closed'));
   await comes(AGENTS);
   assert.deepEqual([brought, here], [[], 1]);
 });
