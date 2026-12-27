@@ -25,8 +25,10 @@ const { values, positionals } = parseArgs({
 });
 const kind = positionals[0] === 'vivaldi' ? 'vivaldi' : 'chrome';
 const filter = positionals.find((p) => p !== 'chrome' && p !== 'vivaldi');
-// A browser with its pages takes about 1.5 GB, and a processor and a half while it is busy.
-const carries = Math.max(1, Math.min(Math.floor(os.totalmem() / 1.8e9), Math.ceil(os.cpus().length * 0.6)));
+// A browser with its pages takes about 1.5 GB, and a processor and a half while it is busy. Vivaldi takes far more: with two
+// on four processors, one click in some hundred is not answered in 10 seconds.
+const processors = kind === 'vivaldi' ? Math.floor(os.cpus().length / 4) : Math.ceil(os.cpus().length * 0.6);
+const carries = Math.max(1, Math.min(Math.floor(os.totalmem() / 1.8e9), processors));
 const atOnce = Number(values['at-once'] ?? carries);
 
 const wanted = SETS.filter((s) => {
