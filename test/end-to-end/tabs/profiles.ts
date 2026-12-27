@@ -30,7 +30,6 @@ const who = (t: Test, name: string) =>
     { on: name },
   );
 const cookie = `return page.evaluate(() => document.cookie)`;
-const inWork = (r: Said) => r.tabs.some((x) => /\/Work:/.test(x));
 
 async function rename(w: Witness, t: Test, to: string): Promise<void> {
   const id = Number(
@@ -103,26 +102,24 @@ export const profiles = set('profiles', {
       );
     }),
     check('without a name, the profile that was used last', async (t) => {
-      const { witness } = await two(t);
-      for (const [w, isWork] of [
-        [witness, true],
-        [t.witness, false],
-        [witness, true],
-        [t.witness, false],
-        [witness, true],
-      ] as const) {
-        const [tab] = (await w.tabs()).filter((x) => x.url.includes('/person'));
-        await w.browser(`chrome.windows.update(${tab?.windowId}, { focused: true }).then(() => 0)`);
-        await until('the window in front', () =>
-          w.browser(`chrome.windows.get(${tab?.windowId}).then((x) => x.focused)`),
-        );
-        // The window was in front for this test a few milliseconds ago. Nobody asks an agent that fast, and the browser's own
-        // note of it comes 10 s late.
+      const { main, work, witness } = await two(t);
+      for (const profile of [work, main, work, main, work]) {
+        const w = profile === work ? witness : t.witness;
+        const tab = (await w.tabs()).find((x) => x.url.includes('/person'));
+        if (!tab) throw Error(`No personal tab in ${profile}`);
+        const focused = () => w.browser(`chrome.windows.get(${tab.windowId}).then((x) => x.focused)`);
         let r: Said | undefined;
-        const runs = async () =>
-          inWork((r = await t.run(`await page.goto(${js(t.page('/plain'))}); return 1`))) === isWork;
+        const runs = async () => {
+          // Vivaldi can bring back the previous window once while it finishes making a tab there.
+          if (!(await focused())) {
+            await w.browser(`chrome.windows.update(${tab.windowId}, { focused: true }).then(() => 0)`);
+            await until('the window in front', focused);
+          }
+          r = await t.run(`await page.goto(${js(t.page('/plain'))}); return 1`);
+          return r.ok && r.tabs.some((name) => name.startsWith(`${profile}:`));
+        };
         const right = await until('a script to run there', runs, 6000).catch(() => false);
-        t.is(right, `it runs in ${isWork ? 'Work' : 'Main'}`, r?.told);
+        t.is(right, `it runs in ${profile}`, r?.told);
       }
     }),
     check(

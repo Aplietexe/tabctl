@@ -1,5 +1,6 @@
 // Text of a page never passes for a line of tabctl. Every way for a page into such a line is tried. The pages of all
 // other sets carry a stranger's lines too.
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { pretended } from '../support/always.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
@@ -104,13 +105,17 @@ export const pageText = set('page-text', {
       }),
     ),
     check('a page cannot fill an answer with lines of tabctl', async (t) => {
-      const r = await t.run(
-        `await page.goto(${js(t.page('/loud'))}); await page.click('#go'); await sleep(1000); return 'clicked'`,
+      let r = await t.run(
+        `await page.goto(${js(t.page('/loud'))}); await page.click('#go', { timeout: ${PATIENCE_MS} }); return 'clicked'`,
       );
-      t.has(r.text, /clicked/, 'the script ran');
-      t.is(t.told('went').length === 1, 'the page did all of it', r.text.slice(0, 1500));
-      t.is(r.ours.length <= 60, 'at most 60 lines', r.ours.length);
-      t.is(r.text.length <= 21_000, 'at most 20,000 characters', r.text.length);
+      for (;;) {
+        t.is(r.ours.length <= 60, 'at most 60 lines', r.ours.length);
+        t.is(r.text.length <= 21_000, 'at most 20,000 characters', r.text.length);
+        if (!r.running) break;
+        r = await t.ask({ job: r.job! });
+      }
+      t.has(r.rest, /clicked/, 'the script ran');
+      t.is(await t.heard('went'), 'the page did all of it', r.text.slice(0, 1500));
     }),
     check('a page that changes JSON and strings to its own liking changes no line of tabctl', async (t) => {
       const mark = t.site.marks.at(-1) ?? 'x7q2m';
