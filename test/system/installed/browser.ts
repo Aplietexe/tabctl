@@ -17,7 +17,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { find } from '../../end-to-end/support/browser.ts';
 import type { Kind } from '../../end-to-end/support/browser.ts';
 import { attach, Cdp } from '../../end-to-end/support/cdp.ts';
-import { until } from '../../end-to-end/support/wait.ts';
+import { reason, until } from '../../end-to-end/support/wait.ts';
 import { run } from '../person.ts';
 import { chooseFolder } from './folder.ts';
 import { processes } from './traces.ts';
@@ -142,14 +142,22 @@ export class PersonsBrowser {
     await show('chrome://extensions', 'chrome.developerPrivate');
     await page.evaluate('chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })');
     if (this.kind === 'vivaldi') await drawn(cdp);
-    const loading = page.evaluate(
-      'chrome.developerPrivate.loadUnpacked({ failQuietly: true }).then((error) => error ?? "")',
-      { click: true, within: 90_000 },
-    );
-    await chooseFolder(extension, this.#env);
-    const error = await loading;
+    // On a slow computer the window for choosing can come after the keys that are meant for it.
+    let error: unknown;
+    for (let tries = 0; tries < 3; tries++) {
+      const loading = page
+        .evaluate('chrome.developerPrivate.loadUnpacked({ failQuietly: true }).then((error) => error ?? "")', {
+          click: true,
+          within: 90_000,
+        })
+        .catch((failed: unknown) => failed);
+      do await chooseFolder(extension, this.#env);
+      while ((await Promise.race([loading, sleep(15_000, 'waits')])) === 'waits');
+      error = await loading;
+      if (error === '') break;
+    }
     cdp.close();
-    if (error !== '') throw new Error(`the browser did not load it: ${JSON.stringify(error)}`);
+    if (error !== '') throw new Error(`the browser did not load it: ${reason(error)}`);
   }
 
   #otherName(elsewhere: string): readonly [string, NodeJS.ProcessEnv] {

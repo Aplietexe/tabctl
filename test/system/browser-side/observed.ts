@@ -65,6 +65,8 @@ export async function cornerOfFront(here: World, page: string): Promise<{ x: num
     const from = seen(here.site, page).length;
     const moved = await until('the page in front hears the mouse', async () => {
       const [left = 0, low = 0] = (await its.run(place)) as number[];
+      // On a Mac a page of Vivaldi behind another window hears only that the mouse comes, and nothing while it is there.
+      if (process.platform === 'darwin') await here.agent.test.display.hands.move(1, 1);
       // low and on the left: there is no other frame
       await here.agent.test.display.hands.move(left + (step++ % 9), low);
       return seen(here.site, page)

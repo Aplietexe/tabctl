@@ -110,5 +110,12 @@ for (const what of [
       'a script has left',
       ...(what === 'passkey' ? (['a script was told no'] as const) : []),
     ] as const)
-      assert.deepEqual(await asked(what, before), byHand, before);
+      try {
+        assert.deepEqual(await asked(what, before), byHand, before);
+      } catch (error) {
+        // The window for a passkey is one of Windows. While the last one still closes, the next is refused, also by hand.
+        if (what !== 'passkey' || process.platform !== 'win32') throw error;
+        await sleep(3_000);
+        assert.deepEqual(await asked(what, before), byHand, before);
+      }
   });

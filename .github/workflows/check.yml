@@ -100,7 +100,7 @@ jobs:
           - { os: windows-2025, part: end-to-end }
           - { os: macos-26, part: end-to-end }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.part == 'end-to-end' && 40 || 20 }}
+    timeout-minutes: ${{ matrix.part == 'end-to-end' && 75 || 20 }}
     steps:
       - *checkout
       - *pins
