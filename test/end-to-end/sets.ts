@@ -50,7 +50,9 @@ import { unusedTabs, unusedTabsForHours } from './tabs/unused-tabs.ts';
 import { whichTab } from './tabs/which-tab.ts';
 
 /** The long ones first, so that at the end nothing waits for a single one. */
+import { pdfStress } from './answers/pdf-stress.ts';
 export const SETS: readonly TestSet[] = [
+  pdfStress,
   blockingCommand,
   listeners,
   personsTabs,
