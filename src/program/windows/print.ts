@@ -36,6 +36,10 @@ export class Prints {
     this.#busy = busy;
   }
 
+  pending(tab: TabId): Promise<void> | undefined {
+    return this.#work.get(tab);
+  }
+
   /**
    * Our world in a document of this tab says that it prints, or that it came so late that the page may print already. All
    * frames that are printed say so, some of them only when they are asked. `at`: when, by the clock of this computer.

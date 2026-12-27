@@ -53,7 +53,11 @@ export function openWindows(around: Around, { saved }: Pick<Files, 'saved'>): Wi
       ?.asked('backendNodeId' in params)
       .catch(() => {});
   });
-  browser.beforeClosing((tab) => pickers.get(tab)?.leave());
+  // Leaving the page can close the preview before the copy is ready and bring Vivaldi to the front.
+  browser.beforeEach((tab, method) =>
+    /^(goto|reload|goBack|goForward|close)$/.test(method) ? prints.pending(tab) : undefined,
+  );
+  browser.beforeClosing((tab) => Promise.all([pickers.get(tab)?.leave(), prints.pending(tab)]));
   return {
     begin: async (tab, owner) => {
       const page = browser.pageOf(tab);

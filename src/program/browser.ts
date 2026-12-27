@@ -376,7 +376,8 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     inputSent: (tab) => relay.inputSent(tab),
     beforeClosing: (wait) => void (relay.beforeClosing = wait),
     beforeEach: (wait) => {
-      before = wait;
+      const previous = before;
+      before = (tab, method) => previous(tab, method)?.then(() => wait(tab, method)) ?? wait(tab, method);
     },
     enter: async (tab, may) => relay.enter(tab, may),
     downloadStarted: (tab, download) => relay.downloadStarted(tab, download),
