@@ -15,7 +15,7 @@ on:
 permissions: { contents: read }
 jobs:
   code:
-    if: ${{ !inputs.only && contains(fromJSON('["", "all", "ubuntu-24.04"]'), inputs.os || '') }}
+    if: ${{ (inputs.part || 'all') == 'all' && contains(fromJSON('["", "all", "ubuntu-24.04"]'), inputs.os || '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -34,7 +34,7 @@ jobs:
       - run: npm run types
       - run: npm run lint
   units:
-    if: ${{ !inputs.only }}
+    if: ${{ (inputs.part || 'all') == 'all' }}
     strategy:
       fail-fast: false
       matrix:
@@ -88,25 +88,23 @@ jobs:
         env: { TABCTL_THROWAWAY: '1' }
   browsers:
     # A release calls this for its tag.
-    if: ${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && inputs.part != 'people' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && !contains(fromJSON('["people", "end-to-end"]'), inputs.part || '') }}
     strategy:
       fail-fast: false
       matrix:
         os: *systems
-        browser: ${{ fromJSON((inputs.browser || 'all') == 'all' && '["chrome","vivaldi"]' || format('["{0}"]', inputs.browser)) }}
-        # Each is a program in test/system. The last one is test/end-to-end, for which one machine of Linux is enough.
-        part: ${{ fromJSON((inputs.part || 'all') == 'all' && '["browser-side","files","login","windows","installed","end-to-end"]' || format('["{0}"]', inputs.part)) }}
-        exclude:
-          - { os: windows-2025, part: end-to-end }
-          - { os: macos-26, part: end-to-end }
+        browser: &kinds ${{ fromJSON((inputs.browser || 'all') == 'all' && '["chrome","vivaldi"]' || format('["{0}"]', inputs.browser)) }}
+        # Each is a program in test/system.
+        part: ${{ fromJSON((inputs.part || 'all') == 'all' && '["browser-side","files","login","windows","installed"]' || format('["{0}"]', inputs.part)) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.part == 'end-to-end' && 75 || 20 }}
+    timeout-minutes: 20
     steps:
       - *checkout
       - *pins
       - *node
       - *packages
-      - name: Screens, a mouse and a keyboard
+      - &screens
+        name: Screens, a mouse and a keyboard
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool wmctrl x11-utils openbox faketime poppler-utils libnss3-tools
       # Else it is smaller than the window of a browser. No person has that.
@@ -117,7 +115,8 @@ jobs:
         if: runner.os == 'macOS'
         run: swift scripts/ci/larger-screen.swift
       # A machine can come with an old Chrome, and what a page can notice changes between versions.
-      - name: The current Chrome on Linux
+      - &chrome
+        name: The current Chrome on Linux
         if: matrix.browser == 'chrome' && runner.os == 'Linux'
         run: |
           curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o "$RUNNER_TEMP/chrome.deb"
@@ -140,7 +139,8 @@ jobs:
       - name: Who reads PDFs on Windows
         if: matrix.part == 'windows' && runner.os == 'Windows'
         run: scripts/ci/install-poppler.ps1
-      - name: Vivaldi
+      - &vivaldi
+        name: Vivaldi
         if: matrix.browser == 'vivaldi' && runner.os != 'Windows'
         run: bash scripts/ci/install-vivaldi.sh
       - name: Vivaldi on Windows
@@ -149,6 +149,28 @@ jobs:
       - name: The harnesses
         if: matrix.part == 'installed'
         run: npm install --global @anthropic-ai/claude-code @openai/codex
-      - run: node test/${{ matrix.part == 'end-to-end' && 'end-to-end/run' || format('system/{0}', matrix.part) }}.ts ${{ matrix.browser }} ${{ inputs.only }}
+      - run: node test/system/${{ matrix.part }}.ts ${{ matrix.browser }} ${{ inputs.only }}
         # "installed" takes the usual folders of whoever runs it. Here they are nobody's.
         env: { TABCTL_THROWAWAY: '1' }
+  # The whole product, as an agent uses it. Linux is enough, and the computers share the sets.
+  end-to-end:
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
+      && contains(fromJSON('["", "all", "ubuntu-24.04"]'), inputs.os || '')
+      && contains(fromJSON('["", "all", "end-to-end"]'), inputs.part || '') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: *kinds
+        share: [1/4, 2/4, 3/4, 4/4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *pins
+      - *node
+      - *packages
+      - *screens
+      - *chrome
+      - *vivaldi
+      - run: node test/end-to-end/run.ts ${{ matrix.browser }} --part ${{ matrix.share }} ${{ inputs.only }}

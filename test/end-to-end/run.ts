@@ -3,6 +3,7 @@
 //   --from <folder>         another copy of tabctl, such as one that was broken on purpose
 //   --only <words>          only the checks with these words in their name
 //   --at-once 4             how many sets run at the same time
+//   --part 1/4              only these of them, when other computers do the rest
 //   --out <folder>          where everything is written
 //   --headless
 import { fork, spawnSync } from 'node:child_process';
@@ -19,6 +20,7 @@ const { values, positionals } = parseArgs({
     from: { type: 'string' },
     only: { type: 'string' },
     'at-once': { type: 'string' },
+    part: { type: 'string', default: '1/1' },
     out: { type: 'string', default: path.join(os.homedir(), '.tabctl-test', 'end-to-end') },
     headless: { type: 'boolean', default: false },
   },
@@ -31,12 +33,13 @@ const processors = kind === 'vivaldi' ? Math.floor(os.cpus().length / 4) : Math.
 const carries = Math.max(1, Math.min(Math.floor(os.totalmem() / 1.8e9), processors));
 const atOnce = Number(values['at-once'] ?? carries);
 
+const [part = 1, parts = 1] = values.part.split('/').map(Number);
 const wanted = SETS.filter((s) => {
   if (s.options.only && s.options.only !== kind) return false;
   return filter
     ? new RegExp(`^(${filter})$`).test(s.name) || (!s.options.asked && new RegExp(filter).test(s.name))
     : !s.options.asked;
-});
+}).filter((_, i) => i % parts === part - 1);
 
 type State = 'ok' | 'FAIL';
 interface Result {
