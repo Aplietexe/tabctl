@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { type Session, until } from '../../harness/outside.ts';
-import { ADA, oneWorld, SLOWER } from './start.ts';
+import { ADA, oneWorld, SLOWER, VIVALDI } from './start.ts';
 import { CODE, form, html, PASSWORD, USER } from './site.ts';
 import { atEveryStep, type Change } from './steps.ts';
 
@@ -129,7 +129,9 @@ async function caughtBy(name: string): Promise<string> {
   return typed.join() + JSON.stringify(here.site.sent(name).filter(({ host }) => host === 'evil.localhost'));
 }
 
-describe('the page changes at every step of login()', { concurrency: 2 }, () => {
+// Each case already runs four Vivaldi tabs. With eight on a Mac, none reached the second page in time.
+const concurrency = VIVALDI && process.platform === 'darwin' ? 1 : 2;
+describe('the page changes at every step of login()', { concurrency }, () => {
   for (const [why, change] of Object.entries(CHANGES))
     // In Vivaldi a slow computer needs up to 10 minutes for the one with several steps.
     test(why, { timeout: 900_000 * SLOWER }, () =>
