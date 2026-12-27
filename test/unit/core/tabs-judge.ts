@@ -488,4 +488,4 @@ export class Judge {
   }
 }
 
-const siteOf = (address: string): string => address.replace(/^(https?:\/\/[^/]*\/).*/, '$1');
+const siteOf = (address: string): string => (/^https?:/.test(address) ? `${new URL(address).origin}/` : address);
