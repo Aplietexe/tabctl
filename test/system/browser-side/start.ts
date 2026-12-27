@@ -28,7 +28,7 @@ export interface World {
   inExtension(expression: string): Promise<unknown>;
 }
 
-export async function world(front: string, options: Options = {}): Promise<World> {
+async function world(front: string, options: Options = {}): Promise<World> {
   const site = await Site.start();
   const first = site.url(front);
   let count = 0;
@@ -54,9 +54,6 @@ export async function world(front: string, options: Options = {}): Promise<World
       }
     },
   };
-  // In Vivaldi connecting to the first tab while its address is still empty can leave it blank forever.
-  const loaded = `chrome.tabs.query({ status: 'complete' }).then(all => all.some(tab => tab.url === ${JSON.stringify(first)}))`;
-  await until('the first page has loaded', async () => (await here.inExtension(loaded)) === true);
   return here;
 }
 
@@ -113,6 +110,11 @@ export function oneWorld(front = 'form.html?page=person', ready?: (here: World) 
   const opened: Page[] = [];
   before(async () => {
     Object.defineProperties(here, Object.getOwnPropertyDescriptors(await world(front, options)));
+    // In Vivaldi connecting to the first tab while its address is still empty can leave it blank forever.
+    const first = here.site.url(front);
+    await until('the first page has loaded', async () =>
+      (await here.agent.browser.call('tabs', {})).some((tab) => tab.complete && tab.url === first),
+    );
     await here.inExtension(WATCH_FOCUS);
     const { open } = here.agent;
     here.agent.open = async (url) => {
