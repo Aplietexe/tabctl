@@ -149,9 +149,21 @@ jobs:
       - name: The harnesses
         if: matrix.part == 'installed'
         run: npm install --global @anthropic-ai/claude-code @openai/codex
+      # The machines with macOS are few, so one failure has to be enough to see why.
+      - name: A picture of the screen every 5 seconds on macOS
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/screen"
+          nohup bash -c 'while sleep 5; do screencapture -x -t jpg "$RUNNER_TEMP/screen/$(date -u +%H.%M.%S).jpg"; done' >/dev/null 2>&1 &
       - run: node test/system/${{ matrix.part }}.ts ${{ matrix.browser }} ${{ inputs.only }}
         # "installed" takes the usual folders of whoever runs it. Here they are nobody's.
         env: { TABCTL_THROWAWAY: '1' }
+      - if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: screen-${{ matrix.browser }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/screen
+          retention-days: 3
   # The whole product, as an agent uses it. Linux is enough, and the computers share the sets.
   end-to-end:
     if: >-

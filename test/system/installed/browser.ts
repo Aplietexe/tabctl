@@ -151,7 +151,7 @@ export class PersonsBrowser {
           within: 90_000,
         })
         .catch((failed: unknown) => failed);
-      do await chooseFolder(extension, this.#env);
+      do await chooseFolder(this.kind, extension, this.#env);
       while ((await Promise.race([loading, sleep(15_000, 'waits')])) === 'waits');
       error = await loading;
       if (error === '') break;
