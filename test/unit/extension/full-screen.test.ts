@@ -113,6 +113,21 @@ test('the window never grows: a click waits half a second', async () => {
   assert.equal(isThrough(), true);
 });
 
+test('the window has grown already: a click waits for the page to draw at its smaller size', async () => {
+  size = { width: 1400, height: 1000 };
+  hasScreen = true;
+  activated({ tabId: 1, windowId: 1 });
+  const isThrough = await click();
+  await pass(60);
+  size = NORMAL;
+  await pass(600);
+  assert.equal(isThrough(), false);
+  await draws();
+  assert.equal(isThrough(), false);
+  await draws();
+  assert.equal(isThrough(), true);
+});
+
 test('the page never draws: a click waits three seconds', async () => {
   hasScreen = true;
   activated({ tabId: 1, windowId: 1 });
