@@ -109,13 +109,14 @@ for (const step of ['a visit', 'closing the tab'])
     const page = await open(name);
     const tab = here.tabOf(page);
     await sleep(4_000);
-    const closing = Promise.withResolvers<void>();
-    mayClose = closing.promise;
+    const notices = await here.agent.test.host.when({ to: 'program' }, { does: 'hold' });
     try {
-      await go(page, 'late');
+      await here.inExtension(`chrome.scripting.executeScript({
+        target: { tabId: ${tab} }, func: () => { setTimeout(() => print(), 0) }
+      }).then(() => true)`);
       await here.site.wait(name, 'beforeprint');
       await sleep(1_500);
-      setTimeout(closing.resolve, 300).unref();
+      setTimeout(() => notices.release(), 300).unref();
       if (step === 'a visit')
         await page.goto(here.site.url('form.html?page=another').replace('site.test', 'localhost'));
       else await here.agent.browser.close(tab);
@@ -125,7 +126,7 @@ for (const step of ['a visit', 'closing the tab'])
       assert.ok(printed);
       assert.match(wordsOf(printed), /Order 4711/);
     } finally {
-      closing.resolve();
+      notices.release();
       await page.close();
     }
   });

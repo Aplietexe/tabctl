@@ -36,7 +36,8 @@ export class Prints {
     this.#busy = busy;
   }
 
-  pending(tab: TabId): Promise<void> | undefined {
+  async pending(tab: TabId): Promise<void> {
+    if (!this.#work.has(tab)) await this.#around.browser.call('sync', { tab });
     return this.#work.get(tab);
   }
 

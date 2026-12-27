@@ -99,5 +99,6 @@ export const RESULTS: { readonly [O in Op]: (value: Json) => Ops[O]['get'] } = {
   close: nothing,
   detach: nothing,
   ready: nothing,
+  sync: nothing,
   reload: nothing,
 };

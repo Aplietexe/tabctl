@@ -100,6 +100,7 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
   close: ({ tab }) => none(chrome.tabs.remove(tab)),
   attach: debug.attach,
   detach: ({ tab }) => none(debug.detach(tab)),
+  sync: async () => null,
   ready: async ({ tab }) => {
     await fullScreen.settled(tab);
     await moves.mayOpen(tab);
