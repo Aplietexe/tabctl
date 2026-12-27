@@ -60,7 +60,7 @@ export interface Ops {
   };
   detach: { give: { readonly tab: TabId }; get: null };
   /** The reply comes after any events already on their way from the extension. */
-  sync: { give: { readonly tab: TabId }; get: null };
+  sync: { give: object; get: null };
   /**
    * Before a click or a key: comes back when all is set that has to be there when something is clicked in this tab. The
    * input itself then goes out at once. In Vivaldi whatever goes out last has the keyboard, so its order must stay.

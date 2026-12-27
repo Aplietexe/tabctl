@@ -57,7 +57,7 @@ export function openWindows(around: Around, { saved }: Pick<Files, 'saved'>): Wi
   browser.beforeEach((tab, method) =>
     /^(goto|reload|goBack|goForward|close)$/.test(method) ? prints.pending(tab) : undefined,
   );
-  browser.beforeClosing((tab) => Promise.all([pickers.get(tab)?.leave(), prints.pending(tab)]));
+  browser.beforeClosing((tab) => pickers.get(tab)?.leave());
   return {
     begin: async (tab, owner) => {
       const page = browser.pageOf(tab);

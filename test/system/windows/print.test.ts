@@ -116,7 +116,8 @@ for (const step of ['a visit', 'closing the tab'])
       }).then(() => true)`);
       await here.site.wait(name, 'beforeprint');
       await sleep(1_500);
-      setTimeout(() => notices.release(), 300).unref();
+      // Longer than the two seconds a tab gives a file picker to close.
+      setTimeout(() => notices.release(), 2_500).unref();
       if (step === 'a visit')
         await page.goto(here.site.url('form.html?page=another').replace('site.test', 'localhost'));
       else await here.agent.browser.close(tab);

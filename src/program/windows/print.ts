@@ -37,7 +37,8 @@ export class Prints {
   }
 
   async pending(tab: TabId): Promise<void> {
-    if (!this.#work.has(tab)) await this.#around.browser.call('sync', { tab });
+    const { browser } = this.#around;
+    if (browser.does(tab) === 'acts') await browser.call('sync', {});
     return this.#work.get(tab);
   }
 

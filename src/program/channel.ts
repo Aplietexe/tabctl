@@ -11,7 +11,13 @@ const PART = 250_000;
  * Only for what cannot take long. Everything else may wait for a page, for a script's code in it or for the person, and
  * ends when its tab or the connection does.
  */
-const LIMIT_MS: { readonly [O in Op]?: number } = { hello: 5_000, begin: 15_000, tabs: 15_000, wouldShow: 5_000 };
+const LIMIT_MS: { readonly [O in Op]?: number } = {
+  hello: 5_000,
+  begin: 15_000,
+  tabs: 15_000,
+  sync: 15_000,
+  wouldShow: 5_000,
+};
 
 export class TabGone extends Error {
   readonly tab: TabId;

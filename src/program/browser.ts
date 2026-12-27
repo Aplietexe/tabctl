@@ -335,7 +335,10 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
       stopConnecting(tab, Error('The tab was let go of while it was being connected.'));
       await (relay.line(tab)?.letGo() ?? channel.ask('detach', { tab }).catch(() => {}));
     },
-    close: (tab) => relay.closeTab(tab),
+    close: async (tab) => {
+      if (relay.line(tab)) await before(tab, 'close');
+      await relay.closeTab(tab);
+    },
     tabOf: (page) => relay.tabWith(targetOf(page)),
     asks: (tab) => relay.questions.get(tab) !== undefined,
     answer: async (tab, question, accept, text) => {
