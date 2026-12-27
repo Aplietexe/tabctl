@@ -43,6 +43,7 @@ export class Watch {
   /** `may`: which addresses may get the login. What an earlier look found cannot be asked any more. */
   async look(may: (address: string) => boolean): Promise<Shown<Place>> {
     this.#letGo();
+    const began = Date.now();
     const main = this.#page.mainFrame();
     const frames = this.#page.frames().filter((frame) => {
       const url = frame.url();
@@ -69,7 +70,8 @@ export class Watch {
       address,
       top,
       places,
-      quietMs: Date.now() - this.#changed,
+      // A look can take long, and shows the page as it was at any moment of it.
+      quietMs: Math.max(0, began - this.#changed),
       isBusy: !top || top.isLoading || this.waitsForServer,
     };
   }

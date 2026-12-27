@@ -108,6 +108,7 @@ const outcomes: readonly Row[] = [
   ['the page never answers', shown(look([]), { top: undefined, places: [], isBusy: true }), both, 16_000, 'not known'],
   ['the same password again', shown(look([PASSWORD], { document: 'second' })), both, 2_000, 'still asks'],
   ['the code again', shown(look([CODE], { document: 'second' })), after('password', 'code'), 2_000, 'still asks'],
+  ['it stood still for long before Enter, and may still answer', shown(look([PASSWORD])), both, 700, undefined],
   ['the user name again', shown(look([USER])), onlyUser, 4_000, 'still asks'],
   ['no password came', shown(look([])), onlyUser, 6_000, 'asks no more'],
   ['a password may still come', shown(look([]), { quietMs: 2_000 }), onlyUser, 2_000, undefined],

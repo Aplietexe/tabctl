@@ -81,6 +81,7 @@ export function isReady(turn: Turn<{ readonly look: Look }>, { quietMs }: Shown,
   return quietMs >= (onlyUser ? QUIET.onlyUser : QUIET.beforeTyping);
 }
 
+/** `waited`: since Enter, or since login() began when nothing was sent yet. */
 export function outcome(
   shown: Shown,
   progress: Progress,
@@ -89,7 +90,8 @@ export function outcome(
 ): AfterLogin | 'no field' | 'no answer' | undefined {
   const { address, top, places, quietMs, isBusy } = shown;
   const { filled, sent, before } = progress;
-  const isStill = (ms: number): boolean => !isBusy && quietMs >= ms;
+  // What stood still before Enter says nothing about the answer to it.
+  const isStill = (ms: number): boolean => !isBusy && Math.min(quietMs, waited) >= ms;
   if (filled.size === 0 && !top) return waited > PATIENCE_MS.answer ? 'no answer' : undefined;
   if (filled.size === 0) return waited > PATIENCE_MS.first || isStill(QUIET.noField) ? 'no field' : undefined;
 
