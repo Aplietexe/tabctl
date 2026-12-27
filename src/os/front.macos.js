@@ -105,8 +105,7 @@ function run([browser]) {
     }
     if (!isInFront && had && time < unwantedUntil && time - looked > 100 && !(isOnTheWay && goal === 'browser')) {
       looked = time;
-      // It already has the keyboard. Asking for activation alone can leave its window underneath the browser.
-      if (isCovered(had)) had.activateWithOptions(2 | $.NSApplicationActivateAllWindows);
+      if (isCovered(had)) had.activateWithOptions(2);
     }
     if (!isInFront && goal === 'browser' && gave <= goes && time - gave < LATE) its.activateWithOptions(2);
   }
