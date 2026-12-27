@@ -21,7 +21,10 @@ export interface Hands {
   front(): Promise<string>;
   /** The window in front fills the screen and stays above all others, whatever opens. */
   cover(): Promise<void>;
-  /** How many windows are on the screen. Lists, menus and pickers are windows too. */
+  /**
+   * How many windows are on the screen. Lists, menus and pickers are windows too. On macOS only those of the app in front:
+   * the system has some that come and go, and that nobody sees.
+   */
   windows(): Promise<number>;
   /** Every app that comes to the front while `work` goes on, with when, in ms from its start. */
   appsInFront(work: () => Promise<unknown>): Promise<readonly { readonly at: number; readonly app: string }[]>;

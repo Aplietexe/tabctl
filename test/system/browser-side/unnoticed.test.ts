@@ -40,8 +40,15 @@ async function scrolls(name: string, way: 'down' | 'up', turn: () => unknown): P
 async function byHand(at: { x: number; y: number }, name: string): Promise<void> {
   const { hands } = here.agent.test.display;
   const go = async (x: number, y: number): Promise<void> => {
-    // a hand comes from somewhere
-    for (const away of [3, 0]) await hands.move(at.x + x - away, at.y + y - away);
+    const from = seen(here.site, name).length;
+    // Pressed sooner, the page of a slow Mac hears first of the button and only then that the mouse is there.
+    await until(`${name} has heard the mouse`, async () => {
+      // a hand comes from somewhere
+      for (const away of [3, 0]) await hands.move(at.x + x - away, at.y + y - away);
+      return seen(here.site, name)
+        .slice(from)
+        .some(({ type }) => type === 'mousemove');
+    });
   };
   // Vivaldi can hand a key to the page before the click that came first. No person is that fast.
   const click = async (times = 1): Promise<void> => {

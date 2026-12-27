@@ -131,7 +131,10 @@ const does = {
     const { X, Y, Width, Height } = windows().find((window) => window.kCGWindowLayer === 0).kCGWindowBounds;
     return [X, Y, Width, Height].join(' ');
   },
-  windows: () => windows().length,
+  windows() {
+    const { processIdentifier } = inFront();
+    return windows().filter((window) => window.kCGWindowOwnerPID === processIdentifier).length;
+  },
 };
 
 const output = $.NSFileHandle.fileHandleWithStandardOutput;
