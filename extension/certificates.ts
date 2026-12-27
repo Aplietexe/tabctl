@@ -48,6 +48,23 @@ function endOf(origin: string): Promise<string> {
   return look;
 }
 
+/**
+ * What the page loads has to end before its frames do. When the browser's window for one of them closes, all others to this
+ * server go on without a certificate, and the browser asks the person no more until it starts again.
+ */
+async function stopInside(tab: number): Promise<void> {
+  const target = { tabId: tab, allFrames: true };
+  const stopped = chrome.scripting.executeScript({ target, func: () => stop(), injectImmediately: true });
+  await Promise.race([stopped.catch(() => {}), new Promise((late) => setTimeout(late, PATIENCE))]);
+}
+
+/**
+ * The browser's window leaves the keyboard in the tab. When a page there makes room for a blank one or another site, Vivaldi
+ * gives it to the new page, and brings the agents' window over the person's with it.
+ */
+const withKeyboard = new Set<number>();
+const NEW_PAGE = /^Page\.frame(StartedNavigating|Navigated)$/;
+
 const ending = new Set<number>();
 type Waits = { readonly tab: number; readonly url: string; readonly since: number; readonly still: () => boolean };
 
@@ -58,9 +75,12 @@ async function look({ tab, url, since, still }: Waits): Promise<void> {
   try {
     // A window that shows nothing yet has to show something, or Playwright never hands it to the script.
     const shows = (await chrome.tabs.get(tab)).url !== '';
-    if (shows) await send({ tabId: tab }, 'Page.stopLoading');
-    else await send({ tabId: tab }, 'Page.navigate', { url: 'about:blank' });
+    if (shows) {
+      await stopInside(tab);
+      await send({ tabId: tab }, 'Page.stopLoading');
+    } else await send({ tabId: tab }, 'Page.navigate', { url: 'about:blank' });
     void takeBack(since);
+    withKeyboard.add(tab);
     tell({ on: 'asks', tab: tab as TabId, what: 'certificate', refused: true });
   } finally {
     ending.delete(tab);
@@ -81,6 +101,7 @@ export function opened(tab: number): void {
 const LEFT = /^Network\.(requestWillBeSentExtraInfo|responseReceived|loadingFinished|loadingFailed)$/;
 
 export function hears(tab: number, method: string, params: object = {}): void {
+  if (withKeyboard.has(tab) && NEW_PAGE.test(method)) void takeBack(Date.now());
   const { requestId, request } = params as { requestId?: string; request?: { url: string } };
   const key = `${tab} ${requestId}`;
   if (method === 'Network.requestWillBeSent') {
