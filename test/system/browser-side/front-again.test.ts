@@ -22,7 +22,7 @@ const appOf = (front: string): string => front.split(/[ ,]/, 1)[0] ?? '';
 const OUT_MS = process.platform === 'darwin' ? 500 : 0;
 
 /** Often enough: where Windows is in all this when the person clicks is not the same twice. */
-const TIMES = 4;
+const TIMES = 10;
 
 for (const [moment, inFront] of Object.entries(MOMENTS))
   test(
@@ -70,7 +70,9 @@ for (const [moment, inFront] of Object.entries(MOMENTS))
             });
           }
           const from = seen(site, 'hand').length;
+          console.log(Date.now(), 'clicks');
           await hands.click();
+          console.log(Date.now(), 'has clicked');
           // On macOS a click on an app that is not in front only brings it there. The page never hears of it.
           await until('the click has arrived', async () =>
             process.platform === 'darwin'
@@ -83,6 +85,7 @@ for (const [moment, inFront] of Object.entries(MOMENTS))
           let inBrowser = Date.now();
           for (const end = Date.now() + 3_500; Date.now() < end;) {
             const isOut = appOf(await hands.front()) === appOf(other);
+            if (isOut) console.log(Date.now(), 'is out');
             if (!isOut) inBrowser = Date.now();
             assert.ok(!isOut || Date.now() - inBrowser < OUT_MS, `the person was taken out, time ${time + 1}`);
           }

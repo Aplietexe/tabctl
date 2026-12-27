@@ -30,6 +30,17 @@ public class Front {
   /** So long after a click or a key the window that the person wants can take to come. */
   const long SOON = 1000;
 
+  static System.IO.StreamWriter trace;
+  static void T(string what) {
+    if (trace == null) {
+      System.IO.Directory.CreateDirectory("D:\\a\\_temp\\film");
+      trace = new System.IO.StreamWriter("D:\\a\\_temp\\film\\front-" + Process.GetCurrentProcess().Id + ".txt");
+      trace.AutoFlush = true;
+    }
+    trace.WriteLine((DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds.ToString("F0") + " " + what);
+  }
+  long last;
+
   Front(string browser) {
     this.browser = browser;
     Look();
@@ -57,6 +68,7 @@ public class Front {
   bool Goes() {
     bool was = held;
     held = IsDown(1);
+    if (held != was) { Point p; GetCursorPos(out p); T((held ? "down" : "up") + " over " + GetAncestor(WindowFromPoint(p), 2) + " had " + had); }
     switching = IsDown(0x12) && (switching || IsDown(9) || IsDown(0x1B));
     if (switching || IsDown(0x5B) || IsDown(0x5C)) return true;
     Point at;
@@ -72,10 +84,13 @@ public class Front {
     // between two windows there is none for a moment
     if (window == IntPtr.Zero) return;
     long time = clock.ElapsedMilliseconds;
+    if (time - last > 40) T("slept " + (time - last));
+    last = time;
     bool was = isInFront;
     if (Goes()) goes = time;
     if (window != now) {
       string app = App(now = window);
+      T("front " + window + " " + app);
       isInFront = app == browser;
       // There they are. On the way are the taskbar and the list of windows, which are Explorer's.
       if (!isInFront && app != "explorer") goes = -SOON;
@@ -87,10 +102,11 @@ public class Front {
     if (!isInFront) had = window;
     // It can come several times in a row: our extension puts the person's window back over the agents'.
     if (was && !isInFront && time < unwantedUntil) unwantedUntil = Math.Max(unwantedUntil, time + 600);
-    if (isInFront && !wanted && had != IntPtr.Zero && time < unwantedUntil) SetForegroundWindow(had);
+    if (isInFront && !wanted && had != IntPtr.Zero && time < unwantedUntil) T("gives back to " + had + " " + SetForegroundWindow(had));
   }
 
   void Unwanted() {
+    T("unwanted, wanted " + wanted + " in front " + isInFront);
     // the person is in the browser
     if (wanted || isInFront && clock.ElapsedMilliseconds - came > 1000) return;
     unwantedUntil = clock.ElapsedMilliseconds + 3000;
