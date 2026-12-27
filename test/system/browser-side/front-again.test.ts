@@ -22,12 +22,12 @@ const appOf = (front: string): string => front.split(/[ ,]/, 1)[0] ?? '';
 const OUT_MS = process.platform === 'darwin' ? 500 : 0;
 
 /** Often enough: where Windows is in all this when the person clicks is not the same twice. */
-const TIMES = 10;
+const TIMES = 25;
 
 for (const [moment, inFront] of Object.entries(MOMENTS))
   test(
     `who goes to the browser right after an agent opened a tab stays there: ${moment}`,
-    { timeout: 180_000, skip },
+    { timeout: 400_000, skip },
     async () => {
       assert.ok(here);
       const { agent, site } = here;
@@ -60,6 +60,7 @@ for (const [moment, inFront] of Object.entries(MOMENTS))
           // Not each window brings the browser along.
           for (const end = Date.now() + 1_000; inFront === 'browser' && Date.now() < end;)
             if ((await hands.front()) !== other) break;
+          if (inFront === 'browser') await new Promise((next) => setTimeout(next, (time * 7) % 80));
           if (inFront === 'other') {
             await until('the window is there', () => site.requests.some(({ path }) => path.includes(name)));
             await until('the other app has the front again', async () => {

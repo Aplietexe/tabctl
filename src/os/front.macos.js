@@ -15,6 +15,17 @@ const [ORDINARY, QUESTION, MENU_BAR, MENU] = [0, 8, 24, 101];
 const isDock = (app) => ObjC.unwrap(app.bundleIdentifier) === 'com.apple.dock';
 
 // oxlint-disable-next-line no-unused-vars -- osascript calls it
+let trace = null;
+function T(what) {
+  if (!trace) {
+    const to = `/Users/runner/work/_temp/film/front-${$.NSProcessInfo.processInfo.processIdentifier}.txt`;
+    $.NSFileManager.defaultManager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError('/Users/runner/work/_temp/film', true, $(), null);
+    $.NSFileManager.defaultManager.createFileAtPathContentsAttributes(to, $(), $());
+    trace = $.NSFileHandle.fileHandleForWritingAtPath(to);
+  }
+  trace.writeData($(`${Date.now()} ${what}\n`).dataUsingEncoding($.NSUTF8StringEncoding));
+}
+
 function run([browser]) {
   const workspace = $.NSWorkspace.sharedWorkspace;
   let had = null;
@@ -55,6 +66,7 @@ function run([browser]) {
     goal = 'somewhere';
     goes = time;
     const owner = ownerAtMouse();
+    T(`click ${quiet} after ${before} over ${owner} its ${its?.processIdentifier} had ${had?.processIdentifier}`);
     if (owner === undefined) return;
     if (owner === its?.processIdentifier) goal = 'browser';
     else if (owner === had?.processIdentifier) goal = 'had';
@@ -67,6 +79,9 @@ function run([browser]) {
     const was = isInFront;
     seeWhereTo(time);
     isInFront = ObjC.unwrap(app.bundleIdentifier) === browser;
+    if (T.last !== app.processIdentifier) T(`front ${(T.last = app.processIdentifier)} ${ObjC.unwrap(app.bundleIdentifier)} goal ${goal}`);
+    if (time - T.time > 60) T(`slept ${time - T.time}`);
+    T.time = time;
     const isOnTheWay = time - goes < SOON;
     if (isInFront && !was) {
       came = time;
@@ -86,12 +101,13 @@ function run([browser]) {
     if (was && !isInFront && time < unwantedUntil) unwantedUntil = Math.max(unwantedUntil, time + 600);
     // Again each time until it has worked: macOS forgets the wish while an app is still on its way to the front.
     if (isInFront && !wanted && had && time < unwantedUntil) {
-      had.activateWithOptions(2);
+      T(`gives back ${had.activateWithOptions(2)}`);
       gave = time;
     }
-    if (!isInFront && goal === 'browser' && gave <= goes && time - gave < LATE) its.activateWithOptions(2);
+    if (!isInFront && goal === 'browser' && gave <= goes && time - gave < LATE) T(`returns ${its.activateWithOptions(2)}`);
   }
   function unwanted() {
+    T(`unwanted, wanted ${wanted} in front ${isInFront}`);
     if (wanted || (isInFront && Date.now() - came > 1000)) return;
     unwantedUntil = Date.now() + 3000;
     look();
