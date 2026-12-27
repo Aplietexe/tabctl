@@ -102,7 +102,7 @@ The person the tool is for has not read this page, so it asks for nothing new. W
   - **Seen on Windows:** while the person was in another app, a small window that an agent's page opened once stayed over their window of Vivaldi. Putting theirs on top again would bring Vivaldi to the front once more.
   - **Left as it is, Chrome on Windows:** made while the person is in another app, the agents' window lies over their window of Chrome, behind that app, until they go there. **Seen:** also 3 seconds later. Not when the person is in Chrome, and not in Vivaldi. It takes no focus, so nothing tells the extension. An extension can only change the order of windows by giving one the focus. The helper could do it without (`SetWindowPos` with `SWP_NOACTIVATE`), but would have to look before the window is made.
 - **Seen:** Vivaldi crashes when it closes a tab whose page asks "Leave?" for the second time. **Worked:** that question is switched off in agents' tabs, and the tab goes to `about:blank` before it is closed. Closed as soon as the blank page was there, Vivaldi hung or crashed in 5 of 18 runs of up to 60 tabs. Closed after that page had loaded, in none of 18.
-- **Seen:** it can also crash when a page is driven right after it opens, without tabctl too.
+- **Seen:** it can also crash when a page is driven right after it opens, without tabctl too. In the tests once in about 210 starts, 4 seconds after the start.
 - **Seen:** on Windows, 8.3 breaks groups of one tab within a second. Groups of two held.
 
 ## 5. Not being recognised
