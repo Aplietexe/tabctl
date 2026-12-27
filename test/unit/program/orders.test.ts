@@ -256,7 +256,7 @@ class Tab {
     await this.#window.arrives();
     const [connection, isAttached] = [this.#connection, this.isAttached];
     await this.#window.later();
-    if (isAttached) this.#stopped = connection;
+    if (isAttached && connection === this.#connection) this.#stopped = connection;
   }
 
   /** The focus by a script. */
