@@ -17,14 +17,16 @@ let behind: readonly number[] = [];
 let ours: number | undefined;
 /** It answers nothing. */
 let isStill = false;
+let previews: Promise<{ url: string }[]> = Promise.resolve([]);
 
 function answer(name: string, [first]: readonly unknown[]): unknown {
   if (name === 'runtime.getURL') return `chrome-extension://tabctl/${String(first)}`;
   if (name === 'windows.update') brought.push(first);
+  if (name === 'debugger.getTargets') return previews;
   if (name === 'windows.getAll') {
     if (isStill) return new Promise(() => {});
     const all = [...behind, ...(inFront === undefined ? [] : [inFront])];
-    return Promise.resolve(all.map((id) => ({ id, focused: id === inFront })));
+    return Promise.resolve(all.map((id) => ({ id, focused: id === inFront, vivExtData: '' })));
   }
   if (name === 'tabs.query') return Promise.resolve(ours === undefined ? [] : [{ windowId: ours }]);
   return Promise.resolve(undefined);
@@ -52,7 +54,8 @@ interface Focus {
 // By name: the compiler knows the browser's functions only in the extension.
 const its = <T>(file: string): Promise<T> => import(new URL(`../../../extension/${file}`, import.meta.url).href);
 const focus = await its<Focus>('focus.ts');
-const windows = await its<{ listen(): void }>('windows.ts');
+const prints = await its<{ hearsPrint(method: string): void }>('prints.ts');
+const windows = await its<{ listen(): void; isVivaldi(): Promise<boolean> }>('windows.ts');
 
 const settle = (): Promise<void> => new Promise((next) => setImmediate(next));
 function happens(name: string, what: unknown): void {
@@ -82,6 +85,7 @@ await settle();
 
 const [LEFT, RIGHT, AGENTS] = [1, 2, 3];
 beforeEach(async () => {
+  previews = Promise.resolve([]);
   await pass(60_000);
   await comes(LEFT);
   await pass(60_000);
@@ -266,4 +270,41 @@ test('that the front was given back is not taken for the person', async () => {
   await comes(NONE);
   await comes(LEFT);
   assert.equal(here, 1, 'the next time it is the person');
+});
+
+const preview = [{ url: 'chrome://print/' }];
+
+async function openVivaldi(): Promise<void> {
+  await windows.isVivaldi();
+  focus.markAgents(AGENTS);
+  await pass(4_000);
+}
+
+test('Vivaldi brings print preview to the front before the frame says it printed', async () => {
+  await openVivaldi();
+  previews = Promise.resolve(preview);
+  prints.hearsPrint('Page.documentOpened');
+  await comes(AGENTS);
+  assert.deepEqual([brought, here], [[LEFT], 0]);
+});
+
+test('a late answer about print preview cannot undo another visit in the same millisecond', async () => {
+  await openVivaldi();
+  const first = Promise.withResolvers<typeof preview>();
+  previews = first.promise;
+  prints.hearsPrint('Page.documentOpened');
+  await comes(AGENTS);
+  await comes(RIGHT);
+  previews = Promise.resolve([]);
+  await comes(AGENTS);
+  first.resolve(preview);
+  await settle();
+  assert.deepEqual([brought, here], [[], 2]);
+});
+
+test('the person can switch windows while their own preview is open', async () => {
+  await openVivaldi();
+  previews = Promise.resolve(preview);
+  await comes(AGENTS);
+  assert.deepEqual([brought, here], [[], 1]);
 });
