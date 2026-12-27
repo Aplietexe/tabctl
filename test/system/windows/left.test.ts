@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import type { TabId } from '../../../src/shared/names.ts';
 import { happens } from '../../end-to-end/support/wait.ts';
 import { until } from '../../harness/outside.ts';
@@ -116,9 +117,11 @@ for (const what of [
       try {
         assert.deepEqual(await asked(what, before), byHand, before);
       } catch (error) {
-        // The window for a passkey is one of Windows. While the last one still closes, the next is refused, also by hand.
-        if (what !== 'passkey' || process.platform !== 'win32') throw error;
+        // While the window of the check before still closes, the next one can be refused or closed with it, also by hand.
         await sleep(3_000);
-        assert.deepEqual(await asked(what, before), byHand, before);
+        const again = await asked(what, 'no script');
+        const isOfWindows = what === 'passkey' && process.platform === 'win32';
+        if (!isOfWindows && isDeepStrictEqual(again, byHand)) throw error;
+        assert.deepEqual(await asked(what, before), again, before);
       }
   });

@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { inspect } from 'node:util';
 import type { Entry } from './gate.ts';
 
@@ -103,8 +104,10 @@ export function writeRecord(where: string, name: string, since: number, log: rea
   return `${name}: the last ${last.length} of ${lines.length} lines of ${file}.txt\n${last.join('\n')}\n${more}`;
 }
 
+const ANSWERS_MS = 3_000;
 /** What a test browser knows of itself. */
 interface Recorded {
+  readonly outside: { version(): Promise<object | null> };
   readonly host: { log(): readonly Entry[] };
   errors(): string;
 }
@@ -122,6 +125,8 @@ export function recordFailures(browser: () => Recorded | undefined, more?: () =>
     if (isFine) return;
     note('test', `has failed: ${inspect(error?.cause ?? error)}`);
     const own = browser();
+    const isUp = await Promise.race([own?.outside.version(), sleep(ANSWERS_MS, null, { ref: false })]);
+    if (own && !isUp) note('browser', 'does not answer any more');
     const words = [await more?.().catch(String), own?.errors()].filter(Boolean).join('\n');
     const file = path.basename(process.argv[1] ?? '', '.test.ts');
     const where = [kind, file, round, ...(seed ? [`slow ${seed}`] : [])].join(' ');

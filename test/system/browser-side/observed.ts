@@ -1,6 +1,7 @@
 // What observe.html wrote down, and what of it an agent may not say differently from a person.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import type { Site } from '../../site/server.ts';
 import type { World } from './start.ts';
 
@@ -30,9 +31,9 @@ const says = (event: Seen): string =>
 
 /**
  * After a click or a key a page counts as used for 5 s. On a slow computer that can be over before the next event. Then
- * `active` says how much time went by, and not who clicked.
+ * `active` says how much time went by, and not who clicked. The browser begins to count before a slow page hears of it.
  */
-const USED_MS = 5_000;
+const USED_MS = IS_SLOW ? 4_000 : 5_000;
 const USES = /^(mousedown|pointerdown|pointerup|keydown|touchend)$/;
 function asIfInTime(events: readonly Seen[]): Seen[] {
   let used = Infinity;

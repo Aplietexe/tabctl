@@ -13,6 +13,7 @@ import { type Display, startDisplay } from './display.ts';
 import { comesToFront } from './hands.ts';
 import { Outside, type Target, until } from './outside.ts';
 import { SLOW } from './patience.ts';
+import { note } from './record.ts';
 import { pauseProcesses } from './slow.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -185,7 +186,12 @@ export class TestBrowser {
     const browser = spawn(find(this.kind), args, { stdio: ['ignore', log, log, 'pipe', 'pipe'], env });
     this.#process = browser;
     running.add(browser);
-    browser.once('exit', () => running.delete(browser));
+    browser.once('exit', (code, signal) => {
+      running.delete(browser);
+      // Windows gives the reason of a crash as such a number.
+      const why = signal ?? `0x${(Number(code) >>> 0).toString(16)}`;
+      if (this.#process === browser) note('browser', `has ended by itself: ${why}`);
+    });
     const { Browser } = await until('the browser answers', () => this.outside.version(), 30_000);
     // Vivaldi updates itself while it runs, and the next start is another version.
     console.log(`${this.kind} on ${Browser}`);
