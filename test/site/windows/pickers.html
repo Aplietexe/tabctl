@@ -1,0 +1,119 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Pickers</title>
+<script src="/say.js"></script>
+<button id="count">0</button>
+<label>A file <input type="file" id="old" multiple /></label>
+<label>A folder <input type="file" id="old-folder" webkitdirectory /></label>
+<script>
+  const count = document.getElementById('count');
+  count.onclick = () => (count.textContent = Number(count.textContent) + 1);
+  for (const field of document.querySelectorAll('input'))
+    field.onchange = async () => {
+      const text = async (file) => `${file.webkitRelativePath || file.name}: ${await file.text()}`;
+      say('got', (await Promise.all([...field.files].map(text))).sort());
+    };
+  // as a library does that is loaded before anything is clicked
+  const kept = window.showOpenFilePicker;
+  const names = ['showOpenFilePicker', 'showDirectoryPicker', 'showSaveFilePicker'];
+  const before = names.map((name) => window[name]);
+  const shape = (name) => {
+    const { value, ...how } = Object.getOwnPropertyDescriptor(window, name);
+    return JSON.stringify([how, value.name, value.length, Object.keys(value), 'prototype' in value]);
+  };
+  const shapes = names.map(shape).join();
+  const isSame = () => names.every((name, i) => window[name] === before[i]);
+
+  const write = async (handle, text) => {
+    const to = await handle.createWritable();
+    await to.write(text);
+    await to.close();
+  };
+  const text = async (handle) => (await handle.getFile()).text();
+  let given;
+  const does = {
+    open: async () => {
+      const all = await showOpenFilePicker({ multiple: true });
+      return Promise.all(all.map(async (handle) => `${handle.name}: ${await text(handle)}`));
+    },
+    plain: async () => (await showOpenFilePicker())[0].name,
+    // who reads what this page gives the browser?
+    counted: async () => {
+      let times = 0;
+      const options = {
+        get multiple() {
+          times++;
+          return false;
+        },
+      };
+      return [(await showOpenFilePicker(options))[0].name, times];
+    },
+    kept: async () => (await kept({ multiple: false }))[0].name,
+    edit: async () => {
+      [given] = await showOpenFilePicker({ types: [{ accept: { 'text/plain': ['.txt'] } }] });
+      const rights = await given.requestPermission({ mode: 'readwrite' });
+      await write(given, 'changed by the page');
+      return [rights, await text(given)];
+    },
+    worker: async () => {
+      const [handle] = await showOpenFilePicker();
+      const code = `onmessage = async ({ data }) => {
+        const to = await data.createWritable(); await to.write('from a worker'); await to.close(); postMessage(1) }`;
+      const worker = new Worker(URL.createObjectURL(new Blob([code])));
+      worker.postMessage(handle);
+      await new Promise((done) => (worker.onmessage = done));
+    },
+    save: async () => {
+      given = await showSaveFilePicker({ suggestedName: 'made.txt' });
+      await write(given, 'made by the page');
+      return given.name;
+    },
+    stream: async () => {
+      const to = await (await showSaveFilePicker({ suggestedName: 'a:b?.txt' })).createWritable();
+      await new Response('streamed').body.pipeTo(to);
+    },
+    big: async () => {
+      const [from] = await showOpenFilePicker();
+      const bytes = new Uint8Array(await (await from.getFile()).arrayBuffer()).map((byte) => byte ^ 1);
+      await write(from, bytes);
+      return bytes.length;
+    },
+    often: async () => {
+      const to = await showSaveFilePicker({});
+      for (let i = 1; i <= 30; i++) await write(to, `number ${i}`);
+    },
+    folder: async () => {
+      const folder = await showDirectoryPicker({ mode: 'readwrite' });
+      const names = [];
+      for await (const [name] of folder) names.push(name);
+      const sub = await folder.getDirectoryHandle('sub');
+      await write(await sub.getFileHandle('two.txt'), 'changed two');
+      await write(await folder.getFileHandle('new.txt', { create: true }), 'new one');
+      await folder.removeEntry('one.txt');
+      return [
+        folder.name,
+        names.sort(),
+        names.includes('sub') && (await folder.resolve(await sub.getFileHandle('two.txt'))),
+      ];
+    },
+  };
+  async function run(name, work = does[name]) {
+    const got = await work().then(
+      (it) => it ?? 'done',
+      (error) => `${error.name}: ${error.message}`,
+    );
+    say('got', got);
+  }
+  const again = () => write(given, 'saved again');
+  const inStorage = async () => {
+    let names = [];
+    for await (const name of (await navigator.storage.getDirectory()).keys()) names.push(name);
+    return names;
+  };
+  for (const name of Object.keys(does)) {
+    const button = document.body.appendChild(document.createElement('button'));
+    Object.assign(button, { id: name, textContent: name, onclick: () => void run(name) });
+  }
+  addEventListener('error', ({ message }) => say('error', message));
+  say('ready', isSame());
+</script>

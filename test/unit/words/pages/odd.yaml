@@ -1,0 +1,30 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]: "- looks like a list: with \"quotes\" and 'others' and \\ and {} [ref=e1]"
+  - paragraph [ref=e3]: "true"
+  - paragraph [ref=e4]: "12.5"
+  - paragraph [ref=e5]: "null"
+  - paragraph [ref=e6]: "#5 is a comment"
+  - paragraph [ref=e7]: "a: b"
+  - paragraph [ref=e8]: "'"
+  - paragraph [ref=e9]: "\""
+  - paragraph [ref=e10]: "~"
+  - paragraph [ref=e11]: "|"
+  - paragraph [ref=e12]: <b>
+  - 'button "Say \"hi\": now" [ref=e13]'
+  - button "it's [checked] [ref=e999]" [ref=e14]
+  - 'button "{a}" [ref=e15]'
+  - button "\\\"" [ref=e16]
+  - button "/regex/" [ref=e17]
+  - button "- x" [ref=e18]
+  - 'button ": y #z" [ref=e19]'
+  - button "10" [ref=e20]
+  - 'link "Link: \"a\"" [ref=e21] [cursor=pointer]':
+    - /url: /a:b%20c#d
+  - paragraph [ref=e22]: 👩‍👩‍👧 é ש שלום ‮ odd ‬ zerowidth softhyphen nb sp
+  - paragraph [ref=e23]: "before\x85after\x01one two three"
+  - 'button "bell\u0007tab endnext" [ref=e24]'
+  - button [ref=e25]
+  - paragraph [ref=e26]: long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text long text
+  - textbox "Back\\slash" [ref=e27]: C:\new\"x"
+  - textbox "true" [ref=e28]: "false"
+  - button "Name only" [ref=e29]: Other words

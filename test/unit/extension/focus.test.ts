@@ -1,0 +1,165 @@
+// Whether a window that gets the focus has it from the person or from us. The browser here only notes what it is asked, and
+// the test says what happens and how much time passes.
+import assert from 'node:assert/strict';
+import { beforeEach, mock, test } from 'node:test';
+
+/** No window of the browser. */
+const NONE = -1;
+
+type Listener = (...given: readonly unknown[]) => void;
+const listeners = new Map<string, Listener[]>();
+/** The windows that the extension brought to the front. */
+const brought: unknown[] = [];
+let inFront: number | undefined;
+
+function answer(name: string, [first]: readonly unknown[]): unknown {
+  if (name === 'runtime.getURL') return `chrome-extension://tabctl/${String(first)}`;
+  if (name === 'windows.update') brought.push(first);
+  if (name === 'windows.getAll') return Promise.resolve(inFront === undefined ? [] : [{ id: inFront, focused: true }]);
+  return Promise.resolve(name === 'tabs.query' ? [] : undefined);
+}
+const api = (name = ''): unknown =>
+  new Proxy(() => {}, {
+    get(_, key) {
+      if (key === 'WINDOW_ID_NONE') return NONE;
+      if (key !== 'addListener') return api(name ? `${name}.${String(key)}` : String(key));
+      return (listener: Listener) => void listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+    },
+    apply: (_, __, given: unknown[]) => answer(name, given),
+  });
+Object.assign(globalThis, { chrome: api() });
+
+interface Focus {
+  listen(): void;
+  mayCome(window: number, ms: number): void;
+  markAgents(window: number): void;
+  onPerson(listener: () => void): void;
+  pressing<T>(tab: number, press: { type?: unknown }, run: () => Promise<T>): Promise<T>;
+}
+// By name: the compiler knows the browser's functions only in the extension.
+const focus = (await import(new URL('../../../extension/focus.ts', import.meta.url).href)) as Focus;
+
+const settle = (): Promise<void> => new Promise((next) => setImmediate(next));
+function happens(name: string, what: unknown): void {
+  for (const listener of listeners.get(name) ?? []) listener(what);
+}
+/** The browser tells that this window has the focus. */
+async function comes(window: number): Promise<void> {
+  inFront = window === NONE ? undefined : window;
+  happens('windows.onFocusChanged', window);
+  await settle();
+}
+async function pass(ms: number): Promise<void> {
+  mock.timers.tick(ms);
+  await settle();
+}
+
+/** How often the person was seen to come. */
+let here = 0;
+mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
+focus.listen();
+focus.onPerson(() => here++);
+await settle();
+
+const [LEFT, RIGHT, AGENTS] = [1, 2, 3];
+beforeEach(async () => {
+  await pass(60_000);
+  await comes(LEFT);
+  await pass(60_000);
+  brought.length = 0;
+  here = 0;
+});
+
+test('a window that opens for agents is sent back, and again as long as nothing comes of it', async () => {
+  focus.markAgents(AGENTS);
+  await comes(AGENTS);
+  assert.deepEqual([brought, here], [[LEFT], 0]);
+  await pass(100);
+  assert.deepEqual(brought, [LEFT, LEFT], 'the browser was busy, or the system did not let it');
+  await comes(LEFT);
+  await pass(5_000);
+  assert.deepEqual([brought, here], [[LEFT, LEFT], 0]);
+});
+
+test("the window that opens with our own page in it is the agents' before it gets the focus", async () => {
+  happens('windows.onCreated', { id: AGENTS + 1 });
+  happens('tabs.onCreated', {
+    id: 1,
+    windowId: AGENTS + 1,
+    url: '',
+    pendingUrl: 'chrome-extension://tabctl/agents.html',
+  });
+  await comes(AGENTS + 1);
+  assert.deepEqual([brought, here], [[LEFT], 0]);
+});
+
+test('one that came before anybody knew whose it is goes back too', async () => {
+  await comes(AGENTS + 2);
+  focus.markAgents(AGENTS + 2);
+  assert.deepEqual(brought, [LEFT]);
+});
+
+test('also when that is known in the same moment', async () => {
+  const first = comes(AGENTS + 3);
+  focus.markAgents(AGENTS + 3);
+  await first;
+  await pass(100);
+  assert.deepEqual(brought, [LEFT, LEFT], 'and not to the window of the agents');
+});
+
+test('also while the browser is asked where a press went', async () => {
+  await focus.pressing(1, { type: 'mousePressed' }, () => Promise.resolve());
+  const first = comes(AGENTS + 4);
+  focus.markAgents(AGENTS + 4);
+  await first;
+  assert.deepEqual(brought, [LEFT]);
+});
+
+test('the person can go to the window of the agents, once it has opened', async () => {
+  focus.markAgents(AGENTS);
+  await pass(4_000);
+  await comes(AGENTS);
+  assert.deepEqual([brought, here], [[], 1]);
+});
+
+test('who goes to another window stays there, though a tab is being made in the one they were in', async () => {
+  focus.mayCome(LEFT, 1_000);
+  await comes(RIGHT);
+  assert.deepEqual([brought, here], [[], 1]);
+  await pass(60);
+  await comes(LEFT);
+  assert.deepEqual([brought, here], [[RIGHT], 1]);
+});
+
+test('who comes back from there after half a second is not sent away again', async () => {
+  focus.mayCome(LEFT, 1_000);
+  await comes(RIGHT);
+  await pass(600);
+  await comes(LEFT);
+  assert.deepEqual([brought, here], [[], 2]);
+});
+
+test('the front that is on its way back does not take the person out of the window they go to meanwhile', async () => {
+  focus.markAgents(AGENTS);
+  await comes(AGENTS);
+  await comes(RIGHT);
+  await comes(LEFT);
+  assert.deepEqual(brought, [LEFT, RIGHT]);
+});
+
+test('who comes back to the window they were in is noticed, also right after a tab was made there', async () => {
+  focus.mayCome(LEFT, 1_000);
+  await comes(NONE);
+  await comes(LEFT);
+  assert.deepEqual([brought, here], [[], 1]);
+});
+
+test('that the front was given back is not taken for the person', async () => {
+  focus.markAgents(AGENTS);
+  await comes(AGENTS);
+  await comes(LEFT);
+  assert.equal(here, 0);
+  await comes(NONE);
+  await comes(LEFT);
+  assert.equal(here, 1, 'the next time it is the person');
+});

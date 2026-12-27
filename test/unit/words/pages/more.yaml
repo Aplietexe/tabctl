@@ -1,0 +1,49 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - text: City
+    - combobox "City" [ref=e3]:
+      - option "Choose…"
+      - option "Oslo"
+      - option "Turku" [selected]
+      - option "Rome"
+  - generic [ref=e4]:
+    - text: Browser
+    - combobox "Browser" [ref=e5]: Chr
+  - group "Closed part" [ref=e6]:
+    - button "Off" [disabled] [ref=e8]
+  - button "Menu" [ref=e9]
+  - button "Closed menu" [ref=e10]
+  - table [ref=e11]:
+    - rowgroup [ref=e12]:
+      - row [ref=e13]:
+        - rowheader "A" [ref=e14]
+        - cell "b" [ref=e15] [cursor=pointer]
+      - row [ref=e16]:
+        - cell [ref=e17]:
+          - text: c
+          - textbox "Cell field" [ref=e18]: v
+  - navigation [ref=e19]:
+    - link "Here" [ref=e20] [cursor=pointer]:
+      - /url: "#x"
+  - paragraph [ref=e21]:
+    - link "one" [ref=e22] [cursor=pointer]:
+      - /url: /a
+    - text: ","
+    - link "two" [ref=e23] [cursor=pointer]:
+      - /url: /b
+    - text: ; (
+    - link "three" [ref=e24] [cursor=pointer]:
+      - /url: /c
+    - text: ).
+  - list [ref=e25] [cursor=pointer]:
+    - listitem [ref=e26]: In a clickable list
+    - listitem [ref=e27]:
+      - link "Link there" [ref=e28]:
+        - /url: /d
+  - button "Bold and more second line" [ref=e29]: Bold and moresecond line
+  - paragraph [ref=e30]: Total12Tax
+  - text: WHO
+  - generic:
+    - button "Cannot be clicked"
+    - link "Nor this":
+      - /url: /n

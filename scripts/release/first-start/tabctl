@@ -1,0 +1,46 @@
+#!/bin/sh
+# The first start of tabctl on Linux and macOS: gets the Node it needs, unless it is there already, and passes on what it
+# was asked: ./tabctl setup
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+home=${TABCTL_HOME:-$HOME/.tabctl}
+pins=$here/src/command/pins.ts
+
+case $(uname -s) in
+  Linux) system=linux ;;
+  Darwin) system=darwin ;;
+  *) echo "tabctl does not work on $(uname -s)" >&2; exit 1 ;;
+esac
+case $(uname -m) in
+  x86_64 | amd64) system=$system-x64 ;;
+  arm64 | aarch64) system=$system-arm64 ;;
+  *) echo "tabctl does not work on $(uname -m)" >&2; exit 1 ;;
+esac
+# The first version in the file is that of Node.
+version=$(sed -n "s/^  version: '\([0-9.]*\)',$/\1/p" "$pins" | head -n 1)
+wanted=$(sed -n "s/^    '$system\.tar\.xz': '\([0-9a-f]*\)',$/\1/p" "$pins")
+node=$home/node/$version/node
+
+if [ ! -x "$node" ]; then
+  umask 077
+  mkdir -p "$home/node"
+  new=$(mktemp -d "$home/node/new-XXXXXX")
+  trap 'rm -rf "$new"' EXIT
+  name=node-v$version-$system
+  url=https://nodejs.org/dist/v$version/$name.tar.xz
+  if command -v curl >/dev/null; then curl -fsSL --retry 2 -o "$new/archive" "$url"; else wget -qO "$new/archive" "$url"; fi
+  if command -v sha256sum >/dev/null; then hash=$(sha256sum "$new/archive"); else hash=$(shasum -a 256 "$new/archive"); fi
+  if [ -z "$wanted" ] || [ "${hash%% *}" != "$wanted" ]; then
+    echo "$url is not the file it should be" >&2
+    exit 1
+  fi
+  tar -xf "$new/archive" -C "$new" "$name/bin/node"
+  mkdir -p "$home/node/$version"
+  # Otherwise a power cut can leave an empty file under this name, and it would be taken for Node.
+  sync "$new/$name/bin/node" 2>/dev/null || sync
+  mv "$new/$name/bin/node" "$node"
+  rm -rf "$new"
+  trap - EXIT
+fi
+export TABCTL_HOME="$home"
+exec "$node" "$here/src/command/main.ts" "$@"

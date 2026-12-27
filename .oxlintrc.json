@@ -1,0 +1,42 @@
+{
+  "ignorePatterns": ["research", "dist", "node_modules"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "typescript/no-floating-promises": [
+      "error",
+      { "allowForKnownSafeCalls": [{ "from": "package", "name": ["test"], "package": "node:test" }] }
+    ],
+    "typescript/no-misused-promises": "error",
+    "typescript/restrict-template-expressions": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/no-explicit-any": "error"
+  },
+  "overrides": [
+    {
+      "files": ["test/**/*.ts"],
+      "rules": {
+        "typescript/no-floating-promises": [
+          "error",
+          {
+            "allowForKnownSafeCalls": [
+              { "from": "package", "name": ["test", "it", "describe"], "package": "node:test" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/core/*.ts"],
+      "rules": {
+        "no-restricted-globals": ["error", "Date", "Intl", "Promise", "globalThis"],
+        "no-restricted-properties": ["error", { "object": "Math", "property": "random" }],
+        "no-restricted-imports": ["error", { "patterns": [{ "regex": "^[^.]|^\\.\\." }] }],
+        "require-await": "error"
+      }
+    },
+    {
+      "files": ["src/program/**/*.ts", "src/connector/**/*.ts", "src/command/**/*.ts", "src/os/**/*.ts"],
+      "rules": { "no-restricted-globals": ["error", "window", "document", "location", "history"] }
+    }
+  ]
+}

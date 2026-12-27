@@ -1,0 +1,20 @@
+- generic [active] [ref=e1]:
+  - heading "Outside" [level=1] [ref=e2]
+  - iframe [ref=e3]:
+    - /baseURI: file:///pages/frames.html
+    - generic [ref=f1e1]:
+      - heading "Inside" [level=2] [ref=f1e2]
+      - generic [ref=f1e3]:
+        - text: Card
+        - textbox "Card" [ref=f1e4]: "4111"
+      - button "Pay" [ref=f1e5]
+      - iframe [ref=f1e6]:
+        - /baseURI: file:///pages/frames.html
+        - link "Deep" [ref=f3e2] [cursor=pointer]:
+          - /url: /deep
+  - iframe [ref=e4]:
+    - /baseURI: file:///pages/frames.html
+  - generic [ref=e5]:
+    - paragraph [ref=e6]: In the shadow
+    - button "Shadow button" [ref=e7]
+  - paragraph [ref=e8]: After

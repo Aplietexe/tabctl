@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Frames</title>
+<button id="change">Change</button>
+<div id="frames"></div>
+<script>
+  const all = document.getElementById('frames');
+  const add = (title, site) => {
+    const frame = document.createElement('iframe');
+    frame.name = title;
+    frame.src = `${site}/frame.html?title=${title}`;
+    all.append(frame);
+  };
+  add('goes', '');
+  add('goes apart', '{{other}}');
+  add('stays', '');
+  add('stays apart', '{{other}}');
+  add('moves', '');
+  document.getElementById('change').onclick = () => {
+    document.title = 'Changed';
+    for (const frame of [...all.children]) if (frame.name.startsWith('goes')) frame.remove();
+    // to another site, and so to another process
+    document.querySelector('[name=moves]').src = '{{other}}/frame.html?title=moved';
+    add('new', '');
+    add('new apart', '{{other}}');
+  };
+</script>

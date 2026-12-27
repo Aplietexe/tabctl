@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Moves</title>
+<style>
+  button {
+    position: absolute;
+    top: 40px;
+    right: 40px;
+  }
+</style>
+<!-- It keeps its distance from the edge of the window. With ?itself it goes away when it is pressed. -->
+<button id="save">Save</button>
+<script src="say.js"></script>
+<script>
+  const itself = new URLSearchParams(location.search).has('itself');
+  const save = document.querySelector('#save');
+  save.addEventListener('mousedown', () => {
+    if (itself) save.style.right = '400px';
+    say('pressed');
+  });
+  save.addEventListener('click', () => say('clicked'));
+  addEventListener('resize', () => say('resized'));
+</script>

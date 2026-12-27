@@ -1,0 +1,184 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Looks</title>
+<script src="/say.js"></script>
+<button id="count">0</button>
+<button id="passkey">Passkey</button>
+<button id="screen">Screen</button>
+<button id="serial">Serial</button>
+<button id="bare">Serial, without options</button>
+<script>
+  // Looks for anybody who reads what is only between this page and the browser.
+  Error.stackTraceLimit = 50;
+  const count = document.getElementById('count');
+  count.onclick = () => (count.textContent = Number(count.textContent) + 1);
+  const names = Object.getOwnPropertyNames(window);
+
+  let heard = [];
+  let isBusy = false;
+  /** Who called this function of the page's. */
+  const note = (what) => {
+    if (isBusy) return;
+    isBusy = true;
+    const steps = String(new Error().stack).split('\n').slice(3);
+    heard.push([what, ...steps.map((step) => step.trim().replaceAll(location.href, 'here'))].join(' < '));
+    isBusy = false;
+  };
+
+  const withGetter = (field, value) =>
+    Object.defineProperty({}, field, {
+      enumerable: true,
+      get() {
+        note(`get ${field}`);
+        return value;
+      },
+    });
+  const withProxy = (of) => {
+    const traps = {};
+    for (const trap of Object.getOwnPropertyNames(Reflect))
+      traps[trap] = (...given) => {
+        note(`${trap} ${String(given[1])}`);
+        return Reflect[trap](...given);
+      };
+    return new Proxy(of, traps);
+  };
+  const SHAPES = {
+    getter: (field, value) => withGetter(field, value),
+    'inherited getter': (field, value) => Object.create(withGetter(field, value)),
+    proxy: (field, value) => withProxy({ [field]: value }),
+    'inherited proxy': (field, value) => Object.create(withProxy({ [field]: value })),
+    'getter of a proxy': (field, value) => withProxy(withGetter(field, value)),
+  };
+  // Without a click none of them opens anything.
+  const CALLS = {
+    credentials: ['mediation', 'silent', (of) => navigator.credentials.get(of)],
+    camera: ['video', false, (of) => navigator.mediaDevices.getUserMedia(of)],
+    screen: ['video', true, (of) => navigator.mediaDevices.getDisplayMedia(of)],
+    share: ['files', undefined, (of) => navigator.share(of)],
+    usb: ['filters', [], (of) => navigator.usb?.requestDevice(of)],
+    serial: ['filters', [], (of) => navigator.serial?.requestPort(of)],
+    file: ['multiple', true, (of) => window.showOpenFilePicker(of)],
+    save: ['suggestedName', 'x', (of) => window.showSaveFilePicker(of)],
+  };
+  const result = async (run, limit = 100) => {
+    const late = new Promise((done) => setTimeout(done, limit, 'waits'));
+    try {
+      return await Promise.race([Promise.resolve(run()).then((it) => `fine: ${typeof it}`), late]);
+    } catch (error) {
+      return [String(error), Object.getOwnPropertyNames(error).join()].join(' with ');
+    }
+  };
+
+  /** Whoever uses one of these in this page is heard, also after the page has loaded. */
+  function listen() {
+    const change = (of, name, place = 'value') => {
+      const found = Object.getOwnPropertyDescriptor(of, name);
+      const real = found[place];
+      const ours = function (...given) {
+        note(`called ${String(name)}`);
+        return new.target ? Reflect.construct(real, given) : apply(real, this, given);
+      };
+      const { apply } = Reflect;
+      Object.defineProperty(of, name, { ...found, [place]: ours });
+    };
+    for (const name of [
+      'getOwnPropertyDescriptor',
+      'defineProperty',
+      'getPrototypeOf',
+      'isExtensible',
+      'hasOwn',
+      'keys',
+    ])
+      change(Object, name);
+    for (const name of ['apply', 'ownKeys', 'deleteProperty', 'get']) change(Reflect, name);
+    for (const name of ['then', 'catch']) change(Promise.prototype, name);
+    for (const name of [Symbol.iterator, 'includes', 'some']) change(Array.prototype, name);
+    for (const name of ['split', 'includes']) change(String.prototype, name);
+    change(Function.prototype, 'toString');
+    change(AbortSignal, 'abort');
+    change(UserActivation.prototype, 'isActive', 'get');
+    change(MediaDevices.prototype, 'enumerateDevices');
+    change(PaymentRequest.prototype, 'show');
+    change(window, 'DOMException');
+    change(window, 'PaymentRequest');
+  }
+  const { slice } = Array.prototype;
+  const about = new URLSearchParams(location.search);
+  if (about.has('listens')) listen();
+  if (about.has('angular')) {
+    // As its zone.js does.
+    const { then } = Promise.prototype;
+    Promise.prototype.then = function (...given) {
+      note('called then');
+      return Reflect.apply(then, this, given);
+    };
+    window.Promise = class ZoneAwarePromise extends Promise {};
+  }
+
+  async function look() {
+    const seen = {};
+    for (const [shape, make] of Object.entries(SHAPES))
+      for (const [name, [field, value, ask]] of Object.entries(CALLS)) {
+        heard = [];
+        const given = make(field, value);
+        const got = await result(() => ask(given));
+        seen[`${name}, ${shape}`] = { got, heard };
+      }
+    heard = [];
+    Object.defineProperty(Object.prototype, 'mediation', {
+      configurable: true,
+      get() {
+        note('get mediation of all objects');
+        return 'silent';
+      },
+    });
+    seen['credentials, all objects'] = { got: await result(() => navigator.credentials.get({})), heard };
+    delete Object.prototype.mediation;
+
+    // A frame for an address that no browser shows and no app opens.
+    const told = [];
+    new ReportingObserver((all) => told.push(...all.map(({ type, body }) => `${type} ${body?.blockedURL}`)), {
+      buffered: true,
+    }).observe();
+    addEventListener('securitypolicyviolation', (event) => told.push(`event ${event.blockedURI}`));
+    for (const src of [
+      'ws://x.example/',
+      'wss://x.example/',
+      'file:///x',
+      'view-source:https://x.example/',
+      'chrome://x',
+    ])
+      document.body.append(Object.assign(document.createElement('iframe'), { src }));
+    await new Promise((done) => setTimeout(done, 500));
+    seen.told = told;
+    seen.names = Object.getOwnPropertyNames(window).filter((name) => !names.includes(name));
+    return seen;
+  }
+
+  /** How long a stop takes in a script that gives itself this name. */
+  const stopIn = (name) =>
+    Math.min(
+      ...Array.from({ length: 10 }, () => {
+        const before = performance.now();
+        (0, eval)(`debugger;\n//# sourceURL=${name}`);
+        return performance.now() - before;
+      }),
+    );
+
+  const challenge = new Uint8Array(16);
+  const wants = {
+    passkey: () => navigator.credentials.get({ publicKey: { challenge } }),
+    screen: () => navigator.mediaDevices.getDisplayMedia({ video: true }),
+    serial: () => navigator.serial.requestPort({}),
+    bare: () => navigator.serial.requestPort(),
+  };
+  for (const [name, want] of Object.entries(wants))
+    document.getElementById(name).onclick = async () => {
+      heard = [];
+      const asked = want();
+      const during = heard;
+      heard = [];
+      say('got', [name, await result(() => asked, 5_000), during]);
+    };
+  say('ready');
+</script>

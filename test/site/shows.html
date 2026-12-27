@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Things that browsers show in a window of their own</title>
+<script src="say.js"></script>
+<p>
+  <select id="list">
+    <option>one</option>
+    <option>two</option>
+    <option>three</option>
+  </select>
+</p>
+<p><input id="date" type="date" /> <input id="colour" type="color" /> <input id="file" type="file" /></p>
+<p>
+  <input id="suggests" list="some" />
+  <datalist id="some">
+    <option value="apple"></option>
+    <option value="pear"></option>
+  </datalist>
+</p>
+<p id="tip" title="A tip">Tip</p>
+<p><button id="picker" onclick="document.getElementById('date').showPicker()">Pick</button></p>
+<p><button id="print" onclick="print()">Print</button></p>
+<script>
+  for (const type of ['input', 'change', 'cancel'])
+    addEventListener(type, (event) => say(type, [event.target.id, event.target.value, event.isTrusted]), true);
+  say('ready');
+</script>

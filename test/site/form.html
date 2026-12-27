@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Form</title>
+<script src="say.js"></script>
+<h1>Order</h1>
+<p>
+  <label>Name <input id="name" autofocus /></label>
+</p>
+<p>
+  <label>Password <input id="password" type="password" /></label>
+</p>
+<p>
+  <label><input type="checkbox" id="gift" /> Gift wrap</label>
+</p>
+<p><button id="save">Save</button> <button id="count">0</button></p>
+<p><button id="ask">Ask</button> <button id="open">Open</button></p>
+<output id="result"></output>
+<script>
+  const at = (id) => document.getElementById(id);
+  at('save').onclick = () => say('saved', { name: at('name').value, gift: at('gift').checked });
+  at('count').onclick = () => (at('count').textContent = Number(at('count').textContent) + 1);
+  at('ask').onclick = () => say('answered', confirm('Remove this address?'));
+  at('open').onclick = () =>
+    window.open(`asks.html?page=${page}-opened&ask=${new URLSearchParams(location.search).get('ask') ?? ''}`);
+  if (location.search.includes('leave')) addEventListener('beforeunload', (event) => event.preventDefault());
+  say('ready');
+</script>

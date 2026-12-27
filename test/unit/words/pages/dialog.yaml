@@ -1,0 +1,17 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]: Behind it
+  - status [ref=e3]: Saved
+  - alert [ref=e4]:
+    - text: Card refused
+    - button "Try again" [ref=e5]
+  - alert "Named alert"
+  - dialog "Remove this address?" [ref=e6]:
+    - heading "Remove this address?" [level=2] [ref=e7]
+    - paragraph [ref=e8]: It cannot be undone.
+    - button "Remove" [ref=e9]
+    - button "Cancel" [ref=e10]
+  - alertdialog "Session" [ref=e11]:
+    - paragraph [ref=e12]: You will be signed out.
+  - log [ref=e13]:
+    - paragraph [ref=e14]: one
+    - paragraph [ref=e15]: two

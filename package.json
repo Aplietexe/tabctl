@@ -1,0 +1,35 @@
+{
+  "name": "tabctl",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/unit/!(machines)/*.test.ts\"",
+    "test:machines": "node --test \"test/unit/machines/*.test.ts\"",
+    "types": "node scripts/types.ts",
+    "lint": "oxlint --type-aware",
+    "format": "oxfmt",
+    "check": "node scripts/check.ts",
+    "extension": "node scripts/release/build-extension.ts",
+    "system": "node test/system/all.ts"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1",
+    "tldts": "7.6.10"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@types/chrome": "0.3.10",
+    "@types/node": "26.6.12",
+    "devtools-protocol": "0.0.1781925",
+    "fast-check": "5.0.1",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "typescript": "7.1.2"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

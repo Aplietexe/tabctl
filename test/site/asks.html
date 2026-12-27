@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>A window that asks the moment it opens</title>
+<script src="say.js"></script>
+<script>
+  const kind = new URLSearchParams(location.search).get('ask');
+  if (kind) say('answered', { kind, answer: window[kind]('Now?') ?? null });
+</script>
+<h1>Opened</h1>
+<button id="count" onclick="this.textContent = Number(this.textContent) + 1">0</button>
+<script>
+  say('ready', { opener: !!window.opener });
+</script>

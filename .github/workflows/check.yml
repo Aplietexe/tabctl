@@ -1,0 +1,104 @@
+# Every check, in real browsers on each system. A release runs all of it (release.yml), and nothing less.
+# A push and a pull request run what needs no browser.
+#   gh workflow run check.yml -f os=windows-2025 -f browser=vivaldi -f part=browser-side -f only='person acting'
+name: check
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      os: { description: 'ubuntu-24.04, windows-2025, macos-26 or all', default: all }
+      browser: { description: 'chrome, vivaldi or all', default: all }
+      part: { description: 'browser-side, files, login, windows, installed or all', default: all }
+      only: { description: 'with a part: only its files with such names, for example "person acting"', default: '' }
+permissions: { contents: read }
+jobs:
+  code:
+    if: ${{ !inputs.only && contains(fromJSON('["", "all", "ubuntu-24.04"]'), inputs.os || '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+      - &pins
+        id: pins
+        shell: bash
+        run: sed -n "s/^  version. '\(.*\)',.*$/node=\1/p" src/command/pins.ts | head -n 1 >> "$GITHUB_OUTPUT"
+      - &node
+        uses: actions/setup-node@v7
+        with: { node-version: '${{ steps.pins.outputs.node }}', cache: npm }
+      - &packages
+        run: npm ci
+      - run: npx oxfmt --check
+      - run: npm run types
+      - run: npm run lint
+  units:
+    if: ${{ !inputs.only }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: &systems ${{ fromJSON((inputs.os || 'all') == 'all' && '["ubuntu-24.04","windows-2025","macos-26"]' || format('["{0}"]', inputs.os)) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - *checkout
+      - *pins
+      - *node
+      - *packages
+      - run: npm test
+      - if: ${{ !cancelled() }}
+        run: npm run test:machines
+  browsers:
+    # A release calls this for its tag.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: *systems
+        browser: ${{ fromJSON((inputs.browser || 'all') == 'all' && '["chrome","vivaldi"]' || format('["{0}"]', inputs.browser)) }}
+        # Each is a program in test/system.
+        part: ${{ fromJSON((inputs.part || 'all') == 'all' && '["browser-side","files","login","windows","installed"]' || format('["{0}"]', inputs.part)) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pins
+      - *node
+      - *packages
+      - name: Screens, a mouse and a keyboard
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool wmctrl x11-utils openbox poppler-utils libnss3-tools
+      # A machine can come with an old Chrome, and what a page can notice changes between versions.
+      - name: The current Chrome on Linux
+        if: matrix.browser == 'chrome' && runner.os == 'Linux'
+        run: |
+          curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o "$RUNNER_TEMP/chrome.deb"
+          sudo apt-get install -y -qq "$RUNNER_TEMP/chrome.deb"
+          google-chrome --version
+      # macOS asks at the first start of an app from the internet, and nobody is there to say yes.
+      - name: The current Chrome on macOS
+        if: matrix.browser == 'chrome' && runner.os == 'macOS'
+        run: brew install --cask --force google-chrome && xattr -dr com.apple.quarantine '/Applications/Google Chrome.app'
+      - name: The current Chrome on Windows
+        if: matrix.browser == 'chrome' && runner.os == 'Windows'
+        run: scripts/ci/install-chrome.ps1
+      - name: Let browsers ask for the place
+        if: runner.os == 'Windows'
+        run: scripts/ci/allow-location.ps1
+      # Only this part reads what was printed. Linux has it from above.
+      - name: Who reads PDFs on macOS
+        if: matrix.part == 'windows' && runner.os == 'macOS'
+        run: brew install poppler
+      - name: Who reads PDFs on Windows
+        if: matrix.part == 'windows' && runner.os == 'Windows'
+        run: scripts/ci/install-poppler.ps1
+      - name: Vivaldi
+        if: matrix.browser == 'vivaldi' && runner.os != 'Windows'
+        run: bash scripts/ci/install-vivaldi.sh
+      - name: Vivaldi on Windows
+        if: matrix.browser == 'vivaldi' && runner.os == 'Windows'
+        run: scripts/ci/install-vivaldi.ps1
+      - run: node test/system/${{ matrix.part }}.ts ${{ matrix.browser }} ${{ inputs.only }}
+        # "installed" takes the usual folders of whoever runs it. Here they are nobody's.
+        env: { TABCTL_THROWAWAY: '1' }

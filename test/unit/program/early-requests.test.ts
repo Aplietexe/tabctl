@@ -1,0 +1,82 @@
+// What becomes known of a window before Playwright knows its page waits for that. In browsers: test/end-to-end/answers/requests.ts
+// and dialogs/past-warnings.ts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Front } from '../../../src/program/front.ts';
+import { EarlyRequests } from '../../../src/program/relay/early-requests.ts';
+import { Relay } from '../../../src/program/relay/relay.ts';
+import type { TabId } from '../../../src/shared/names.ts';
+import { until } from '../../harness/outside.ts';
+import { browser } from './played.ts';
+
+const WINDOW = 7 as TabId;
+const says = (method: string, params = {}) => ({ child: null, method: `Network.${method}`, params });
+
+test('Playwright gets what a window sent once it knows the page, in order and without the page', () => {
+  const early = new EarlyRequests();
+  assert.equal(early.hear(WINDOW, says('requestWillBeSent')), false, 'no window that a page opened');
+  early.opened(WINDOW);
+  const page = { requestId: 'page' };
+  const all = [
+    says('requestWillBeSent', { ...page, type: 'Document' }),
+    says('requestWillBeSent', { requestId: 'save', type: 'Fetch' }),
+    says('loadingFinished', page),
+    says('responseReceived', { requestId: 'save' }),
+  ];
+  assert.ok(all.every((one) => early.hear(WINDOW, one)));
+  assert.equal(early.hear(WINDOW, { ...says(''), method: 'Page.frameNavigated' }), false);
+  assert.deepEqual(early.known(WINDOW), [
+    says('requestWillBeSent', { requestId: 'save', type: 'Fetch' }),
+    says('responseReceived', { requestId: 'save' }),
+  ]);
+  assert.equal(early.hear(WINDOW, says('requestWillBeSent')), false, 'from then on it hears them itself');
+  assert.deepEqual(early.known(WINDOW), []);
+});
+
+/** A window that a page opened, on its way to being connected. */
+async function opening() {
+  const played = browser();
+  const { channel, heard, say, settled } = played;
+  // In Chrome it would first look for a box of the browser in the window.
+  const hello = { profile: 'p', vivaldi: true, userAgent: 'u', extension: 'e', version: '0', front: true };
+  const reported: string[] = [];
+  const relay = new Relay(channel, hello, ({ on }) => void reported.push(on), new Front(channel, hello, {}));
+  say({ event: 1, is: { on: 'popup', tab: WINDOW, opener: 6, url: 'https://a.example/', attached: true } });
+  await settled();
+  const connecting = relay.openTab(WINDOW, 'agents');
+  const attach = await until('the request to connect', () => heard.find((one) => 'op' in one && one.op === 'attach'));
+  const connected = async () => {
+    say({ reply: 'id' in attach ? attach.id : 0, result: { target: 'main' } });
+    await connecting;
+  };
+  return { ...played, relay, reported, connected };
+}
+
+test('of a window that is connected Playwright hears nothing of requests before it knows the page', async () => {
+  const { relay, say, settled, connected } = await opening();
+  const told: unknown[] = [];
+  relay.onmessage = (message) => {
+    if ('method' in message && String(message.method).startsWith('Network.')) told.push(message.method);
+  };
+  await connected();
+  const sends = (event: number, requestId: string) =>
+    say({ event, is: { on: 'cdp', tab: WINDOW, method: 'Network.requestWillBeSent', params: { requestId } } });
+  sends(2, 'early');
+  await settled();
+  assert.deepEqual(told, []);
+  relay.known(WINDOW);
+  assert.deepEqual(told, ['Network.requestWillBeSent']);
+  sends(3, 'later');
+  await settled();
+  assert.equal(told.length, 2);
+});
+
+test('the browser warns of the page of a window while that is still being connected: the tab is sent back all the same', async () => {
+  const { say, settled, reported, connected } = await opening();
+  const error = 'net::ERR_CERT_AUTHORITY_INVALID';
+  say({ event: 2, is: { on: 'refused', tab: WINDOW, url: 'https://a.example/', error } });
+  await settled();
+  assert.deepEqual(reported, ['popup', 'refused']);
+  await connected();
+  await until('the warning to be told', () => reported.includes('warned'));
+});

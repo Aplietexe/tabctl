@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Kept</title>
+<script src="/say.js"></script>
+<button id="count">0</button>
+<iframe name="near" src="/frame.html?title=near"></iframe>
+<iframe name="apart" src="{{other}}/frame.html?title=apart"></iframe>
+<script>
+  const count = document.getElementById('count');
+  count.onclick = () => (count.textContent = Number(count.textContent) + 1);
+  // The browser had it still, just as it was.
+  addEventListener('pageshow', ({ persisted }) => say('shown', persisted));
+</script>

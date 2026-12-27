@@ -1,0 +1,87 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Print</title>
+<script src="/say.js"></script>
+<link rel="stylesheet" href="/windows/print.css" />
+<h1>Order 4711</h1>
+<p class="coloured">Coloured by a sheet</p>
+<!-- of another site, and never there -->
+<img alt="" src="{{other}}/windows/none.png" onerror="missed.textContent = Number(missed.textContent) + 1" />
+<p>Missed <span id="missed">0</span> times</p>
+<input id="note" /><input id="pin" type="password" /><textarea id="more"></textarea>
+<select id="pick">
+  <option>First</option>
+  <option>Second</option>
+</select>
+<canvas id="drawing" width="120" height="60"></canvas>
+<div id="part"></div>
+<iframe id="frame" srcdoc="<h1>Receipt in a frame</h1><input id=inside>"></iframe>
+<iframe id="mail" sandbox="allow-same-origin allow-modals" srcdoc="<h1>Mail without scripts</h1>"></iframe>
+<iframe id="closed" sandbox srcdoc="<h1>Nobody can look in here</h1>"></iframe>
+<iframe id="other" src="{{other}}/windows/print-frame.html"></iframe>
+<button id="count">0</button>
+<script>
+  const at = (id) => document.getElementById(id);
+  const draw = at('drawing').getContext('2d');
+  draw.fillStyle = 'red';
+  draw.fillRect(10, 10, 90, 40);
+  at('part').attachShadow({ mode: 'open' }).innerHTML = '<p>Inside a part</p>';
+  addEventListener(
+    'click',
+    ({ target }) => target.id === 'count' && (target.textContent = Number(target.textContent) + 1),
+  );
+  for (const name of ['beforeprint', 'afterprint']) addEventListener(name, () => say(name));
+  for (const name of ['popstate', 'hashchange', 'scroll']) addEventListener(name, () => say('moved', name));
+  for (const name of ['navigate', 'navigatesuccess', 'navigateerror', 'currententrychange'])
+    navigation.addEventListener(name, () => say('moved', name));
+
+  /** Each way a page prints. */
+  const ways = {
+    simple: () => print(),
+    command: () => document.execCommand('print'),
+    restores: () => {
+      const old = document.body.innerHTML;
+      document.body.innerHTML = '<h1>Ticket for one moment</h1>';
+      print();
+      document.body.innerHTML = old;
+    },
+    late: () => setTimeout(print, 200),
+    events: () => {
+      addEventListener('beforeprint', () => (document.querySelector('h1').textContent = 'Only for the paper'));
+      addEventListener('afterprint', () => (document.querySelector('h1').textContent = 'Order 4711'));
+      print();
+    },
+    frame: () => at('frame').contentWindow.print(),
+    mail: () => at('mail').contentWindow.print(),
+    other: () => at('other').contentWindow.postMessage('print', '*'),
+    'removed frame': () => {
+      const frame = document.body.appendChild(document.createElement('iframe'));
+      frame.contentDocument.write('<h1>Receipt written</h1>');
+      frame.contentDocument.close();
+      frame.contentWindow.print();
+      frame.remove();
+    },
+    twice: () => {
+      print();
+      document.querySelector('h1').textContent = 'The second one';
+      print();
+    },
+    window: () => {
+      const opened = window.open('');
+      opened.document.write('<h1>Written invoice</h1>');
+      opened.document.close();
+      opened.print();
+      opened.close();
+    },
+    'window that prints itself': () => window.open(`/windows/prints-itself.html?page=${page}-opened`),
+  };
+  for (const [way, does] of Object.entries(ways)) {
+    const button = document.body.appendChild(document.createElement('button'));
+    button.id = `go-${way.replaceAll(' ', '-')}`;
+    button.textContent = 'Go';
+    button.onclick = () => {
+      does();
+      say('went on', way);
+    };
+  }
+</script>

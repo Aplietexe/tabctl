@@ -1,0 +1,51 @@
+- generic [active] [ref=e1]:
+  - heading "Handbook" [level=1] [ref=e2]
+  - generic [ref=e3]:
+    - heading "Part 1" [level=2] [ref=e4]
+    - paragraph [ref=e5]: Words of part 1. Words of part 1. Words of part 1. Words of part 1. Words of part 1. Words of part 1.
+    - heading "Details 1" [level=3] [ref=e6]
+    - paragraph [ref=e7]: "Price of 1: 10 €"
+    - heading "Part 2" [level=2] [ref=e8]
+    - paragraph [ref=e9]: Words of part 2. Words of part 2. Words of part 2. Words of part 2. Words of part 2. Words of part 2.
+    - heading "Details 2" [level=3] [ref=e10]
+    - paragraph [ref=e11]: "Price of 2: 20 €"
+    - heading "Part 3" [level=2] [ref=e12]
+    - paragraph [ref=e13]: Words of part 3. Words of part 3. Words of part 3. Words of part 3. Words of part 3. Words of part 3.
+    - heading "Details 3" [level=3] [ref=e14]
+    - paragraph [ref=e15]: "Price of 3: 30 €"
+    - heading "Part 4" [level=2] [ref=e16]
+    - paragraph [ref=e17]: Words of part 4. Words of part 4. Words of part 4. Words of part 4. Words of part 4. Words of part 4.
+    - heading "Details 4" [level=3] [ref=e18]
+    - paragraph [ref=e19]: "Price of 4: 40 €"
+    - heading "Part 5" [level=2] [ref=e20]
+    - paragraph [ref=e21]: Words of part 5. Words of part 5. Words of part 5. Words of part 5. Words of part 5. Words of part 5.
+    - heading "Details 5" [level=3] [ref=e22]
+    - paragraph [ref=e23]: "Price of 5: 50 €"
+    - heading "Part 6" [level=2] [ref=e24]
+    - paragraph [ref=e25]: Words of part 6. Words of part 6. Words of part 6. Words of part 6. Words of part 6. Words of part 6.
+    - heading "Details 6" [level=3] [ref=e26]
+    - paragraph [ref=e27]: "Price of 6: 60 €"
+    - heading "Part 7" [level=2] [ref=e28]
+    - paragraph [ref=e29]: Words of part 7. Words of part 7. Words of part 7. Words of part 7. Words of part 7. Words of part 7.
+    - heading "Details 7" [level=3] [ref=e30]
+    - paragraph [ref=e31]: "Price of 7: 70 €"
+    - heading "Part 8" [level=2] [ref=e32]
+    - paragraph [ref=e33]: Words of part 8. Words of part 8. Words of part 8. Words of part 8. Words of part 8. Words of part 8.
+    - heading "Details 8" [level=3] [ref=e34]
+    - paragraph [ref=e35]: "Price of 8: 80 €"
+    - heading "Part 9" [level=2] [ref=e36]
+    - paragraph [ref=e37]: Words of part 9. Words of part 9. Words of part 9. Words of part 9. Words of part 9. Words of part 9.
+    - heading "Details 9" [level=3] [ref=e38]
+    - paragraph [ref=e39]: "Price of 9: 90 €"
+    - heading "Part 10" [level=2] [ref=e40]
+    - paragraph [ref=e41]: Words of part 10. Words of part 10. Words of part 10. Words of part 10. Words of part 10. Words of part 10.
+    - heading "Details 10" [level=3] [ref=e42]
+    - paragraph [ref=e43]: "Price of 10: 100 €"
+    - heading "Part 11" [level=2] [ref=e44]
+    - paragraph [ref=e45]: Words of part 11. Words of part 11. Words of part 11. Words of part 11. Words of part 11. Words of part 11.
+    - heading "Details 11" [level=3] [ref=e46]
+    - paragraph [ref=e47]: "Price of 11: 110 €"
+    - heading "Part 12" [level=2] [ref=e48]
+    - paragraph [ref=e49]: Words of part 12. Words of part 12. Words of part 12. Words of part 12. Words of part 12. Words of part 12.
+    - heading "Details 12" [level=3] [ref=e50]
+    - paragraph [ref=e51]: "Price of 12: 120 €"

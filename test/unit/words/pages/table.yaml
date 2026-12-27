@@ -1,0 +1,47 @@
+- generic [active] [ref=e1]:
+  - table "Students" [ref=e2]:
+    - caption [ref=e3]: Students
+    - rowgroup [ref=e4]:
+      - row [ref=e5]:
+        - columnheader "Name" [ref=e6]
+        - columnheader "Grade ▲" [ref=e7] [cursor=pointer]
+        - columnheader [ref=e8]
+    - rowgroup [ref=e9]:
+      - row [ref=e10]:
+        - cell [ref=e11]:
+          - link "Ada" [ref=e12] [cursor=pointer]:
+            - /url: /ada
+        - cell "9.5" [ref=e13]
+        - cell [ref=e14]:
+          - button "Edit" [ref=e15]
+          - button "Delete Ada" [ref=e16]: ×
+      - row [ref=e17]:
+        - cell "Bob" [ref=e18]
+        - cell [ref=e19]
+        - cell [ref=e20]:
+          - checkbox "Choose Bob" [ref=e21]
+      - row [ref=e22] [cursor=pointer]:
+        - cell "Cleo" [ref=e23]
+        - cell "7" [ref=e24]
+        - cell [ref=e25]:
+          - link "Open" [ref=e26]:
+            - /url: /c
+      - row [ref=e27]:
+        - cell [ref=e28]:
+          - paragraph [ref=e29]: One
+          - paragraph [ref=e30]: Two
+          - list [ref=e31]:
+            - listitem [ref=e32]: Three
+  - text: Left
+  - link "side" [ref=e33] [cursor=pointer]:
+    - /url: /l
+  - heading "Right" [level=2] [ref=e34]
+  - table [ref=e35]:
+    - rowgroup [ref=e36]:
+      - row [ref=e37]:
+        - cell "in" [ref=e38]
+        - cell "side" [ref=e39]
+  - grid "December" [ref=e40]:
+    - row [ref=e41]:
+      - gridcell "1" [ref=e42]
+      - gridcell "2" [selected] [ref=e43] [cursor=pointer]

@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Busy</title>
+<script>
+  // From its first moment, so without say.js, which would have to arrive first.
+  const page = new URLSearchParams(location.search).get('page');
+  fetch('/said', { method: 'POST', body: JSON.stringify({ page, what: 'busy', more: null }), keepalive: true });
+  const end = performance.now() + 9000;
+  while (performance.now() < end);
+</script>

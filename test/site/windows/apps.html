@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Apps</title>
+<script src="/say.js"></script>
+<h1>Meetings</h1>
+<input id="note" />
+<button id="count">0</button>
+<script>
+  const at = (id) => document.getElementById(id);
+  at('count').onclick = () => (at('count').textContent = Number(at('count').textContent) + 1);
+  const app = 'zoommtg://zoom.example/join?confno=12345&pwd=x%20y&at=12:30&from=https://zoom.example/';
+  const mail = 'mailto:someone@example.com?subject=Hello%20there&body=One%3A%20two at 12:30';
+  const sends = (to) => `/go?to=${encodeURIComponent(to)}`;
+  const link = (href, target = '') => {
+    const a = document.body.appendChild(Object.assign(document.createElement('a'), { href, target }));
+    a.click();
+  };
+  const frame = (src) => document.body.append(Object.assign(document.createElement('iframe'), { src }));
+  const ways = {
+    link: () => link(app),
+    blank: () => link(app, '_blank'),
+    mail: () => link(mail),
+    place: () => (location.href = app),
+    late: () => setTimeout(() => (location.href = app), 300),
+    window: () => window.open(app),
+    frame: () => frame(app),
+    server: () => link(sends(app)),
+    'server mail': () => link(sends(mail)),
+    'server new tab': () => link(sends(app), '_blank'),
+    'server frame': () => frame(sends(app)),
+    form: () => {
+      const form = document.body.appendChild(document.createElement('form'));
+      Object.assign(form, { action: sends(app), method: 'post' }).submit();
+    },
+  };
+  for (const [way, does] of Object.entries(ways)) {
+    const button = document.body.appendChild(document.createElement('button'));
+    Object.assign(button, { id: `go-${way.replaceAll(' ', '-')}`, textContent: 'Go', onclick: does });
+  }
+  document.addEventListener('securitypolicyviolation', ({ blockedURI }) => say('heard', blockedURI));
+  new ReportingObserver((reports) => reports.forEach(({ type }) => say('heard', `report ${type}`))).observe();
+  navigation.addEventListener('navigateerror', () => say('heard', 'navigateerror'));
+  say('ready');
+</script>

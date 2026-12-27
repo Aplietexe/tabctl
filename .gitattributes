@@ -1,0 +1,4 @@
+# The same bytes on every system. Git on Windows would write other line ends, and checks compare text with these files.
+* text=auto eol=lf
+# As they are: cmd.exe wants the line ends of Windows.
+*.cmd -text

@@ -1,0 +1,20 @@
+<!doctype html><title>Order</title><h1>Order</h1>
+<form aria-label="Your order"><label>Name <input value="Ada &quot;the first&quot; L."></label>
+<label for=m>Email</label><input id=m type=email placeholder="you@site.example" required>
+<input placeholder="Search products" type=search>
+<label>Password <input type=password value="correct horse"></label>
+<label>Notes <textarea>First line
+second line
+
+  fourth: "quoted"</textarea></label>
+<label>Country <select><option>Chile<option selected>Peru<option>Cuba<option>Fiji<option>Iran<option>Iraq<option>Laos<option>Mali<option>Niue<option>Oman<option>Togo<option>Chad<option>Guam<option>Haiti<option>India<option>Italy<option>Japan<option>Kenya<option>Libya<option>Malta<option>Nauru<option>Nepal<option>Niger<option>Palau<option>Qatar</select></label>
+<label>Extras <select multiple size=3><option selected>Bag<option>Card<option selected>Box</select></label>
+<fieldset><legend>Shipping</legend><label><input type=radio name=s checked> Fast</label><label><input type=radio name=s> Slow</label></fieldset>
+<label><input type=checkbox checked> I agree to the <a href="/terms">terms</a></label>
+<label><input type=checkbox disabled> Gift</label>
+<label>How many <input type=number value=3 min=1></label><label>Volume <input type=range value=30></label>
+<label>Day <input type=date value="2026-12-24"></label><label>File <input type=file></label>
+<label>Code <input aria-invalid=true value="12"></label><p role=alert>The code is too short</p>
+<div contenteditable role=textbox aria-label="Letter"><p>Dear Bob,</p><p>see <a href="/x">this</a></p></div>
+<button>Send order</button> <button disabled>Save</button> <input type=submit value="Other way"> <input type=image alt="Go" src="">
+<output>Total: 12 €</output><progress value=.5>half</progress><meter value=.7>70%</meter></form>

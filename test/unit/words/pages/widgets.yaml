@@ -1,0 +1,48 @@
+- generic [active] [ref=e1]:
+  - tablist "Views" [ref=e2]:
+    - tab "Day" [selected] [ref=e3]
+    - tab "Week" [ref=e4]
+  - tabpanel "Day" [ref=e5]: Nothing today
+  - menubar [ref=e6]:
+    - menuitem "File" [expanded] [ref=e7]
+  - menu [ref=e8]:
+    - menuitem "Open…" [ref=e9]
+    - menuitemcheckbox "Wrap lines" [checked] [ref=e10]
+    - separator
+    - menuitemradio "Zoom" [checked=mixed] [ref=e11]
+  - tree "Folders" [ref=e12]:
+    - treeitem "Mail" [expanded] [ref=e13]:
+      - text: Mail
+      - group [ref=e14]:
+        - treeitem "Inbox (3)" [selected] [ref=e15]
+  - text: Pet
+  - combobox "Pet" [expanded] [ref=e16]: Cat
+  - listbox "Pets" [ref=e17]:
+    - option "Cat" [selected] [ref=e18]
+    - option "Dog" [ref=e19]
+  - switch "Dark mode" [checked] [ref=e20]
+  - slider "Height"
+  - spinbutton "Amount" [ref=e21]: "5"
+  - group [ref=e22]:
+    - generic "More about it" [ref=e23]
+  - group [ref=e24]:
+    - generic "Open one" [ref=e25]
+    - paragraph [ref=e26]: Shown part
+  - radiogroup "Size" [ref=e27]:
+    - radio "S" [checked] [ref=e28]
+    - radio "M" [ref=e29]
+  - toolbar "Format" [ref=e30]:
+    - button "Bold" [pressed=mixed] [ref=e31]
+  - feed [ref=e32]:
+    - article "Post by Ada" [ref=e33]:
+      - paragraph [ref=e34]: Hello
+      - button "Like" [ref=e35]
+  - tooltip "A tip" [ref=e36]
+  - progressbar "Upload"
+  - generic [ref=e37]: Focusable box
+  - generic "Film" [ref=e38]
+  - text: fallback
+  - math [ref=e39]:
+    - generic [ref=e40]: x
+    - generic [ref=e41]: =
+    - generic [ref=e42]: "2"

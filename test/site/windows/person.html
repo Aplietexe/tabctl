@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Person</title>
+<button onclick="this.textContent = 'Clicked'">Click</button>
+<input type="file" />
+<script>
+  // Everything for which a page can ask a person in a window of the browser. left.test.ts compares what becomes of it.
+  const heard = [];
+  navigation.addEventListener('navigateerror', () => heard.push('it was called off'));
+  const asks = {
+    print: () => print(),
+    app: () => void (location.href = 'zoommtg://zoom.example/join'),
+    question: () => confirm('Really?'),
+    leaving: () => {
+      onbeforeunload = (event) => event.preventDefault();
+      location.reload();
+    },
+    file: () => document.querySelector('input').click(),
+    open: () => showOpenFilePicker(),
+    save: () => showSaveFilePicker({ suggestedName: 'a.txt' }),
+    screen: () => navigator.mediaDevices.getDisplayMedia({ video: true }),
+    camera: () => navigator.mediaDevices.getUserMedia({ video: true }),
+    notifications: () => Notification.requestPermission(),
+    passkey: () => navigator.credentials.get({ publicKey: { challenge: new Uint8Array(16) } }),
+    device: () => navigator.usb.requestDevice({ filters: [] }),
+    full: () => document.body.requestFullscreen(),
+  };
+  async function start(what) {
+    try {
+      const got = await asks[what]();
+      if (got !== undefined) heard.push(`gives ${got}`);
+    } catch (error) {
+      heard.push(String(error));
+    }
+  }
+</script>

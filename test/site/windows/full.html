@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Full screen</title>
+<script src="/say.js"></script>
+<button id="full">Full screen</button>
+<button id="old">The old way</button>
+<button id="count">0</button>
+<script>
+  const count = document.getElementById('count');
+  count.onclick = () => (count.textContent = Number(count.textContent) + 1);
+  const heard = [];
+  const NAMES = ['fullscreenchange', 'fullscreenerror'];
+  for (const name of NAMES) addEventListener(name, () => heard.push(name), true);
+  // the event comes after the answer
+  const event = () => new Promise((heard) => NAMES.forEach((name) => addEventListener(name, heard, { once: true })));
+  const state = () => ({ heard: heard.splice(0), full: document.fullscreenElement !== null });
+  const root = document.documentElement;
+  const ask = async () => {
+    const [error] = await Promise.all([root.requestFullscreen().then(() => null, String), event()]);
+    say('got', { ...state(), error, can: document.fullscreenEnabled });
+  };
+  document.getElementById('full').onclick = ask;
+  document.getElementById('old').onclick = () => root.webkitRequestFullscreen();
+  if (new URLSearchParams(location.search).has('atOnce')) ask();
+</script>

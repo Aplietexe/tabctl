@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Stuck</title>
+<p>Computes for four seconds.</p>
+<script>
+  // The page around it runs in another process and hears this at once.
+  parent.postMessage('stuck', '*');
+  for (const end = Date.now() + 4_000; Date.now() < end;);
+</script>

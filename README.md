@@ -1,0 +1,51 @@
+# tabctl
+
+Claude Code, Codex and Antigravity use your own Chrome or Vivaldi, with your logins, on any of your machines. They get one tool, `browser`, that takes a short [Playwright](https://playwright.dev) script. They work in a window of their own, in the background, while you use the browser.
+
+[SPEC.md](SPEC.md) says what it does, what always holds, what you may notice and what it cannot do.
+
+## Install
+
+It runs on Linux, Windows and macOS. Do this on each machine, or let an agent do it:
+
+1. Get the newest release and unpack it. On Windows write `curl.exe` instead of `curl`.
+
+   ```sh
+   curl -fLO https://github.com/aplietexe/tabctl/releases/latest/download/tabctl.tar.gz
+   tar -xf tabctl.tar.gz
+   ```
+
+2. Run `setup` from the folder that comes out. On Windows it is `.\tabctl setup`.
+
+   ```sh
+   cd tabctl-*/ && ./tabctl setup
+   ```
+
+3. It ends with what only you can do: load the extension in each browser profile, once. The folder that you unpacked can go after that.
+
+`setup` puts everything into `~/.tabctl`, brings its own Node, and adds the tool to the harnesses it finds. From then on the command is `~/.tabctl/bin/tabctl`. `setup` is safe to repeat, also to repair something.
+
+**Several machines.** They reach each other over the SSH that you have. On each one, name the others: `~/.tabctl/bin/tabctl setup --machine pc="ssh pc" --machine mac="ssh mac"`.
+
+**On Windows** you need no administrator rights.
+
+- PowerShell runs `~/.tabctl/bin/tabctl` as it is written here. In `cmd`, write `"%USERPROFILE%\.tabctl\bin\tabctl"`.
+- An agent on another machine can install and use it over SSH. The SSH server may start `cmd` or either PowerShell.
+- Sign in over SSH with the account that you use at the desktop. If your browser is closed, it opens there, so you have to be signed in at the desktop too.
+
+**Logins.** Agents can sign in by themselves with logins that you copy into a 1Password vault of their own. `setup` says how.
+
+## Update and remove
+
+```sh
+~/.tabctl/bin/tabctl update            # all machines, from one of them
+~/.tabctl/bin/tabctl setup --remove    # this machine. Then remove the extension in the browser
+```
+
+## Change it
+
+[ARCHITECTURE.md](ARCHITECTURE.md) says how it is built, [AGENTS.md](AGENTS.md) how to run the checks, and [test/end-to-end](test/end-to-end/README.md) how the whole product is tested. A tag such as `v1.2.3` makes a release if every check passes on all three systems.
+
+## License
+
+[MIT](LICENSE)

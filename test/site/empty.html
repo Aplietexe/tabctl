@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Empty</title>
+<script src="say.js"></script>
+<script>
+  // Nothing to see here, so no browser ever counts this page as painted.
+  for (const type of ['mousedown', 'keydown']) addEventListener(type, ({ key }) => say(type, key));
+</script>

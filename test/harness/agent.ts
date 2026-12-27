@@ -1,0 +1,67 @@
+// The least that stands between a test and tabctl's browser side: what the core would decide, in the simplest form. An
+// agent's window is connected as it opens, and a question gets "no" unless the test says otherwise.
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import type { Page } from 'playwright-core';
+import { type Browser, openBrowser, type TabEvent } from '../../src/program/browser.ts';
+import { Channel, type Passed } from '../../src/program/channel.ts';
+import type { BrowserKind, TabId } from '../../src/shared/names.ts';
+import { type Options, TestBrowser } from './browser.ts';
+
+export interface Agent {
+  readonly browser: Browser;
+  readonly test: TestBrowser;
+  readonly events: TabEvent[];
+  readonly log: Passed[];
+  /** A new tab, as `open(url)` in a script. */
+  open(url: string): Promise<Page>;
+  /** Who answers questions. Null: nobody, until the test does. */
+  answers: ((event: TabEvent & { on: 'question' }) => boolean | 'scripts') | null;
+}
+
+/** The program's part in the test's own process. Again for each program that the browser starts. */
+export async function takeOver(test: TestBrowser): Promise<Agent> {
+  const pipe = await test.host.program();
+  const log: Passed[] = [];
+  const channel = new Channel(pipe, pipe, (passed) => log.push(passed));
+  pipe.resume();
+  const coming = path.join(test.home, 'coming');
+  mkdirSync(coming, { recursive: true });
+  const browser = await openBrowser(channel, coming);
+  const events: TabEvent[] = [];
+  const agents = new Set<TabId>();
+  const agent: Agent = {
+    browser,
+    test,
+    events,
+    log,
+    answers: () => false,
+    open: async (url) => {
+      const tab = await browser.create();
+      agents.add(tab);
+      const page = await browser.connect(tab, 'agents');
+      await page.goto(url);
+      return page;
+    },
+  };
+  browser.onEvent((event) => {
+    events.push(event);
+    if (event.on === 'made') agents.add(event.tab);
+    if (event.on === 'popup') {
+      const own = agents.has(event.opener);
+      if (own) agents.add(event.tab);
+      browser.connect(event.tab, own ? 'agents' : 'person').catch(() => {});
+    }
+    if (event.on === 'cut') browser.connect(event.tab, agents.has(event.tab) ? 'agents' : 'person').catch(() => {});
+    if (event.on === 'question') {
+      const answer = agent.answers?.(event);
+      if (answer === 'scripts') browser.offer(event.tab, event.question.id);
+      else if (answer !== undefined) void browser.answer(event.tab, event.question.id, answer);
+    }
+  });
+  return agent;
+}
+
+export async function startAgent(kind: BrowserKind, options: Options = {}): Promise<Agent> {
+  return takeOver(await TestBrowser.start(kind, options));
+}

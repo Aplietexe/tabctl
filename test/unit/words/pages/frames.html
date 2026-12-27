@@ -1,0 +1,4 @@
+<!doctype html><title>Frames</title><h1>Outside</h1>
+<iframe width=300 height=150 title="Payment" srcdoc="<h2>Inside</h2><label>Card <input value='4111'></label><button>Pay</button><iframe width=200 height=60 srcdoc='<a href=/deep>Deep</a>'></iframe>"></iframe>
+<iframe width=30 height=30 srcdoc=""></iframe><div id=h></div><p>After</p>
+<script>document.querySelector('#h').attachShadow({mode:'open'}).innerHTML='<p>In the shadow</p><button>Shadow button</button><slot></slot>'</script>

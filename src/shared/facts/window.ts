@@ -1,0 +1,179 @@
+// What would open a window of the browser or of the system. Nobody looks at the tab, so it would wait there for ever.
+import { Address, Exact, line, PageText } from '../answer.ts';
+import type { Draft, Name, Said } from '../answer.ts';
+import { withoutLogin } from '../login-in-address.ts';
+import type { Known } from './common.ts';
+
+export type WindowFact = { readonly about: 'window'; readonly tab: Name } & (
+  | { readonly is: 'app'; readonly address: string }
+  | { readonly is: 'permission'; readonly permission: Permission }
+  /** `waits`: it could not be told no, and the window stays open. */
+  | { readonly is: 'only a person'; readonly asks: ForPerson; readonly waits?: true }
+  | { readonly is: 'printed'; readonly pdf: Known<{ readonly path: string }> }
+  /** No script waited for that. `cannot`: one did, but it was asked for in a way that tabctl cannot answer. */
+  | { readonly is: 'wants a file'; readonly cannot?: true }
+  /** With the newer file windows, a page can write to a file it was given. */
+  | { readonly is: 'file written' | 'file deleted'; readonly name: string }
+  | {
+      readonly is: 'download held back';
+      readonly name: string;
+      readonly danger: string;
+      readonly url: string | undefined;
+    }
+  | {
+      readonly is: 'warning';
+      readonly why: Warning;
+      readonly address: string;
+      readonly error: string;
+      /** The page of before is there again. Of a new tab there was none, and it may have a warning too. */
+      readonly asBefore: boolean;
+    }
+  | { readonly is: 'asks for a password'; readonly address: string }
+  | { readonly is: 'proxy asks for a password'; readonly address: string; readonly proxy: string }
+  /**
+   * `isThere`: the tab shows its page. If not, `address` is where it was sent. `isKnown`: a refusal of the server would
+   * be told.
+   */
+  | {
+      readonly is: 'new tab';
+      readonly opened: Name;
+      readonly address: string;
+      readonly isThere: boolean;
+      readonly isKnown: boolean;
+    }
+  /** It asked for a window before tabctl reached it. `tab` is where it is now. */
+  | {
+      readonly is: 'opened again';
+      readonly what: 'page' | 'window';
+      readonly stuckOn: StuckOn;
+      readonly address: string;
+    }
+  | { readonly is: 'no full screen' }
+  /** One of the person's tabs. `no way back`: in Vivaldi the keyboard could not be given back to the tab in front. */
+  | { readonly is: 'no input'; readonly why: 'asleep' | 'no way back'; readonly address: string }
+);
+export type Warning = keyof typeof WARNS_OF;
+export const PERMISSIONS = ['location', 'notifications', 'camera', 'microphone', 'clipboard'] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+type StuckOn = 'print' | 'question' | 'other';
+
+const PERSON = {
+  passkey: 'a passkey or security key',
+  signin: 'the sign-in window of the browser ("Continue as…"). The normal sign-in of the site still works',
+  screen: 'which screen or window to share',
+  usb: 'which USB device to use',
+  serial: 'which serial device to use',
+  bluetooth: 'which Bluetooth device to use',
+  payment: 'a payment in the window of the browser',
+  share: 'which app to share something with',
+  certificate: 'one of the personal certificates on this computer',
+} as const;
+export type ForPerson = keyof typeof PERSON;
+export const isForPerson = (what: string): what is ForPerson => Object.hasOwn(PERSON, what);
+
+const WARNS_OF = {
+  certificate: ', because of its certificate',
+  'no https': ', because it has no https',
+  other: '',
+} as const;
+
+const STUCK = {
+  print: 'it printed',
+  question: 'it asked a question',
+  other: 'a window of the browser was open',
+} as const;
+
+export function sayWindow(fact: WindowFact): readonly Draft[] {
+  const { tab } = fact;
+  switch (fact.is) {
+    case 'app':
+      return [
+        line`The page in ${tab} wants to open an app. That was not done. You can open this address yourself: ${new Exact(fact.address)}`,
+      ];
+    case 'permission':
+      return [
+        line`The page in ${tab} asks for permission: ${fact.permission}. Nobody sees that question, so it waits. To allow it for this site from now on: await chrome('contentSettings.${fact.permission}.set', {primaryPattern: new URL(page.url()).origin + '/*', setting: 'allow'}). That does not answer this request, so then load the page again.`,
+      ];
+    case 'only a person':
+      return [
+        fact.waits
+          ? line`The page in ${tab} asked for something only a person can answer: ${PERSON[fact.asks]}. The window for it stays open, and clicks do not reach the page until it is loaded again.`
+          : line`The page in ${tab} asked for something only a person can answer, so it was told no: ${PERSON[fact.asks]}.`,
+      ];
+    case 'printed':
+      return [line`The page in ${tab} printed. Nothing came out of a printer. ${pdf(fact.pdf)}`];
+    case 'wants a file':
+      return [
+        fact.cannot
+          ? line`The page in ${tab} asked for a file or folder and got none. Your script waited for it, but could not get this one: a frame asked, or the page had kept the function of the browser from before. For a frame, open its address in a tab of its own. Else listen for 'filechooser' and 'download' first, then load the page again.`
+          : line`The page in ${tab} asked for a file or folder. No window opened, and it got none. To give it one: const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('…')]); await chooser.setFiles('/path'). If it wants to save one, wait for 'download' in the same way.`,
+      ];
+    case 'file written':
+      return [
+        line`The page in ${tab} saved the file ${new PageText(fact.name)}. That comes out as a download. The file it was given is unchanged.`,
+      ];
+    case 'file deleted':
+      return [
+        line`The page in ${tab} deleted ${new PageText(fact.name)} from its copy of the folder. The folder it was given is unchanged.`,
+      ];
+    case 'download held back':
+      return [
+        line`The browser holds back the download ${new PageText(fact.name)} from ${tab} as dangerous, with the reason ${new PageText(fact.danger, 60)}. ${anyway(fact.url)}`,
+      ];
+    case 'warning': {
+      const now = fact.asBefore ? line`went back to where it was` : line`is blank now`;
+      return [
+        line`The browser shows a warning instead of ${new Address(fact.address)}${WARNS_OF[fact.why]}: ${new PageText(fact.error)}. ${tab} ${now}. To go on anyway, for this tab and this server only: open("${new Address(fact.address)}", {pastWarning: true})`,
+      ];
+    }
+    case 'asks for a password':
+      return [
+        line`The server of ${new Address(fact.address)} asks for a name and a password. Nobody gave them, so ${tab} got what the server sends without. To send them, open this address once with both in front of the host, and then without: open(${new Exact(withLogin(fact.address))}). The browser remembers them until it is closed.`,
+      ];
+    case 'proxy asks for a password':
+      return [
+        line`${tab} got no answer from ${new Address(fact.address)}: the proxy server ${new PageText(fact.proxy)}, through which this browser goes there, asks for a name and a password. The site has nothing to do with it. Only the person can give them, in a window of the browser: ask them to open that address.`,
+      ];
+    case 'new tab':
+      return [
+        fact.isThere
+          ? line`The page in ${tab} opened a new tab: ${fact.opened}, at ${new Address(fact.address)}`
+          : line`The page in ${tab} opened a new tab: ${fact.opened}. It does not show ${new Address(fact.address)} so far.`,
+        ...(fact.isThere && !fact.isKnown ? [line`Whether the server refused that is not known yet.`] : []),
+      ];
+    case 'opened again':
+      return [
+        line`A ${fact.what} stood still while it was loading, because ${STUCK[fact.stuckOn]} before tabctl was ready for that. It has been opened again in ${tab}, and there this does not stop it: ${new Address(fact.address)}. What it did before may have happened twice.`,
+      ];
+    case 'no full screen':
+      return [
+        line`The page in ${tab} asked for full screen and the browser refused, because the tab is not in front. The page goes on without it.`,
+      ];
+    case 'no input': {
+      const why =
+        fact.why === 'asleep'
+          ? line`Chrome had put this tab to sleep. Its page is loaded again and can be read, but takes no clicks and no keys until the person has gone to it.`
+          : line`the keyboard could not have been given back to the person after it. In front in that window is a page of the browser itself, a page with developer tools, or a pop-up of another extension.`;
+      return [
+        line`Nothing was clicked or typed in ${tab}: ${why} To act there now, use a tab of your own: open("${new Address(fact.address)}")`,
+      ];
+    }
+  }
+}
+
+function pdf(made: Extract<WindowFact, { is: 'printed' }>['pdf']): Said {
+  if (made === 'pending') return line`A PDF of it is still being made.`;
+  if (made === 'unknown') return line`A PDF of it could not be made. To make one of the page as it is now: page.pdf()`;
+  return line`What would have been printed is in ${new Exact(made.known.path)}.`;
+}
+
+/** With words where the agent puts its own. */
+const withLogin = (address: string): string =>
+  withoutLogin(address)
+    .replace(/[?#].*$/s, '')
+    .replace('://', '://name:password@');
+
+const anyway = (url: string | undefined): Said =>
+  url && /^https?:/.test(url)
+    ? line`Only a person can release it there. To get it anyway: await (await context.request.get("${new Address(url)}")).body()`
+    : line`Only a person can release it there.`;

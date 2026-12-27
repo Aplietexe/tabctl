@@ -1,0 +1,267 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Options</title>
+<script src="/say.js"></script>
+<button>Click</button>
+<script>
+  // Right and wrong options for each function with which a page asks the person for something. options.test.ts compares
+  // what the page sees of each, by hand and with an agent.
+  const bytes = (length) => new Uint8Array(length);
+  const challenge = bytes(16);
+  const OTHER = 'other.invalid';
+  const user = { id: challenge, name: 'a', displayName: 'a' };
+  const params = [{ type: 'public-key', alg: -7 }];
+  const created = { challenge, user, rp: { name: 'x' }, pubKeyCredParams: params };
+  const provider = { configURL: `${origin}/none.json`, clientId: 'x' };
+  const get = (options) => ['get', () => navigator.credentials, options];
+  const pass = (more, beside) => get({ publicKey: { challenge, ...more }, ...beside });
+  const create = (more, beside) => [
+    'create',
+    () => navigator.credentials,
+    { publicKey: { ...created, ...more }, ...beside },
+  ];
+  const screen = (options) => ['getDisplayMedia', () => navigator.mediaDevices, options];
+  const share = (options) => ['share', () => navigator, options];
+  const usb = (options) => ['requestDevice', () => navigator.usb, options];
+  const hid = (options) => ['requestDevice', () => navigator.hid, options];
+  const serial = (options) => ['requestPort', () => navigator.serial, options];
+  const bluetooth = (options) => ['requestDevice', () => navigator.bluetooth, options];
+  const open = (options) => ['showOpenFilePicker', () => window, options];
+  const save = (options) => ['showSaveFilePicker', () => window, options];
+  const folder = (options) => ['showDirectoryPicker', () => window, options];
+  const full = (options) => ['requestFullscreen', () => document.body, options];
+  const aborted = AbortSignal.abort(new Error('mine'));
+  /** The browser opens a window for these. */
+  const right = {
+    'get: right': () => pass(),
+    'get: frozen': () => ['get', () => navigator.credentials, Object.freeze({ publicKey: { challenge } })],
+    'get: own site': () => pass({ rpId: location.hostname }),
+    'get: odd words': () => pass({ userVerification: 'odd', hints: ['odd'] }),
+    'get: credential': () => pass({ allowCredentials: [{ type: 'public-key', id: challenge, transports: ['usb'] }] }),
+    'get: odd time': () => pass({ timeout: 'x' }),
+    'get: negative time': () => pass({ timeout: -1 }),
+    'get: new prf': () => pass({ extensions: { prf: { eval: { first: challenge } } } }),
+    'get: required': () => pass({}, { mediation: 'required' }),
+    'get: signal': () => pass({}, { signal: new AbortController().signal }),
+    'get: password too': () => pass({}, { password: true }),
+    'get: federated too': () => pass({}, { federated: { providers: ['https://x.test'] } }),
+    'get: otp too': () => pass({}, { otp: { transport: ['sms'] } }),
+    'get: identity too': () => pass({}, { identity: { providers: [provider] } }),
+    'identity: right': () => get({ identity: { providers: [provider] } }),
+    'digital: right': () => get({ digital: { requests: [{ protocol: 'openid4vp-v1-unsigned', data: {} }] } }),
+    'digital: odd protocol': () => get({ digital: { requests: [{ protocol: '', data: {} }] } }),
+    'create: right': () => create(),
+    'create: frozen': () => ['create', () => navigator.credentials, Object.freeze({ publicKey: created })],
+    'create: own site': () => create({ rp: { name: 'x', id: location.hostname } }),
+    'create: no way': () => create({ pubKeyCredParams: [] }),
+    'create: empty user': () => create({ user: { ...user, id: bytes(0) } }),
+    'create: odd words': () =>
+      create({ attestation: 'odd', authenticatorSelection: { residentKey: 'odd', userVerification: 'odd' } }),
+    'create: known one': () => create({ excludeCredentials: [{ type: 'public-key', id: challenge }] }),
+    'create: blob support': () => create({ extensions: { largeBlob: { support: 'odd' } } }),
+    'screen: right': () => screen({ video: true }),
+    'screen: frozen': () => screen(Object.freeze({ video: true })),
+    'screen: nothing in it': () => screen({}),
+    'screen: null for a picture': () => screen({ video: null }),
+    'screen: size': () => screen({ video: { width: 640 } }),
+    'screen: sound': () => screen({ audio: true }),
+    'screen: nothing advanced': () => screen({ video: { advanced: [] } }),
+    'screen: video is a number': () => screen({ video: 5 }),
+    'screen: odd size': () => screen({ video: { width: { ideal: 'x' } } }),
+    'screen: controller': () => screen({ video: true, controller: new CaptureController() }),
+    'share: right': () => share({ title: 'x', url: '/a' }),
+    'share: file': () => share({ files: [new File(['x'], 'x.txt', { type: 'text/plain' })] }),
+    'usb: right': () => usb({ filters: [] }),
+    'usb: filter': () => usb({ filters: [{ vendorId: 1, productId: 2 }] }),
+    'usb: odd vendor': () => usb({ filters: [{ vendorId: 70_000 }] }),
+    'hid: right': () => hid({ filters: [] }),
+    'hid: filter': () => hid({ filters: [{ vendorId: 1 }] }),
+    'hid: page and usage': () => hid({ filters: [{ usagePage: 1, usage: 1 }] }),
+    'serial: right': () => serial({ filters: [] }),
+    'serial: nothing in it': () => serial({}),
+    'serial: nothing': () => ['requestPort', () => navigator.serial],
+    'serial: null': () => serial(null),
+    'serial: vendor': () => serial({ filters: [{ usbVendorId: 1 }] }),
+    'bluetooth: right': () => bluetooth({ acceptAllDevices: true }),
+    'bluetooth: name': () => bluetooth({ filters: [{ name: 'x' }] }),
+    'open: right': () => open({ multiple: true }),
+    'open: frozen': () => open(Object.freeze({ multiple: true })),
+    'open: nothing': () => ['showOpenFilePicker', () => window],
+    'open: nothing in it': () => open({}),
+    'open: types': () => open({ types: [{ description: 'x', accept: { 'text/plain': ['.txt'] } }] }),
+    'open: no types': () => open({ types: [] }),
+    'open: empty type': () => open({ types: [{}] }),
+    'open: accepts nothing': () => open({ types: [{ accept: {} }] }),
+    'open: start': () => open({ startIn: 'downloads' }),
+    'save: right': () => save({ suggestedName: 'a.txt' }),
+    'save: no name': () => save({ suggestedName: '' }),
+    'folder: right': () => folder({ mode: 'readwrite' }),
+  };
+  /** It says no to these by itself. */
+  const wrong = {
+    'get: nothing in it': () => get({}),
+    'get: null': () => get(null),
+    'get: a number': () => get(5),
+    'get: empty publicKey': () => get({ publicKey: {} }),
+    'get: publicKey is a number': () => get({ publicKey: 5 }),
+    'get: challenge is a text': () => pass({ challenge: 'x' }),
+    'get: another site': () => pass({ rpId: OTHER }),
+    'get: no site': () => pass({ rpId: '' }),
+    'get: an address for a site': () => pass({ rpId: 'https://x.test' }),
+    'get: credential without id': () => pass({ allowCredentials: [{ type: 'public-key' }] }),
+    'get: credentials are a number': () => pass({ allowCredentials: 5 }),
+    'get: odd appid': () => pass({ extensions: { appid: 'https://other.invalid/' } }),
+    'get: blob read and write': () => pass({ extensions: { largeBlob: { read: true, write: challenge } } }),
+    'get: blob support': () => pass({ extensions: { largeBlob: { support: 'required' } } }),
+    'get: prf of nobody': () => pass({ extensions: { prf: { evalByCredential: { AAAA: { first: challenge } } } } }),
+    'get: credProps': () => pass({ extensions: { credProps: true } }),
+    'get: odd mediation': () => pass({}, { mediation: 'odd' }),
+    'get: immediate': () => pass({}, { mediation: 'immediate' }),
+    'get: signal is a number': () => pass({}, { signal: 5 }),
+    'get: aborted': () => pass({}, { signal: aborted }),
+    'get: aborted and wrong': () => pass({ rpId: OTHER }, { signal: aborted }),
+    'get: odd uiMode': () => pass({}, { uiMode: 'odd' }),
+    'get: uiMode': () => pass({}, { uiMode: 'immediate' }),
+    'identity: active': () => get({ identity: { providers: [provider], mode: 'active' } }),
+    'identity: empty': () => get({ identity: {} }),
+    'identity: nobody': () => get({ identity: { providers: [] } }),
+    'identity: two': () => get({ identity: { providers: [provider, provider] } }),
+    'identity: no address': () => get({ identity: { providers: [{ clientId: 'x' }] } }),
+    'identity: odd address': () => get({ identity: { providers: [{ configURL: 'http://[', clientId: 'x' }] } }),
+    'identity: no client': () => get({ identity: { providers: [{ configURL: provider.configURL }] } }),
+    'identity: empty client': () => get({ identity: { providers: [{ ...provider, clientId: '' }] } }),
+    'identity: odd context': () => get({ identity: { providers: [provider], context: 'odd' } }),
+    'identity: odd mode': () => get({ identity: { providers: [provider], mode: 'odd' } }),
+    'identity: aborted': () => get({ identity: { providers: [provider] }, signal: aborted }),
+    'digital: empty': () => get({ digital: {} }),
+    'digital: nothing': () => get({ digital: { requests: [] } }),
+    'digital: no data': () => get({ digital: { requests: [{ protocol: 'openid4vp' }] } }),
+    'create: nothing in it': () => ['create', () => navigator.credentials, {}],
+    'create: empty publicKey': () => ['create', () => navigator.credentials, { publicKey: {} }],
+    'create: another site': () => create({ rp: { name: 'x', id: OTHER } }),
+    'create: no site': () => create({ rp: { name: 'x', id: '' } }),
+    'create: odd way': () => create({ pubKeyCredParams: [{ type: 'odd', alg: -7 }] }),
+    'create: long user': () => create({ user: { ...user, id: bytes(65) } }),
+    'create: user without name': () => create({ user: { id: challenge, displayName: 'a' } }),
+    'create: appid': () => create({ extensions: { appid: 'https://x.test' } }),
+    'create: blob read': () => create({ extensions: { largeBlob: { read: true } } }),
+    'create: prf of one': () => create({ extensions: { prf: { evalByCredential: { AAAA: { first: challenge } } } } }),
+    'create: protection': () => create({ extensions: { credentialProtectionPolicy: 'odd' } }),
+    'create: signal is a number': () => create({}, { signal: 5 }),
+    'create: aborted': () => create({}, { signal: aborted }),
+    'create: odd mediation': () => create({}, { mediation: 'odd' }),
+    'create: password too': () => create({}, { password: { id: 'a', password: 'b' } }),
+    'screen: a number': () => screen(5),
+    'screen: ideally a monitor and none': () =>
+      screen({ video: { displaySurface: { ideal: 'monitor' } }, monitorTypeSurfaces: 'exclude' }),
+    'screen: no picture': () => screen({ video: false }),
+    'screen: only sound': () => screen({ video: false, audio: true }),
+    'screen: at least': () => screen({ video: { width: { min: 5 } } }),
+    'screen: exactly': () => screen({ video: { width: { exact: 5 } } }),
+    'screen: advanced': () => screen({ video: { advanced: [{ width: 5 }] } }),
+    'screen: sound at least': () => screen({ video: true, audio: { sampleRate: { min: 5 } } }),
+    'screen: odd audio': () => screen({ video: true, audio: { echoCancellation: { exact: true } } }),
+    'screen: odd switching': () => screen({ video: true, surfaceSwitching: 'odd' }),
+    'screen: odd system audio': () => screen({ video: true, systemAudio: 'odd' }),
+    'screen: odd window audio': () => screen({ video: true, windowAudio: 'odd' }),
+    'screen: odd monitors': () => screen({ video: true, monitorTypeSurfaces: 'odd' }),
+    'screen: itself and not': () => screen({ video: true, preferCurrentTab: true, selfBrowserSurface: 'exclude' }),
+    'screen: a monitor and none': () =>
+      screen({ video: { displaySurface: 'monitor' }, monitorTypeSurfaces: 'exclude' }),
+    'screen: controller is a number': () => screen({ video: true, controller: 5 }),
+    'share: nothing': () => ['share', () => navigator],
+    'share: nothing in it': () => share({}),
+    'share: odd address': () => share({ url: 'http://[' }),
+    'share: a file address': () => share({ url: 'file:///x' }),
+    'share: no files': () => share({ files: [] }),
+    'share: a program': () => share({ files: [new File(['x'], 'x.exe')] }),
+    'share: files are a number': () => share({ files: 5 }),
+    'usb: nothing': () => ['requestDevice', () => navigator.usb],
+    'usb: nothing in it': () => usb({}),
+    'usb: filters are a number': () => usb({ filters: 5 }),
+    'usb: product alone': () => usb({ filters: [{ productId: 1 }] }),
+    'usb: subclass alone': () => usb({ filters: [{ subclassCode: 1 }] }),
+    'usb: odd exclusion': () => usb({ filters: [], exclusionFilters: [{ productId: 1 }] }),
+    'usb: exclusions are a number': () => usb({ filters: [], exclusionFilters: 5 }),
+    'hid: nothing in it': () => hid({}),
+    'hid: empty filter': () => hid({ filters: [{}] }),
+    'hid: product alone': () => hid({ filters: [{ productId: 1 }] }),
+    'hid: usage alone': () => hid({ filters: [{ usage: 1 }] }),
+    'hid: no exclusions': () => hid({ filters: [], exclusionFilters: [] }),
+    'hid: odd exclusion': () => hid({ filters: [], exclusionFilters: [{}] }),
+    'serial: a number': () => serial(5),
+    'serial: empty filter': () => serial({ filters: [{}] }),
+    'serial: product alone': () => serial({ filters: [{ usbProductId: 1 }] }),
+    'serial: odd service': () => serial({ filters: [{ bluetoothServiceClassId: 'odd' }] }),
+    'serial: vendor and service': () => serial({ filters: [{ usbVendorId: 1, bluetoothServiceClassId: 5 }] }),
+    'serial: odd allowed service': () => serial({ allowedBluetoothServiceClassIds: ['odd'] }),
+    'bluetooth: nothing': () => ['requestDevice', () => navigator.bluetooth],
+    'bluetooth: nothing in it': () => bluetooth({}),
+    'bluetooth: no filters': () => bluetooth({ filters: [] }),
+    'bluetooth: empty filter': () => bluetooth({ filters: [{}] }),
+    'bluetooth: all and a filter': () => bluetooth({ acceptAllDevices: true, filters: [{ name: 'x' }] }),
+    'bluetooth: odd service': () => bluetooth({ filters: [{ services: ['odd'] }] }),
+    'bluetooth: no services': () => bluetooth({ filters: [{ services: [] }] }),
+    'bluetooth: odd optional service': () => bluetooth({ filters: [{ name: 'x' }], optionalServices: ['odd'] }),
+    'bluetooth: empty prefix': () => bluetooth({ filters: [{ namePrefix: '' }] }),
+    'bluetooth: long name': () => bluetooth({ filters: [{ name: 'x'.repeat(300) }] }),
+    'bluetooth: all but': () => bluetooth({ acceptAllDevices: true, exclusionFilters: [{ name: 'x' }] }),
+    'bluetooth: no exclusions': () => bluetooth({ filters: [{ name: 'x' }], exclusionFilters: [] }),
+    'bluetooth: odd data': () => bluetooth({ filters: [{ manufacturerData: [] }] }),
+    'open: a number': () => open(5),
+    'open: nothing else': () => open({ excludeAcceptAllOption: true }),
+    'open: types are a number': () => open({ types: 5 }),
+    'open: odd type': () => open({ types: [{ accept: { odd: ['.x'] } }] }),
+    'open: odd ending': () => open({ types: [{ accept: { 'text/plain': ['txt'] } }] }),
+    'open: odd id': () => open({ id: 'a b!' }),
+    'open: long id': () => open({ id: 'x'.repeat(33) }),
+    'open: odd start': () => open({ startIn: 'odd' }),
+    'open: start is an object': () => open({ startIn: {} }),
+    'save: odd start': () => save({ suggestedName: 'a.txt', startIn: 'odd' }),
+    'save: odd type': () => save({ suggestedName: 'a.txt', types: [{ accept: { odd: ['.x'] } }] }),
+    'save: odd ending': () => save({ types: [{ accept: { 'text/plain': ['.a/b'] } }] }),
+    'folder: odd mode': () => folder({ mode: 'odd' }),
+    'folder: odd id': () => folder({ id: 'a b!' }),
+    'folder: odd start': () => folder({ startIn: 'odd' }),
+    'full: odd': () => full({ navigationUI: 'odd' }),
+  };
+
+  const rejections = [];
+  addEventListener('unhandledrejection', ({ reason }) => rejections.push(String(reason)));
+  addEventListener('error', ({ message }) => rejections.push(message));
+  // All that the browser can tell a page of.
+  const events = [];
+  for (const of of [window, document])
+    for (const key in of)
+      if (key.startsWith('on')) of.addEventListener(key.slice(2), ({ type }) => events.push(type), true);
+  /** Everything in it, without running a getter. */
+  const inside = (of, depth = 0) =>
+    typeof of !== 'object' || of === null || depth > 5 || ArrayBuffer.isView(of)
+      ? String(of)
+      : Reflect.ownKeys(of).map((key) => {
+          const { value, get, set, ...how } = Object.getOwnPropertyDescriptor(of, key);
+          return [String(key), get ? String(get) : inside(value, depth + 1), ...Object.values(how)];
+        });
+  const around = () =>
+    JSON.stringify([Object, Array, Promise, Function].map(({ prototype }) => Reflect.ownKeys(prototype).map(String)));
+
+  async function run(name) {
+    const [does, on, ...given] = { ...right, ...wrong }[name]();
+    const it = on();
+    if (typeof it?.[does] !== 'function') return { got: 'not here' };
+    const before = JSON.stringify([inside(given), around()]);
+    const { isActive } = navigator.userActivation;
+    let call;
+    try {
+      call = it[does](...given);
+    } catch (error) {
+      call = Promise.reject(error);
+    }
+    const isSame = JSON.stringify([inside(given), around()]) === before;
+    const got = await call.then(
+      (what) => `gives ${what}`,
+      (error) => `${error.name}: ${error.message}${'stack' in error ? ` | ${error.stack}` : ''}`,
+    );
+    return { got, isSame, click: [isActive, navigator.userActivation.isActive], rejections: rejections.splice(0) };
+  }
+</script>

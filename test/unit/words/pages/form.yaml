@@ -1,0 +1,94 @@
+- generic [active] [ref=e1]:
+  - heading "Order" [level=1] [ref=e2]
+  - form "Your order" [ref=e3]:
+    - generic [ref=e4]:
+      - text: Name
+      - textbox "Name" [ref=e5]: Ada "the first" L.
+    - text: Email
+    - textbox "Email" [required] [ref=e6]:
+      - /placeholder: you@site.example
+    - searchbox "Search products" [ref=e7]
+    - generic [ref=e8]:
+      - text: Password
+      - textbox "Password" [ref=e9]: correct horse
+    - generic [ref=e10]:
+      - text: Notes
+      - textbox "Notes" [ref=e11]: "First line second line fourth: \"quoted\""
+    - generic [ref=e12]:
+      - text: Country
+      - combobox "Country" [ref=e13]:
+        - option "Chile"
+        - option "Peru" [selected]
+        - option "Cuba"
+        - option "Fiji"
+        - option "Iran"
+        - option "Iraq"
+        - option "Laos"
+        - option "Mali"
+        - option "Niue"
+        - option "Oman"
+        - option "Togo"
+        - option "Chad"
+        - option "Guam"
+        - option "Haiti"
+        - option "India"
+        - option "Italy"
+        - option "Japan"
+        - option "Kenya"
+        - option "Libya"
+        - option "Malta"
+        - option "Nauru"
+        - option "Nepal"
+        - option "Niger"
+        - option "Palau"
+        - option "Qatar"
+    - generic [ref=e14]:
+      - text: Extras
+      - listbox "Extras" [ref=e15]:
+        - option "Bag" [selected] [ref=e16]
+        - option "Card" [ref=e17]
+        - option "Box" [selected] [ref=e18]
+    - group "Shipping" [ref=e19]:
+      - generic [ref=e21]:
+        - radio "Fast" [checked] [ref=e22]
+        - text: Fast
+      - generic [ref=e23]:
+        - radio "Slow" [ref=e24]
+        - text: Slow
+    - generic [ref=e25]:
+      - checkbox "I agree to the terms" [checked] [ref=e26]
+      - text: I agree to the
+      - link "terms" [ref=e27] [cursor=pointer]:
+        - /url: /terms
+    - generic [ref=e28]:
+      - checkbox "Gift" [disabled] [ref=e29]
+      - text: Gift
+    - generic [ref=e30]:
+      - text: How many
+      - spinbutton "How many" [ref=e31]: "3"
+    - generic [ref=e32]:
+      - text: Volume
+      - slider "Volume" [ref=e33]: "30"
+    - generic [ref=e34]:
+      - text: Day
+      - textbox "Day" [ref=e35]: 2026-12-24
+    - generic [ref=e36]:
+      - text: File
+      - button "File" [ref=e37]
+    - generic [ref=e38]:
+      - text: Code
+      - textbox "Code" [invalid] [ref=e39]: "12"
+    - alert [ref=e40]: The code is too short
+    - textbox "Letter" [ref=e41]:
+      - paragraph [ref=e42]: Dear Bob,
+      - paragraph [ref=e43]:
+        - text: see
+        - link "this" [ref=e44]:
+          - /url: /x
+    - button "Send order" [ref=e45]
+    - button "Save" [disabled] [ref=e46]
+    - button "Other way" [ref=e47]
+    - button "Go" [ref=e48] [cursor=pointer]
+    - status [ref=e49]: "Total: 12 €"
+    - progressbar [ref=e50]: half
+    - meter [ref=e51]: 70%

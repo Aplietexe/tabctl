@@ -1,0 +1,185 @@
+- generic [active] [ref=e1]:
+  - heading "Inbox" [level=1] [ref=e2]
+  - main [ref=e3]:
+    - grid [ref=e4]:
+      - rowgroup [ref=e5]:
+        - row [ref=e6] [cursor=pointer]:
+          - gridcell [ref=e7]:
+            - checkbox "Select" [ref=e8]
+          - gridcell "Person 1" [ref=e9]
+          - gridcell "Subject 1 - start of the text 1" [ref=e10]
+          - gridcell "Dec 1" [ref=e11]
+        - row [ref=e12] [cursor=pointer]:
+          - gridcell [ref=e13]:
+            - checkbox "Select" [ref=e14]
+          - gridcell "Person 2" [ref=e15]
+          - gridcell "Subject 2 - start of the text 2" [ref=e16]
+          - gridcell "Dec 2" [ref=e17]
+        - row [ref=e18] [cursor=pointer]:
+          - gridcell [ref=e19]:
+            - checkbox "Select" [ref=e20]
+          - gridcell "Person 3" [ref=e21]
+          - gridcell "Subject 3 - start of the text 3" [ref=e22]
+          - gridcell "Dec 3" [ref=e23]
+        - row [ref=e24] [cursor=pointer]:
+          - gridcell [ref=e25]:
+            - checkbox "Select" [ref=e26]
+          - gridcell "Person 4" [ref=e27]
+          - gridcell "Subject 4 - start of the text 4" [ref=e28]
+          - gridcell "Dec 4" [ref=e29]
+        - row [ref=e30] [cursor=pointer]:
+          - gridcell [ref=e31]:
+            - checkbox "Select" [ref=e32]
+          - gridcell "Person 5" [ref=e33]
+          - gridcell "Subject 5 - start of the text 5" [ref=e34]
+          - gridcell "Dec 5" [ref=e35]
+        - row [ref=e36] [cursor=pointer]:
+          - gridcell [ref=e37]:
+            - checkbox "Select" [ref=e38]
+          - gridcell "Person 6" [ref=e39]
+          - gridcell "Subject 6 - start of the text 6" [ref=e40]
+          - gridcell "Dec 6" [ref=e41]
+        - row [ref=e42] [cursor=pointer]:
+          - gridcell [ref=e43]:
+            - checkbox "Select" [ref=e44]
+          - gridcell "Person 7" [ref=e45]
+          - gridcell "Subject 7 - start of the text 7" [ref=e46]
+          - gridcell "Dec 7" [ref=e47]
+        - row [ref=e48] [cursor=pointer]:
+          - gridcell [ref=e49]:
+            - checkbox "Select" [ref=e50]
+          - gridcell "Person 8" [ref=e51]
+          - gridcell "Subject 8 - start of the text 8" [ref=e52]
+          - gridcell "Dec 8" [ref=e53]
+        - row [ref=e54] [cursor=pointer]:
+          - gridcell [ref=e55]:
+            - checkbox "Select" [ref=e56]
+          - gridcell "Person 9" [ref=e57]
+          - gridcell "Subject 9 - start of the text 9" [ref=e58]
+          - gridcell "Dec 9" [ref=e59]
+        - row [ref=e60] [cursor=pointer]:
+          - gridcell [ref=e61]:
+            - checkbox "Select" [ref=e62]
+          - gridcell "Person 10" [ref=e63]
+          - gridcell "Subject 10 - start of the text 10" [ref=e64]
+          - gridcell "Dec 10" [ref=e65]
+        - row [ref=e66] [cursor=pointer]:
+          - gridcell [ref=e67]:
+            - checkbox "Select" [ref=e68]
+          - gridcell "Person 11" [ref=e69]
+          - gridcell "Subject 11 - start of the text 11" [ref=e70]
+          - gridcell "Dec 11" [ref=e71]
+        - row [ref=e72] [cursor=pointer]:
+          - gridcell [ref=e73]:
+            - checkbox "Select" [ref=e74]
+          - gridcell "Person 12" [ref=e75]
+          - gridcell "Subject 12 - start of the text 12" [ref=e76]
+          - gridcell "Dec 12" [ref=e77]
+        - row [ref=e78] [cursor=pointer]:
+          - gridcell [ref=e79]:
+            - checkbox "Select" [ref=e80]
+          - gridcell "Person 13" [ref=e81]
+          - gridcell "Subject 13 - start of the text 13" [ref=e82]
+          - gridcell "Dec 13" [ref=e83]
+        - row [ref=e84] [cursor=pointer]:
+          - gridcell [ref=e85]:
+            - checkbox "Select" [ref=e86]
+          - gridcell "Person 14" [ref=e87]
+          - gridcell "Subject 14 - start of the text 14" [ref=e88]
+          - gridcell "Dec 14" [ref=e89]
+        - row [ref=e90] [cursor=pointer]:
+          - gridcell [ref=e91]:
+            - checkbox "Select" [ref=e92]
+          - gridcell "Person 15" [ref=e93]
+          - gridcell "Subject 15 - start of the text 15" [ref=e94]
+          - gridcell "Dec 15" [ref=e95]
+        - row [ref=e96] [cursor=pointer]:
+          - gridcell [ref=e97]:
+            - checkbox "Select" [ref=e98]
+          - gridcell "Person 16" [ref=e99]
+          - gridcell "Subject 16 - start of the text 16" [ref=e100]
+          - gridcell "Dec 16" [ref=e101]
+        - row [ref=e102] [cursor=pointer]:
+          - gridcell [ref=e103]:
+            - checkbox "Select" [ref=e104]
+          - gridcell "Person 17" [ref=e105]
+          - gridcell "Subject 17 - start of the text 17" [ref=e106]
+          - gridcell "Dec 17" [ref=e107]
+        - row [ref=e108] [cursor=pointer]:
+          - gridcell [ref=e109]:
+            - checkbox "Select" [ref=e110]
+          - gridcell "Person 18" [ref=e111]
+          - gridcell "Subject 18 - start of the text 18" [ref=e112]
+          - gridcell "Dec 18" [ref=e113]
+        - row [ref=e114] [cursor=pointer]:
+          - gridcell [ref=e115]:
+            - checkbox "Select" [ref=e116]
+          - gridcell "Person 19" [ref=e117]
+          - gridcell "Subject 19 - start of the text 19" [ref=e118]
+          - gridcell "Dec 19" [ref=e119]
+        - row [ref=e120] [cursor=pointer]:
+          - gridcell [ref=e121]:
+            - checkbox "Select" [ref=e122]
+          - gridcell "Person 20" [ref=e123]
+          - gridcell "Subject 20 - start of the text 20" [ref=e124]
+          - gridcell "Dec 20" [ref=e125]
+        - row [ref=e126] [cursor=pointer]:
+          - gridcell [ref=e127]:
+            - checkbox "Select" [ref=e128]
+          - gridcell "Person 21" [ref=e129]
+          - gridcell "Subject 21 - start of the text 21" [ref=e130]
+          - gridcell "Dec 21" [ref=e131]
+        - row [ref=e132] [cursor=pointer]:
+          - gridcell [ref=e133]:
+            - checkbox "Select" [ref=e134]
+          - gridcell "Person 22" [ref=e135]
+          - gridcell "Subject 22 - start of the text 22" [ref=e136]
+          - gridcell "Dec 22" [ref=e137]
+        - row [ref=e138] [cursor=pointer]:
+          - gridcell [ref=e139]:
+            - checkbox "Select" [ref=e140]
+          - gridcell "Person 23" [ref=e141]
+          - gridcell "Subject 23 - start of the text 23" [ref=e142]
+          - gridcell "Dec 23" [ref=e143]
+        - row [ref=e144] [cursor=pointer]:
+          - gridcell [ref=e145]:
+            - checkbox "Select" [ref=e146]
+          - gridcell "Person 24" [ref=e147]
+          - gridcell "Subject 24 - start of the text 24" [ref=e148]
+          - gridcell "Dec 24" [ref=e149]
+        - row [ref=e150] [cursor=pointer]:
+          - gridcell [ref=e151]:
+            - checkbox "Select" [ref=e152]
+          - gridcell "Person 25" [ref=e153]
+          - gridcell "Subject 25 - start of the text 25" [ref=e154]
+          - gridcell "Dec 25" [ref=e155]
+        - row [ref=e156] [cursor=pointer]:
+          - gridcell [ref=e157]:
+            - checkbox "Select" [ref=e158]
+          - gridcell "Person 26" [ref=e159]
+          - gridcell "Subject 26 - start of the text 26" [ref=e160]
+          - gridcell "Dec 26" [ref=e161]
+        - row [ref=e162] [cursor=pointer]:
+          - gridcell [ref=e163]:
+            - checkbox "Select" [ref=e164]
+          - gridcell "Person 27" [ref=e165]
+          - gridcell "Subject 27 - start of the text 27" [ref=e166]
+          - gridcell "Dec 27" [ref=e167]
+        - row [ref=e168] [cursor=pointer]:
+          - gridcell [ref=e169]:
+            - checkbox "Select" [ref=e170]
+          - gridcell "Person 28" [ref=e171]
+          - gridcell "Subject 28 - start of the text 28" [ref=e172]
+          - gridcell "Dec 28" [ref=e173]
+        - row [ref=e174] [cursor=pointer]:
+          - gridcell [ref=e175]:
+            - checkbox "Select" [ref=e176]
+          - gridcell "Person 29" [ref=e177]
+          - gridcell "Subject 29 - start of the text 29" [ref=e178]
+          - gridcell "Dec 29" [ref=e179]
+        - row [ref=e180] [cursor=pointer]:
+          - gridcell [ref=e181]:
+            - checkbox "Select" [ref=e182]
+          - gridcell "Person 30" [ref=e183]
+          - gridcell "Subject 30 - start of the text 30" [ref=e184]
+          - gridcell "Dec 30" [ref=e185]

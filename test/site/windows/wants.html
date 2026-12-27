@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Wants</title>
+<script src="/say.js"></script>
+<button id="count">0</button>
+<script>
+  const count = document.getElementById('count');
+  count.onclick = () => (count.textContent = Number(count.textContent) + 1);
+  const challenge = new Uint8Array(16);
+  const user = { id: challenge, name: 'a', displayName: 'a' };
+  const passkey = { challenge, user, rp: { name: 'x' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }] };
+  const total = { label: 'x', amount: { currency: 'EUR', value: '1' } };
+  const wants = {
+    location: () => new Promise((yes, no) => navigator.geolocation.getCurrentPosition(yes, no)),
+    watch: () => new Promise((yes, no) => navigator.geolocation.watchPosition(yes, no)),
+    notifications: () => Notification.requestPermission(),
+    clipboard: () => navigator.clipboard.readText(),
+    camera: () => navigator.mediaDevices.getUserMedia({ video: true, audio: true }),
+    passkey: (of) => navigator.credentials.get(of({ publicKey: { challenge } })),
+    'beside a field': (of) => navigator.credentials.get(of({ mediation: 'conditional', publicKey: { challenge } })),
+    signal: (of) => navigator.credentials.get(of({ signal: new AbortController().signal, publicKey: { challenge } })),
+    'new passkey': (of) => navigator.credentials.create(of({ publicKey: passkey })),
+    signin: (of) =>
+      navigator.credentials.get(of({ identity: { providers: [{ configURL: `${origin}/none.json`, clientId: 'x' }] } })),
+    screen: (of) => navigator.mediaDevices.getDisplayMedia(of({ video: { width: 640 } })),
+    'any screen': () => navigator.mediaDevices.getDisplayMedia(),
+    usb: (of) => navigator.usb.requestDevice(of({ filters: [] })),
+    device: (of) => navigator.hid.requestDevice(of({ filters: [] })),
+    serial: (of) => navigator.serial.requestPort(of({})),
+    'any serial': () => navigator.serial.requestPort(),
+    payment: () => new PaymentRequest([{ supportedMethods: 'https://google.com/pay' }], { total }).show(),
+  };
+  const seen = (options) => JSON.stringify(Object.getOwnPropertyDescriptors(options));
+  async function want(name) {
+    let options = {};
+    let before = '';
+    const of = (given) => {
+      before = seen((options = given));
+      return given;
+    };
+    say('asks', name);
+    const got = await wants[name](of).then(
+      () => 'yes',
+      (error) => `${error.name}: ${error.message}${error.stack ?? ''}`,
+    );
+    say('got', [name, got, before === '' || before === seen(options)]);
+  }
+  for (const name of Object.keys(wants)) {
+    const button = document.body.appendChild(document.createElement('button'));
+    Object.assign(button, { id: name.replaceAll(' ', '-'), textContent: name, onclick: () => void want(name) });
+  }
+  const held = Array.from({ length: 20 }, () => {
+    const before = performance.now();
+    debugger;
+    return performance.now() - before;
+  });
+  say('held', Math.min(...held));
+  const given = new URLSearchParams(location.search);
+  if (given.has('heavy'))
+    window.keep = Array.from({ length: 500_000 }, (_, i) => ({ i, name: `item ${i}`, list: [i, i + 1], next: { i } }));
+  const frames = () => {
+    for (let i = 0; i < Number(given.get('frames')); i++) {
+      const allow = given.has('barred') ? document.featurePolicy.features().map((what) => `${what} 'none'`) : [];
+      const frame = Object.assign(document.createElement('iframe'), { allow: allow.join(';'), src: '/form.html' });
+      document.body.append(frame);
+    }
+  };
+  if (given.has('late')) setTimeout(frames, 1000);
+  else frames();
+  // While it still loads, in a script that comes a little later, as on most pages.
+  if (given.has('at-once'))
+    document.write('<script src="/slow?text="></scr' + 'ipt><script src="at-once.js"></scr' + 'ipt>');
+  say('ready');
+</script>

@@ -1,0 +1,51 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - link "Home" [ref=e3] [cursor=pointer]:
+      - /url: /
+    - navigation "Main" [ref=e4]:
+      - list [ref=e5]:
+        - listitem [ref=e6]:
+          - link "Maps" [ref=e7] [cursor=pointer]:
+            - /url: /maps
+        - listitem [ref=e8]:
+          - link "About us" [ref=e9] [cursor=pointer]:
+            - /url: /about
+  - main [ref=e10]:
+    - heading [level=1] [ref=e11]:
+      - text: Rivers of the
+      - emphasis [ref=e12]: north
+    - paragraph [ref=e13]:
+      - text: The longest one is
+      - link "the Ob" [ref=e14] [cursor=pointer]:
+        - /url: /ob
+      - text: ", with 3,650 km: it ends in the sea. Read"
+      - code [ref=e15]: length.csv
+      - text: "or [see] \"notes\" # 3."
+    - heading [level=2] [ref=e16]:
+      - text: Sources
+      - link "¶" [ref=e17] [cursor=pointer]:
+        - /url: "#s"
+    - blockquote [ref=e18]: Every river has two sides. A ferryman
+    - list [ref=e19]:
+      - listitem [ref=e20]:
+        - text: First
+        - list [ref=e21]:
+          - listitem [ref=e22]:
+            - text: Inner
+            - link "one" [ref=e23] [cursor=pointer]:
+              - /url: /i
+          - listitem [ref=e24]: Inner two
+      - listitem [ref=e25]:
+        - paragraph [ref=e26]: Second
+        - paragraph [ref=e27]: with two paragraphs
+    - generic [ref=e28]:
+      - term [ref=e29]: Length
+      - definition [ref=e30]: 3,650 km
+    - figure "The river from above" [ref=e31]:
+      - img "A map of the Ob" [ref=e32]
+    - separator [ref=e35]
+    - generic [ref=e36]: line one line two
+  - complementary [ref=e37]:
+    - heading "See also" [level=3] [ref=e38]
+    - paragraph [ref=e39]: Lakes
+  - contentinfo [ref=e40]: Written in 2026
