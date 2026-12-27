@@ -5,6 +5,7 @@ import * as certificates from './certificates.ts';
 import { guard, rest } from './frames.ts';
 import { mayOpen } from './moves.ts';
 import { tell } from './port.ts';
+import { closesPrint, hearsPrint } from './prints.ts';
 import * as requests from './requests.ts';
 import { isRefused, post, send } from './send.ts';
 import { isMac, sizeOf } from './sizes.ts';
@@ -182,6 +183,7 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
   const first = method.startsWith('Input.') ? null : stops.before(tab, method, params);
   if (first) await first;
   if ('userGesture' in params && params['userGesture'] === true) await mayOpen(tab);
+  if (isUsed(tab)) closesPrint(method, params);
   const goes = (): Promise<object | undefined> =>
     send(session ? { tabId: tab, sessionId: session } : { tabId: tab }, method, params);
   const answer = await (method === 'Page.printToPDF' ? prints(tab, goes) : goes());
@@ -249,7 +251,10 @@ export function listen(adopted: (tab: number) => void): void {
     if (targetInfo?.type === 'iframe' || (source.sessionId && method === 'Page.frameNavigated'))
       framed.set(source.tabId, Date.now());
     if (stops.hears(source.tabId, source.sessionId, method, params)) return;
-    if (isUsed(source.tabId)) certificates.hears(source.tabId, method, params);
+    if (isUsed(source.tabId)) {
+      certificates.hears(source.tabId, method, params);
+      hearsPrint(method, params);
+    }
     if (method === 'Network.requestWillBeSent') requests.hears(source.tabId, params ?? {});
     tell({
       on: 'cdp',

@@ -81,6 +81,28 @@ test('a click arrives in a tab that is in the same process as one that prints', 
   await Promise.all([page.close(), beside.close()]);
 });
 
+/** The person is in their window, the first one. What takes the front from them comes within 20 ms, and it goes back. */
+async function personHasFront(): Promise<void> {
+  await sleep(300);
+  await until(
+    'the person has the front',
+    async () => (await here.inExtension('chrome.windows.getAll().then(([{ focused }]) => focused)')) === true,
+  );
+}
+
+test('the person keeps the front when a page prints that an agent has had for a while', LIMIT, async () => {
+  const page = await open(here.name());
+  // Right after a tab was made, whatever comes to the front goes back.
+  await sleep(4_000);
+  const print = await printing(page);
+  await personHasFront();
+  await sleep(1_500);
+  print.close();
+  await print.over;
+  await personHasFront();
+  await page.close();
+});
+
 // The print window of a page that was opened a moment ago lies over all tabs there, but only now and then. So what is
 // checked is when the click comes.
 test('in Vivaldi a click waits until the print window of any other tab is closed', LIMIT, async (t) => {
