@@ -129,7 +129,6 @@ export class TabShell {
         return void browser.letGo(order.tab).finally(() => this.#core.send({ on: 'let go', tab: order.tab }));
       case 'close':
         return void browser.close(order.tab).catch((error: unknown) => {
-          if (error instanceof TabGone) return;
           this.#closing.get(order.tab)?.reject(error);
           this.#closing.delete(order.tab);
           this.#core.send({ on: 'not closed', tab: order.tab });

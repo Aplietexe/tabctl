@@ -226,10 +226,18 @@ export class Relay implements ConnectOverCDPTransport {
 
   /**
    * A page of an agent does not have to agree, and closing never asks the person. One of the person's does: what is typed
-   * there is not ours to give up. Closing it twice is once.
+   * there is not ours to give up. Closing it twice is once, and one that is gone is closed: the browser can say that before
+   * it replies.
    */
   closeTab(tab: TabId): Promise<void> {
-    const closing = this.#closing.get(tab) ?? this.#close(tab).finally(() => this.#closing.delete(tab));
+    const isGone = (error: unknown): void => {
+      if (!(error instanceof TabGone)) throw error;
+    };
+    const closing =
+      this.#closing.get(tab) ??
+      this.#close(tab)
+        .catch(isGone)
+        .finally(() => this.#closing.delete(tab));
     this.#closing.set(tab, closing);
     return closing;
   }
