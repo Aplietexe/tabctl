@@ -265,6 +265,7 @@ test('the program is killed and started again', LIMIT, async () => {
 
 test('the extension is loaded again while tabs are open', LIMIT, async () => {
   const before = here.agent;
+  await until('developer mode', () => before.test.developerMode(), 60_000);
   const name = here.name();
   const page = await before.open(here.site.url(`form.html?page=${name}`));
   await page.locator('#name').fill('still here');

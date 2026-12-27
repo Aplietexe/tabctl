@@ -206,7 +206,6 @@ export class TestBrowser {
     }
     // Updates need it. In Vivaldi it can only be switched on from its pages, and our extension opens those.
     await until('the extension starts the program', () => this.host.pid !== started, 30_000);
-    if (!again) await until('developer mode', () => this.#developerMode(), 60_000);
   }
 
   get #pid(): number {
@@ -242,7 +241,7 @@ export class TestBrowser {
   }
 
   /** What a person does once on the extensions page. Without it the extension does not come back after an update. */
-  async #developerMode(): Promise<boolean> {
+  async developerMode(): Promise<boolean> {
     const worker = await this.worker();
     const id = await worker.run("chrome.tabs.create({ url: 'chrome://extensions' }).then((tab) => tab.id)");
     try {
