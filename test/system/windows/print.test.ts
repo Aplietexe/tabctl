@@ -103,6 +103,33 @@ test('the person keeps the front when a page prints that an agent has had for a 
   await page.close();
 });
 
+for (const step of ['a visit', 'closing the tab'])
+  test(`${step} during print preview keeps the receipt and the person in front`, LIMIT, async () => {
+    const name = here.name();
+    const page = await open(name);
+    const tab = here.tabOf(page);
+    await sleep(4_000);
+    const closing = Promise.withResolvers<void>();
+    mayClose = closing.promise;
+    try {
+      await go(page, 'late');
+      await here.site.wait(name, 'beforeprint');
+      await sleep(1_500);
+      setTimeout(closing.resolve, 300).unref();
+      if (step === 'a visit')
+        await page.goto(here.site.url('form.html?page=another').replace('site.test', 'localhost'));
+      else await here.agent.browser.close(tab);
+      await personHasFront();
+      await here.windows.over(here.script);
+      const printed = here.factsOf(tab).find((fact) => fact.is === 'printed');
+      assert.ok(printed);
+      assert.match(wordsOf(printed), /Order 4711/);
+    } finally {
+      closing.resolve();
+      await page.close();
+    }
+  });
+
 // The print window of a page that was opened a moment ago lies over all tabs there, but only now and then. So what is
 // checked is when the click comes.
 test('in Vivaldi a click waits until the print window of any other tab is closed', LIMIT, async (t) => {
