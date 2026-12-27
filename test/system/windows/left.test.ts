@@ -70,7 +70,8 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
     // On a Mac the browser itself can stand still for a while when it opens a window of the system.
     sleep(process.platform === 'darwin' ? 5_000 : 500).then(() => 'it stands still'),
   ]);
-  // The one for a passkey takes the keyboard from the page. On Windows it is one of the system, and may open behind Vivaldi.
+  // The one for a passkey takes the keyboard from the page. A page only says so when nothing is connected to its tab.
+  if (what === 'passkey') await here.agent.browser.letGo(tab);
   const hasFocus = what === 'passkey' && (await page.run('document.hasFocus()'));
   const opened = windows().filter((window) => !atFirst.has(window));
   // The browser does not close a tab that asks something. Whoever is connected to it last can answer.
