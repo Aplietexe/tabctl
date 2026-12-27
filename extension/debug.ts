@@ -3,6 +3,7 @@ import type { TabId } from '../src/shared/names.ts';
 import { onlyLeadsToApp } from './apps.ts';
 import * as certificates from './certificates.ts';
 import { guard, rest } from './frames.ts';
+import { mayOpen } from './moves.ts';
 import { tell } from './port.ts';
 import * as requests from './requests.ts';
 import { isRefused, post, send } from './send.ts';
@@ -156,6 +157,7 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
   if (Date.now() > notAfter) throw Error('tooLate');
   const first = method.startsWith('Input.') ? null : stops.before(tab, method, params);
   if (first) await first;
+  if ('userGesture' in params && params['userGesture'] === true) await mayOpen(tab);
   const answer = await send(session ? { tabId: tab, sessionId: session } : { tabId: tab }, method, params);
   if (method === 'Emulation.setDeviceMetricsOverride') chosen.add(tab);
   if (method === 'Emulation.clearDeviceMetricsOverride') {

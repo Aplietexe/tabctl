@@ -312,3 +312,39 @@ test(
     ours.close();
   },
 );
+
+/** Moves the tab into a window of the person and back, as tabctl does it with one whose page does not begin to draw. */
+async function outAndBack(tab: number): Promise<void> {
+  const { windowId, index } = (await here.inExtension(`chrome.tabs.get(${tab})`)) as {
+    windowId: number;
+    index: number;
+  };
+  const others = `chrome.windows.getAll({ windowTypes: ['normal'] }).then((all) => all.find(({ id }) => id !== ${windowId}).id)`;
+  const move = (to: number, at: number) =>
+    here.agent.browser.call('api', { name: 'tabs.move', args: [tab, { windowId: to, index: at }] });
+  await move(Number(await here.inExtension(others)), -1);
+  await move(windowId, index);
+}
+
+for (const [what, first] of [
+  ['after its tab was moved', 'move'],
+  ['before', 'open'],
+] as const)
+  test(`a page opens a window right ${what}: the browser goes on`, LIMIT, async () => {
+    for (let round = 0; round < 5; round++) {
+      const page = await here.agent.open(here.site.url('still.html'));
+      const tab = Number(here.agent.browser.tabOf(page));
+      const opens = async (): Promise<Page> => {
+        const popup = page.waitForEvent('popup');
+        await page.evaluate(`void window.open(location.href, '', 'width=500,height=400')`);
+        return popup;
+      };
+      if (first === 'move') await outAndBack(tab);
+      const opened = opens();
+      if (first === 'open') await outAndBack(tab);
+      const popup = await opened;
+      assert.equal(await popup.title(), 'Still');
+      await popup.close();
+      await page.close();
+    }
+  });
