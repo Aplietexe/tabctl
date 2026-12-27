@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { PARTS, type Tell } from '../../../src/page/own-world/parts.ts';
 import type { TabEvent } from '../../../src/program/browser.ts';
 import { until } from '../../harness/outside.ts';
-import { LIMIT, oneWorld, VIVALDI } from './start.ts';
+import { LIMIT, oneWorld, SOON_MS, VIVALDI } from './start.ts';
 
 const here = oneWorld();
 
@@ -25,12 +26,12 @@ test('our own script world is there before the page, which cannot see it or spea
     // The blank page before it has our world too, and no address.
     const said = () => told(since, 'said').filter(({ more }) => Array.isArray(more) && more[0] !== '');
     await until('page and frame have told', () => said().length >= 2);
+    // The frame is a process of its own, so either can be the first.
     assert.deepEqual(
-      said().map(({ what, more }) => [what, more]),
-      [
-        ['at the start', ['site.test', 0]],
-        ['at the start', ['other.test', 0]],
-      ],
+      said()
+        .map(({ what, more }) => JSON.stringify([what, more]))
+        .toSorted(),
+      ['["at the start",["other.test",0]]', '["at the start",["site.test",0]]'],
     );
     // And again after the tab was let go.
     const { browser } = here.agent;
@@ -156,7 +157,7 @@ for (const late of [0, 700])
       await popup.locator('#save').click();
       await here.site.wait(name, 'clicked');
       const took = Date.now() - from;
-      assert.ok(took < LIMIT.timeout / 5, `the click came after ${took} ms`);
+      assert.ok(took < SOON_MS, `the click came after ${took} ms`);
       const since = here.agent.events.length;
       await popup.evaluate(
         "Object.assign(document.createElement('a'), { href: 'say.js', download: 'note.txt' }).click()",
@@ -203,7 +204,7 @@ test('going back to a page that the browser kept, also one from before tabctl', 
   const page = await browser.connect(tab, 'person');
   for (const turn of [1, 2, 3]) {
     const since = here.agent.events.length;
-    await page.goBack({ timeout: 5_000 });
+    await page.goBack();
     assert.match(page.url(), /kept\.html/);
     await page.locator('#count').click();
     for (const title of ['near', 'apart'])
@@ -215,7 +216,7 @@ test('going back to a page that the browser kept, also one from before tabctl', 
     const { result } = await browser.cdp(tab, 'Runtime.evaluate', params);
     assert.equal((result as { value?: unknown }).value, 'function/kept.html');
     assert.deepEqual(told(since, 'cut'), []);
-    await page.goForward({ timeout: 5_000 });
+    await page.goForward();
     assert.match(page.url(), /form\.html/, `turn ${turn}`);
   }
   const kept = here.site.of(name, 'shown').filter(({ more }) => more === true);
@@ -223,6 +224,30 @@ test('going back to a page that the browser kept, also one from before tabctl', 
   assert.equal(kept.length > 0, !VIVALDI, 'the browser kept the page');
   await browser.close(tab);
 });
+
+test(
+  'a frame that never answers the extension, as now and then the one inside a PDF: the page is read all the same',
+  LIMIT,
+  async () => {
+    const page = await here.agent.open(here.site.url('form.html'));
+    await page.evaluate(`document.body.append(document.createElement('iframe'))`);
+    const tab = here.agent.browser.tabOf(page);
+    await here.inExtension(`(async () => {
+    const { scripting, webNavigation } = chrome;
+    const [empty] = (await webNavigation.getAllFrames({ tabId: ${tab} })).filter(({ url }) => url === 'about:blank');
+    const run = (globalThis.run = scripting.executeScript);
+    scripting.executeScript = (what) =>
+      what.target.allFrames || what.target.frameIds?.includes(empty.frameId) ? new Promise(() => {}) : run.call(scripting, what);
+  })()`);
+    try {
+      const opened = here.agent.browser.openClosed(page.mainFrame(), 200).then(() => 'read');
+      assert.equal(await Promise.race([opened, sleep(10_000, 'waits for ever')]), 'read');
+    } finally {
+      await here.inExtension('void (chrome.scripting.executeScript = globalThis.run)');
+    }
+    await page.close();
+  },
+);
 
 test('an address where nobody answers', LIMIT, async () => {
   const page = await here.agent.open(here.site.url('form.html'));

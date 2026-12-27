@@ -1,4 +1,5 @@
 // Tabs that nobody uses are closed. Who comes back to one gets its page again, and the script does not run.
+import { SLOWER } from '../../harness/patience.ts';
 import type { Said } from '../support/agent.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
@@ -7,7 +8,7 @@ import { sleep, until } from '../support/wait.ts';
 import { numberOf } from '../support/witness.ts';
 
 /** About five seconds, instead of two hours. */
-const SOON = 0.0015;
+const SOON = 0.0015 * SLOWER;
 const gone = (t: Test, tab: string) => until(`${tab} to close`, async () => !(await t.witness.tab(tab)), 60_000, 300);
 /** The other tab that an answer names. */
 const newName = (r: Said, old: string) =>
@@ -95,7 +96,9 @@ export const unusedTabs = set('unused-tabs', {
         await gone(t, second);
         const back = await t.run(`return 'RAN IT'`, { tab: r.tab });
         t.hasNot(back.rest, /RAN IT/, 'no script runs');
-        const open = await visible(t);
+        // The answer does not wait for a page that takes long, and until then the tab has no address.
+        const some = async () => ((await visible(t)).length > 0 ? visible(t) : null);
+        const open = await until('its page', some).catch(() => []);
         t.is(open.length === 1 && back.told.includes(String(open[0]?.id)), 'the message names the newest', {
           told: back.told,
           open,

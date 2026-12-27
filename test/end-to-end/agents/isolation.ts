@@ -36,7 +36,7 @@ async function meanwhile(t: Test, setUp: string): Promise<{ mine: Seen; others: 
   const early = await b.ask({ code: go('early') });
   const person = await t.witness.open(t.page('/probe', { who: 'person' }), { active: false });
   const running = a.ask({ code: `${setUp}; ${go('mine')} await sleep(4000); return 'A ended'` });
-  await until('the tab of A', () => probes(t).some((x) => x.who === 'mine'), 20_000).catch(() => undefined);
+  await until('the tab of A', () => probes(t).some((x) => x.who === 'mine')).catch(() => undefined);
   await Promise.all([
     b.ask({ code: `await page.click('#go'); await sleep(300)`, tab: early.tab }),
     b.ask({ code: go('late') }),
@@ -275,7 +275,8 @@ export const isolation = set('isolation', {
       );
       t.is(!r.ok, 'it is refused', r.text);
       t.has(r.text, /page|tab/i, 'with a reason');
-      await t.run(`await page.click('#go'); await page.reload(); await page.click('#go'); await sleep(300)`, {
+      const goes = `await Promise.all([page.waitForResponse(/data/), page.click('#go')]); await sleep(300)`;
+      await t.run(`${goes}; await page.reload(); await page.click('#go'); await sleep(300)`, {
         tab: other.tab,
       });
       t.is(probes(t).length === 2 && probes(t).every(untouched), 'another tab has the real year', probes(t));

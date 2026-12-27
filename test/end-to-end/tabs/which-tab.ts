@@ -1,6 +1,7 @@
 // A script acts in the tab it was given and in no other, also among ten tabs with the same page. Each load of a page
 // has a token of its own.
 import { check, field, js, set } from '../support/checks.ts';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { page } from '../support/site/kit.ts';
 import { until } from '../support/wait.ts';
 import { numberOf } from '../support/witness.ts';
@@ -102,7 +103,7 @@ export const whichTab = set('which-tab', {
     check('a page that opens another tab: the script can wait for it to load', async (t) => {
       const r = await t.run(`await page.goto(${js(t.page('/opens', { n: 1 }))});
         const [p] = await Promise.all([page.waitForEvent('popup'), page.click('#link')]);
-        await p.waitForLoadState('load', { timeout: 8000 }); return p.title()`);
+        await p.waitForLoadState('load', { timeout: ${PATIENCE_MS} }); return p.title()`);
       t.has(r.rest, /Plain/, 'it has loaded');
     }),
     check(

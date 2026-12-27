@@ -3,7 +3,9 @@ import type { TabId } from '../src/shared/names.ts';
 import { onlyLeadsToApp } from './apps.ts';
 import * as certificates from './certificates.ts';
 import { guard, rest } from './frames.ts';
+import { mayOpen } from './moves.ts';
 import { tell } from './port.ts';
+import { closesPrint, hearsPrint } from './prints.ts';
 import * as requests from './requests.ts';
 import { isRefused, post, send } from './send.ts';
 import { isMac, sizeOf } from './sizes.ts';
@@ -102,15 +104,21 @@ export async function attach(give: Ops['attach']['give']): Promise<Ops['attach']
   } finally {
     coming.delete(tab);
   }
-  if (!light) {
-    hold(tab, as);
-    if (!before || before === 'light') stops.watch(tab, isUsed(tab));
-    stops.use(tab, isUsed(tab), mark);
-    if (!before) await giveSize(tab);
-    if (!before) await unmark(tab, (expression) => send({ tabId: tab }, 'Runtime.evaluate', { expression }));
-    void (as === 'nothing' ? rest(tab) : guard(tab));
-  } else if (!before) hold(tab, 'light');
-  return { target: await targetOf(tab) };
+  try {
+    if (!light) {
+      hold(tab, as);
+      if (!before || before === 'light') stops.watch(tab, isUsed(tab));
+      stops.use(tab, isUsed(tab), mark);
+      if (!before) await giveSize(tab);
+      if (!before) await unmark(tab, (expression) => send({ tabId: tab }, 'Runtime.evaluate', { expression }));
+      void (as === 'nothing' ? rest(tab) : guard(tab));
+    } else if (!before) hold(tab, 'light');
+    return { target: await targetOf(tab) };
+  } catch (error) {
+    // The browser can tell that a connection ended before it answers that it was made. The next try has to make it anew.
+    if (String(error).includes('Debugger is not attached')) letGo(tab);
+    throw error;
+  }
 }
 
 async function targetOf(tab: number): Promise<string> {
@@ -121,6 +129,7 @@ async function targetOf(tab: number): Promise<string> {
 function letGo(tab: number): void {
   hold(tab, null);
   chosen.delete(tab);
+  framed.delete(tab);
   stops.forget(tab);
 }
 
@@ -145,10 +154,39 @@ export async function ready(tab: TabId): Promise<void> {
   await stops.before(tab, 'Input.', {});
 }
 
-export async function command({ tab, session, method, params }: Ops['cdp']['give']): Promise<object | undefined> {
+/** When a frame that runs in a process of its own last came into a tab, or got another page. */
+const framed = new Map<number, number>();
+const PRINTS_MS = 1_000;
+/** A page of a thousand sheets takes a minute. */
+const PRINTED_MS = 90_000;
+/**
+ * With such a frame, Vivaldi now and then never finishes a PDF on a slow computer, and none after it in that tab. Right
+ * after the frame came it was 5 in 530, and a second later 1 in 1,400.
+ */
+async function prints<T>(tab: number, run: () => Promise<T>): Promise<T> {
+  for (let tries = 0; tries < 5; tries++) {
+    const left = (framed.get(tab) ?? 0) + PRINTS_MS - Date.now();
+    if (left <= 0) break;
+    await new Promise((next) => setTimeout(next, left));
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const never = new Promise<never>((_, fail) => {
+    const why = 'The browser does not finish this PDF, and makes no other one in this tab. Open the page in a new tab';
+    timer = setTimeout(() => fail(Error(why)), PRINTED_MS);
+  });
+  return Promise.race([run(), never]).finally(() => clearTimeout(timer));
+}
+
+export async function command(give: Ops['cdp']['give']): Promise<object | undefined> {
+  const { tab, session, method, params, notAfter = Infinity } = give;
+  if (Date.now() > notAfter) throw Error('tooLate');
   const first = method.startsWith('Input.') ? null : stops.before(tab, method, params);
   if (first) await first;
-  const answer = await send(session ? { tabId: tab, sessionId: session } : { tabId: tab }, method, params);
+  if ('userGesture' in params && params['userGesture'] === true) await mayOpen(tab);
+  if (isUsed(tab)) closesPrint(method, params);
+  const goes = (): Promise<object | undefined> =>
+    send(session ? { tabId: tab, sessionId: session } : { tabId: tab }, method, params);
+  const answer = await (method === 'Page.printToPDF' ? prints(tab, goes) : goes());
   if (method === 'Emulation.setDeviceMetricsOverride') chosen.add(tab);
   if (method === 'Emulation.clearDeviceMetricsOverride') {
     chosen.delete(tab);
@@ -209,8 +247,14 @@ async function adopt(tab: TabId, opener: TabId, url: string): Promise<boolean> {
 export function listen(adopted: (tab: number) => void): void {
   chrome.debugger.onEvent.addListener((source, method, params) => {
     if (source.tabId === undefined) return;
+    const { targetInfo } = (params ?? {}) as { targetInfo?: { type: string } };
+    if (targetInfo?.type === 'iframe' || (source.sessionId && method === 'Page.frameNavigated'))
+      framed.set(source.tabId, Date.now());
     if (stops.hears(source.tabId, source.sessionId, method, params)) return;
-    if (isUsed(source.tabId)) certificates.hears(source.tabId, method, params);
+    if (isUsed(source.tabId)) {
+      certificates.hears(source.tabId, method, params);
+      hearsPrint(method, params);
+    }
     if (method === 'Network.requestWillBeSent') requests.hears(source.tabId, params ?? {});
     tell({
       on: 'cdp',

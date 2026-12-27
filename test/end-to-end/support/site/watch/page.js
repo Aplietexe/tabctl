@@ -55,6 +55,12 @@
       next(step);
       setTimeout(() => done(n), ms * 3);
     });
+  /** The best of up to four times: while the computer has no time for a page in front, it looks like one behind. */
+  const most = async (next) => {
+    let n = 0;
+    for (let i = 0; i < 4 && n <= 10; i++) n = Math.max(n, await rate(next));
+    return n;
+  };
   const bucket = (n) => (n > 10 ? 'as in a tab in front' : `only ${n} in half a second`);
 
   const MEDIA = [
@@ -124,8 +130,8 @@
     found.focused = String(document.hasFocus());
     found.used = String(navigator.userActivation.hasBeenActive);
     const [drawing, timers, idle] = await Promise.all([
-      rate((next) => requestAnimationFrame(next)),
-      rate((next) => setTimeout(() => next(), 10)),
+      most((next) => requestAnimationFrame(next)),
+      most((next) => setTimeout(() => next(), 10)),
       rate((next) => requestIdleCallback(next)),
     ]);
     Object.assign(found, {

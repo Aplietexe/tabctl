@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import http, { type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
+import { PATIENCE_MS } from '../../../harness/patience.ts';
+import { note } from '../../../harness/record.ts';
 import { until, word } from '../wait.ts';
 import { COMMON, whole, type Page } from './kit.ts';
 
@@ -133,7 +135,10 @@ export class Site {
     };
     res.on('finish', () => (hit.end = 'answered'));
     res.on('close', () => (hit.end = hit.end === 'answered' ? 'answered' : 'cut'));
-    if (hit.path !== '/-/tell') this.hits.push(hit);
+    if (hit.path !== '/-/tell') {
+      this.hits.push(hit);
+      note('site', `${hit.method} ${hit.host}${q.url}`);
+    }
     const parts: Buffer[] = [];
     try {
       for await (const part of q) parts.push(Buffer.from(part));
@@ -161,6 +166,7 @@ export class Site {
     res.end();
     const x: unknown = JSON.parse(hit.body.toString() || 'null');
     if (typeof x !== 'object' || x === null || !('what' in x) || !('token' in x) || !('n' in x)) return;
+    note('page', `${hit.k} says ${hit.body.toString()}`);
     this.told.push({
       at: Date.now(),
       k: hit.k,
@@ -173,7 +179,7 @@ export class Site {
     });
   }
 
-  untilTold(k: string, what: string, within = 10_000): Promise<Told> {
+  untilTold(k: string, what: string, within = PATIENCE_MS): Promise<Told> {
     return until(`the page to report "${what}"`, () => this.told.find((t) => t.k === k && t.what === what), within);
   }
 }

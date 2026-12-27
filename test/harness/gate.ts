@@ -3,22 +3,28 @@
 // what started it to know its browser again.
 //
 // It passes every message on in both directions, writes each into a log, and does with some of them what a test orders:
-// hold, drop or delay them, or cut the line. The product has no code for this.
-import { appendFileSync, createReadStream, createWriteStream, readFileSync } from 'node:fs';
-import { createConnection, type Socket } from 'node:net';
+// hold, drop or delay them, or cut the line. It can also be as slow as a busy computer (slow.ts). The product has no code for
+// any of this.
+import { appendFileSync, openSync, readFileSync } from 'node:fs';
+import { createConnection, Socket } from 'node:net';
 import type { Readable, Writable } from 'node:stream';
 import { createInterface } from 'node:readline';
 import { Frames, frame } from '../../src/program/framing.ts';
 import type { ToExtension, ToProgram } from '../../src/shared/channel.ts';
+import { slowness } from './slow.ts';
 
 export interface GateConfig {
   /** Where the test listens for gates. */
   readonly port: number;
   readonly log: string;
+  /** What decides which messages are late. Without it none is. */
+  readonly slow?: number;
+  /** The longest that one of them may be late, in ms. */
+  readonly lateAtMost?: number | undefined;
 }
 
-/** `gate`: one for each program that the browser starts. */
-export type Entry = { readonly t: number; readonly gate: number } & (
+/** `gate`: one for each program that the browser starts. `late`: it was passed on so many ms later. */
+export type Entry = { readonly t: number; readonly gate: number; readonly late?: number } & (
   | { readonly to: 'program'; readonly message: ToProgram }
   | { readonly to: 'extension'; readonly message: ToExtension }
 );
@@ -66,9 +72,21 @@ function about(entry: Entry): Match {
 const fits = (match: Match, what: Match): boolean =>
   (Object.keys(match) as (keyof Match)[]).every((key) => match[key] === what[key]);
 
-function pass(entry: Entry, on: () => void): void {
-  appendFileSync(config.log, `${JSON.stringify(entry)}\n`);
+const lateness = config.slow === undefined ? undefined : slowness(config.slow, config.lateAtMost);
+/** What waits in each direction. */
+const lines = { program: Promise.resolve(), extension: Promise.resolve() };
+
+function pass(entry: Entry, go: () => void): void {
   const what = about(entry);
+  const late = lateness?.(`${entry.to} ${what.method ?? what.event ?? what.op}`, entry.t) ?? 0;
+  appendFileSync(config.log, `${JSON.stringify(late ? { ...entry, late } : entry)}\n`);
+  const on = (): void => {
+    if (!lateness) return go();
+    const until = Date.now() + late;
+    lines[entry.to] = lines[entry.to]
+      .then(() => new Promise<void>((next) => setTimeout(next, Math.max(0, until - Date.now()))))
+      .then(go);
+  };
   const caught = rules.find(({ rule, left }) => left > 0 && fits(rule.match, what));
   if (!caught) return on();
   caught.left--;
@@ -90,7 +108,8 @@ function connect(input: Readable, output: Writable): void {
       for (const text of frames.push(piece))
         pass({ t: Date.now(), gate: process.pid, to, message: JSON.parse(text) } as Entry, () => on.write(frame(text)));
     });
-    from.on('end', () => process.exit(0));
+    // What was sent before arrives, however late it is.
+    from.on('end', () => void lines[to].then(() => process.exit(0)));
     from.on('error', () => process.exit(1));
   }
 }
@@ -114,8 +133,12 @@ createInterface(test).on('line', (line) => {
 });
 
 const [, , , toProgram, fromProgram] = process.argv;
-if (toProgram && fromProgram) connect(createReadStream(fromProgram), createWriteStream(toProgram));
-else {
+if (toProgram && fromProgram) {
+  // In the order in which the other side opens them: each waits for the other. As sockets, because a stream of a file has a
+  // thread that waits in it, and then this process could not end when the browser is gone.
+  const [output, input] = [openSync(toProgram, 'w'), openSync(fromProgram, 'r')];
+  connect(new Socket({ fd: input, writable: false }), new Socket({ fd: output, readable: false }));
+} else {
   const line = toTest();
   line.write(`${JSON.stringify({ program: process.pid })}\n`);
   connect(line, line);

@@ -131,7 +131,7 @@ export class Watched {
 
   async #sight(k: string, where: Where, label: string): Promise<Sight> {
     this.#orders.set(`${k} ${where}`, label);
-    return until(`the watched ${where} to report "${label}"`, () => this.#sights.get(`${k} ${where} ${label}`), 20_000);
+    return until(`the watched ${where} to report "${label}"`, () => this.#sights.get(`${k} ${where} ${label}`));
   }
   async see(k: string, label: string): Promise<Record<Where, Sight>> {
     const [page, frame] = await Promise.all(WHERE.map((w) => this.#sight(k, w, label)));

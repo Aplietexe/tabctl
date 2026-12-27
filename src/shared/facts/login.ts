@@ -11,6 +11,8 @@ export type LoginFact = { readonly about: 'login'; readonly site: string } & (
       readonly next: AfterLogin;
     }
   | { readonly is: 'no field' }
+  /** It shows a question, computes something, or the browser keeps cutting the connection to it. */
+  | { readonly is: 'no answer' }
   | { readonly is: 'not secure'; readonly address: string }
   /** The browser warned of something that came into the tab, and the script or the person went on. */
   | { readonly is: 'went past a warning'; readonly address: string }
@@ -53,6 +55,8 @@ export function sayLogin(fact: LoginFact): readonly Draft[] {
       return [
         line`Nothing was filled in for ${site}: the page shows no field for a user name or password that belongs to that site.`,
       ];
+    case 'no answer':
+      return [line`Nothing was filled in for ${site}: the page did not answer, so its fields are not known.`];
     case 'not secure':
       return [
         line`Nothing was filled in: ${new Address(fact.address)} is not a secure page of ${site}, and a saved login only goes to the site it was saved for.`,

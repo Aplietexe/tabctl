@@ -20,7 +20,7 @@ const two = (t: Test): Promise<Two> =>
   (both ??= (async () => {
     const { witness, browser } = await t.bench.startProfile('Work', t.page('/person'));
     const at = (profile: string) => `here/${t.kind}/${profile}`;
-    await until('the second profile', async () => (await t.run('return 1', { on: at('Work') })).ok, 20_000, 500);
+    await until('the second profile', async () => (await t.run('return 1', { on: at('Work') })).ok, undefined, 500);
     return { main: at('Main'), work: at('Work'), witness, browser };
   })());
 
@@ -133,7 +133,12 @@ export const profiles = set('profiles', {
         await rename(t.witness, t, 'Renamed');
         const names = path.join(t.bench.browser.settings.folder, 'Local State');
         // A program that starts before that still sees the old name.
-        await until('the browser to write it down', () => readFileSync(names, 'utf8').includes('Renamed'), 20_000, 400);
+        await until(
+          'the browser to write it down',
+          () => readFileSync(names, 'utf8').includes('Renamed'),
+          undefined,
+          400,
+        );
         const old = await t.run(cookie, { tab: mine.tab });
         t.has(old.rest, /who=/, 'the old name');
         // The program may look at names only when it starts.

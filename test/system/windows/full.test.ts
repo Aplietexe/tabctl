@@ -1,8 +1,10 @@
 // Pages that want to fill the screen. Nobody looks at them, and what the person looks at has to stay where it is.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
+import { SLOWER } from '../../harness/patience.ts';
 import { LIMIT, VIVALDI, windowsWorld } from './start.ts';
 
 const here = windowsWorld();
@@ -16,10 +18,15 @@ const windows = async (): Promise<string> =>
         ({ id, focused, state, front: tabs.find(({ active }) => active)?.url })))`,
     ),
   );
+/** Not before the person's window, the first one, is in front again: the check before this one can have taken that from it. */
+async function asTheyAre(): Promise<string> {
+  let now = '';
+  await until("the person's window is in front", async () => /^[^}]*"focused":true/.test((now = await windows())));
+  return now;
+}
 /** The page is told no `times`, and the windows are again as they were. */
 async function refused(page: Page, does: () => Promise<unknown>, times = 1): Promise<void> {
-  const before = await windows();
-  assert.match(before, /"focused":true/);
+  const before = await asTheyAre();
   await does();
   await here.fact(page, 'no full screen', times);
   assert.equal(await page.evaluate(() => document.fullscreenElement), null);
@@ -79,6 +86,8 @@ for (const framed of [false, true])
 async function inFront(path: string): Promise<Page> {
   const page = await here.agent.open(here.site.url(path));
   await here.inExtension(`chrome.tabs.update(${here.tabOf(page)}, { active: true }).then(() => 0)`);
+  // Whoever goes to a tab themselves does not press anything in it sooner.
+  await sleep(500 * SLOWER);
   return page;
 }
 
@@ -114,7 +123,7 @@ const FILLS = { ...LIMIT, skip: VIVALDI && 'Vivaldi always refuses, as the check
 test('there Chrome fills only the tab, or refuses, and nothing else changes', FILLS, async () => {
   const name = here.name();
   const page = await inFront(`windows/full.html?page=${name}`);
-  const before = await windows();
+  const before = await asTheyAre();
   await page.locator('#full').click();
   const { more } = await here.site.wait(name, 'got');
   const { full } = more as { full: boolean };
@@ -126,11 +135,13 @@ test('there Chrome fills only the tab, or refuses, and nothing else changes', FI
   await page.close();
 });
 
-for (const size of ['normal', 'maximized'])
-  test(`a tab of the person, behind in a ${size} window`, LIMIT, async () => {
+for (const size of ['normal', 'maximized']) {
+  const isLost = size === 'maximized' && VIVALDI && process.platform === 'darwin';
+  const skip = isLost && 'There Vivaldi gives a maximized window another size after that, also by hand.';
+  test(`a tab of the person, behind in a ${size} window`, { ...LIMIT, skip }, async () => {
     const resize = (state: string): Promise<unknown> =>
       here.inExtension(
-        `chrome.windows.getAll().then((all) => chrome.windows.update(all.find(({ focused }) => focused).id, { state: '${state}' })).then(() => 0)`,
+        `chrome.windows.getAll().then(([theirs]) => chrome.windows.update(theirs.id, { state: '${state}' })).then(() => 0)`,
       );
     await resize(size);
     const name = here.name();
@@ -140,3 +151,4 @@ for (const size of ['normal', 'maximized'])
     await here.inExtension(`chrome.tabs.remove(${tab}).then(() => 0)`);
     await resize('normal');
   });
+}

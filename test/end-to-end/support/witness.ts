@@ -65,7 +65,7 @@ export class Witness {
   async open(url: string, { active = true, windowId }: { active?: boolean; windowId?: number } = {}): Promise<number> {
     const give = JSON.stringify({ url, active, ...(windowId !== undefined && { windowId }) });
     const id = Number(await this.browser(`chrome.tabs.create(${give}).then((t) => t.id)`));
-    await until(`${url} to load`, async () => (await this.tab(id))?.status === 'complete', 20_000);
+    await until(`${url} to load`, async () => (await this.tab(id))?.status === 'complete');
     return id;
   }
 

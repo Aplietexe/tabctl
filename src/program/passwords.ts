@@ -19,16 +19,25 @@ const PATIENCE = 10_000;
 const SHORT = 1_000;
 const OTHERS = 500;
 
+/** Those that did not answer the last time, such as an advertisement that hangs. They hold up nobody again. */
+const stuck = new WeakSet<Frame>();
+
 /**
  * After a call that ran in one of these frames, and before its script gets what it gave. It takes a millisecond, and 5 in
- * a page of 20 000 elements. Fails when the frame does not answer. Of several, the one that is meant has just answered.
+ * a page of 20 000 elements. Fails when the frame does not answer. Of several it is not known which one was meant.
  */
 export async function learnIn(around: Around, frames: readonly Frame[]): Promise<void> {
-  const patience = frames.length > 1 ? SHORT : PATIENCE;
+  const isOne = frames.length === 1;
   const learned = await Promise.all(
-    frames.map((frame) => learnFrom(around, frame, patience, frames.length > 1 ? null : 'around')),
+    frames.map(async (frame) => {
+      const patience = !isOne && stuck.has(frame) ? SHORT : PATIENCE;
+      const isLearned = await learnFrom(around, frame, patience, isOne ? 'around' : null);
+      if (isLearned) stuck.delete(frame);
+      else stuck.add(frame);
+      return isLearned;
+    }),
   );
-  if (patience === PATIENCE && learned.includes(false))
+  if (isOne && learned.includes(false))
     throw new Error(
       `The page did not answer for ${PATIENCE / 1000} s after this. What the call gave is held back: a password that is not known yet could be in it.`,
     );

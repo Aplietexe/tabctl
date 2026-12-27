@@ -1,5 +1,6 @@
 // What every page of the test site is made of.
 import type { Said } from '../agent.ts';
+import { PATIENCE_MS } from '../../../harness/patience.ts';
 import { js, type Test } from '../checks.ts';
 
 /** Runs in each page. `tell` reports to the page's own server, `say` also shows it on the page. */
@@ -63,5 +64,5 @@ export const COMMON: Readonly<Record<string, Page>> = {
 /** The page still answers, and a click still arrives in it. */
 export const AFTER = `<button id="after" onclick="tell('after')">After</button>`;
 export const press = (t: Test, path: string, id: string) =>
-  `await page.goto(${js(t.page(path))}); await page.click('#${id}'); await sleep(700); await page.click('#after', { timeout: 5000 })`;
+  `await page.goto(${js(t.page(path))}); await page.click('#${id}'); await sleep(700); await page.click('#after', { timeout: ${PATIENCE_MS} })`;
 export const goesOn = async (t: Test, r: Said) => t.is(await t.heard('after'), 'the tab works afterwards', r.text);

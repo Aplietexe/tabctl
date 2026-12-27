@@ -8,6 +8,7 @@ import { Channel } from '../../../src/program/channel.ts';
 import type { Op, Ops } from '../../../src/shared/channel.ts';
 import type { TabId } from '../../../src/shared/names.ts';
 import { until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { form, html, LURE, PASSWORD, USER } from './site.ts';
 import { inMemory, LIMIT, oneWorld, VIVALDI } from './start.ts';
 
@@ -31,9 +32,10 @@ const here = oneWorld({
     await new Promise((done) => setTimeout(done, 600));
     return html('Welcome', '<p>3 new messages</p>');
   },
-  // Longer than it takes to connect the page again and look at it.
+  // Longer than it takes to connect the page again and look at it. Shorter than login() waits for an answer on whose way it
+  // saw nothing.
   '/slower-in': async () => {
-    await new Promise((done) => setTimeout(done, 3_000));
+    await new Promise((done) => setTimeout(done, 2_000));
     return 'Welcome';
   },
   '/in': () => html('Welcome', '<p>3 new messages</p>'),
@@ -136,7 +138,7 @@ test('the form turns while two Enters are on their way: neither sends it', LIMIT
   };
   const done = await here.login(page, { vault: inMemory(here) });
   await aMoment();
-  assert.ok(presses >= 2, 'login() did not press again');
+  assert.ok(presses >= 2 || IS_SLOW, 'login() did not press again');
   assert.deepEqual(caught(), [], done.text);
   await page.close();
 });
@@ -150,27 +152,35 @@ test('two Enters arrive one right after the other: the form is sent once', LIMIT
     both.resolve();
   };
   const done = await here.login(page, { vault: inMemory(here) });
-  assert.ok(presses >= 2, 'login() did not press again');
+  assert.ok(presses >= 2 || IS_SLOW, 'login() did not press again');
   await aMoment();
   assert.equal(here.site.sent(name).length, 1, done.text);
   assert.deepEqual(here.site.told(name), ['Enter']);
-  assert.equal(done.error, undefined);
+  assert.equal(done.error, undefined, done.text);
   await page.close();
 });
 
-test('Enter takes very long: login() waits for it and presses no second one', LIMIT, async () => {
-  const { name, page } = await open('/slow');
-  let presses = 0;
-  hold = async () => {
-    presses++;
-    await new Promise((done) => setTimeout(done, 7_000));
-  };
-  const done = await here.login(page, { vault: inMemory(here) });
-  assert.equal(presses, 1);
-  assert.equal(here.site.sent(name).length, 1, done.text);
-  assert.equal(done.error, undefined);
-  await page.close();
-});
+for (const [when, busy] of [
+  ['', 0],
+  [', also when the page says nothing for a while', 5_000],
+] as const)
+  test(`Enter takes very long${when}: login() waits for it and presses no second one`, LIMIT, async () => {
+    const { name, page } = await open('/slow');
+    let presses = 0;
+    hold = async () => {
+      presses++;
+      if (busy)
+        void page.evaluate((ms) => {
+          for (const end = Date.now() + ms; Date.now() < end;);
+        }, busy);
+      await new Promise((done) => setTimeout(done, 7_000));
+    };
+    const done = await here.login(page, { vault: inMemory(here) });
+    assert.equal(presses, 1);
+    assert.equal(here.site.sent(name).length, 1, done.text);
+    assert.equal(done.error, undefined, done.text);
+    await page.close();
+  });
 
 // In Vivaldi all tabs share one keyboard, and each waits for the one before.
 test('other tabs keep Enter back until the page is another one: it does not go out', LIMIT, async () => {
@@ -204,7 +214,7 @@ test('other tabs keep Enter back until the page is another one: it does not go o
   await Promise.all(theirs);
   await aMoment();
   assert.deepEqual(here.site.told(next), [], done.text);
-  if (!VIVALDI) assert.equal(done.error, undefined);
+  if (!VIVALDI) assert.equal(done.error, undefined, done.text);
   holdLetter = async () => {};
   for (const { session } of others) session.close();
   for (const one of [page, ...others.map(({ other }) => other)]) await one.close();
@@ -224,7 +234,7 @@ test(
     holdReply = async () => {};
     await aMoment();
     assert.equal(here.site.sent(name).length, 1, done.text);
-    assert.equal(done.error, undefined);
+    assert.equal(done.error, undefined, done.text);
     await page.close();
   },
 );

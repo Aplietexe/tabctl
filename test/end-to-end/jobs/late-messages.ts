@@ -1,6 +1,7 @@
 // One message between the browser and the program comes late, or is the last one. Many runs meet such a moment only by
 // chance, so here it is made (test/harness/gate.ts).
 import { check, js, set, type Test } from '../support/checks.ts';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import { reply } from '../support/site/server.ts';
 import { sleep, until } from '../support/wait.ts';
@@ -27,7 +28,7 @@ async function begin(t: Test, tab: string, code: string) {
 const textOf = (said: string | { readonly text: string }): string => (typeof said === 'string' ? said : said.text);
 
 export const lateMessages = set('late-messages', {
-  options: { atOnce: 1, gate: true },
+  options: { atOnce: 1 },
   pages: {
     '/shop': page(
       'Shop',
@@ -97,7 +98,7 @@ export const lateMessages = set('late-messages', {
         const { answer } = await begin(
           t,
           tab,
-          `for (;;) { await page.click('#go', { timeout: 5000 }); await sleep(20) }`,
+          `for (;;) { await page.click('#go', { timeout: ${PATIENCE_MS} }); await sleep(20) }`,
         );
         await until('some clicks', () => t.told('bought').length > 2);
         await t.witness.browser(`chrome.tabs.remove(${number}).then(() => 0)`);

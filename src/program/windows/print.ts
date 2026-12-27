@@ -17,13 +17,18 @@ import { type Copy, pdfOf } from './paper.ts';
 
 /** On a computer with much to do, the browser's print window takes some seconds to appear. */
 const PATIENCE = 30_000;
+/**
+ * A tab that prints again so soon holds up nobody, or a page that prints over and over takes the clicks of all others. Its
+ * window lay over its own tab only: with clicks in another one all the time, none of them was lost in 550 such prints.
+ */
+const AGAIN_MS = 5_000;
 
 export class Prints {
   readonly #around: Around;
   readonly #busy: Busy;
   readonly #work = new Map<TabId, Promise<void>>();
-  /** The last window that was closed in a tab. Whoever printed before that was in it. `next`: the page prints again. */
-  readonly #closed = new Map<TabId, { readonly at: number; readonly next: PromiseWithResolvers<true> }>();
+  /** When the last window in a tab was closed. Whoever printed before that was in it. */
+  readonly #closed = new Map<TabId, number>();
   readonly #count = new WeakMap<Script, number>();
 
   constructor(around: Around, busy: Busy) {
@@ -36,13 +41,11 @@ export class Prints {
    * frames that are printed say so, some of them only when they are asked. `at`: when, by the clock of this computer.
    */
   heard(tab: TabId, where: World, at: number): void {
-    const closed = this.#closed.get(tab);
-    if (closed && at > closed.at) closed.next.resolve(true);
     const script = this.#around.userOf(tab);
     const before = this.#work.get(tab);
     // It fails when the tab closes, and then nothing stands still any more.
     const over = Promise.resolve(before).then(() => this.#print(tab, where, at).catch(() => undefined));
-    this.#around.browser.prints(over);
+    this.#around.browser.prints(at - (this.#closed.get(tab) ?? 0) < AGAIN_MS ? undefined : over);
     const work = over.then((printed) => {
       if (!printed || !script) return;
       if (this.#around.isSecret(tab))
@@ -59,18 +62,29 @@ export class Prints {
   }
 
   async #print(tab: TabId, where: World, at: number): Promise<Copy | undefined> {
-    if (at <= (this.#closed.get(tab)?.at ?? 0)) return undefined;
+    if (at <= (this.#closed.get(tab) ?? 0)) return undefined;
     const { browser } = this.#around;
-    const goesOn = this.#goesOn(tab, where);
-    if (!(await this.#hasWindow(goesOn))) return undefined;
+    const itGoesOn = this.#goesOn(tab, where);
+    if (!(await this.#hasWindow(itGoesOn))) return undefined;
+    // Only now, or the page may begin to print after the question. Some frames say so before the page around them, or while
+    // it prints the next time, and the paper has all of the page.
+    const top = await topWorld(browser, tab);
+    const isAll = await inside(browser, tab, top, 'globalThis.tabctlPrints === true').catch(() => false);
+    const from = isAll ? top : where;
+    const goesOn = isAll ? this.#goesOn(tab, top) : itGoesOn;
     const { url } = await topFrame(browser, tab);
+    // It fails when the document is gone.
+    const printed = (): Promise<unknown> =>
+      inside(browser, tab, from, 'globalThis.tabctlPrinted ?? 0').catch(() => 'gone');
+    const before = await printed();
+    const isOver = async (ms: number): Promise<boolean> =>
+      (await soon(ms, goesOn)) === true || (await printed()) !== before;
     // Whatever goes wrong with the copy, the page has to go on.
-    const html = await inside(browser, tab, where, `(${String(copy)})()`).catch(() => '');
+    const html = await inside(browser, tab, from, `(${String(copy)})()`).catch(() => '');
     // It was only busy, and the window is another page's.
     if (await soon(100, goesOn)) return undefined;
-    const next = Promise.withResolvers<true>();
-    this.#closed.set(tab, { at: Date.now(), next });
-    await this.#close(tab, Promise.race([goesOn, next.promise])).catch(() => {});
+    this.#closed.set(tab, Date.now());
+    await this.#close(tab, top, isOver).catch(() => {});
     return { html: typeof html === 'string' ? html : '', url };
   }
 
@@ -93,18 +107,20 @@ export class Prints {
 
   /**
    * A move of the tab's history to where it already is closes the window, and is nothing to the page: address, history
-   * and scroll position stay. Until the window is ready for it, nothing happens.
+   * and scroll position stay. Until the window is ready for it, nothing happens, or the browser opens another one for the
+   * same print. A page that prints again at once never goes on, but it hears that the print before is over.
    */
-  async #close(tab: TabId, over: Promise<true>): Promise<void> {
+  async #close(tab: TabId, top: World, isOver: (ms: number) => Promise<boolean>): Promise<void> {
     const { browser } = this.#around;
-    const top = await topWorld(browser, tab);
     const move = `globalThis.tabctlMoves ? tabctlMoves() : history.replaceState(history.state, '')`;
+    const { currentIndex, entries } = await command(browser, tab, null, 'Page.getNavigationHistory');
+    const entry = (entries as { id: number }[])[Number(currentIndex)]!;
     for (const end = Date.now() + PATIENCE; Date.now() < end;) {
       await inside(browser, tab, top, move).catch(() => {});
-      const { currentIndex, entries } = await command(browser, tab, null, 'Page.getNavigationHistory');
-      const entry = Array.isArray(entries) ? (entries as { id: number }[])[Number(currentIndex)] : undefined;
-      if (entry) await command(browser, tab, null, 'Page.navigateToHistoryEntry', { entryId: entry.id });
-      if (await soon(400, over)) break;
+      // The try before may have closed it only now, and the page's next window was not copied yet.
+      if (await isOver(0)) return;
+      await command(browser, tab, null, 'Page.navigateToHistoryEntry', { entryId: entry.id });
+      for (const again = Date.now() + 400; Date.now() < again;) if (await isOver(50)) return;
     }
   }
 

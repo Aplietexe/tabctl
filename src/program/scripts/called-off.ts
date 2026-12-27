@@ -93,7 +93,7 @@ export class CalledOff {
         if (needsInput(one) && tab !== undefined && !others) this.#browser.callOffInput(tab);
         // What has come into the tab goes on loading. What is only on its way would come when somebody else has the tab.
         if (does === 'loads' && ends.aborted && tab !== undefined && this.#requests.documentOf(page) === document)
-          await this.#browser.cdp(tab, 'Page.stopLoading').catch(() => {});
+          await this.#browser.stopLoading(tab).catch(() => {});
         if (ends.aborted) throw ends.reason;
         if (!signal.aborted) throw await this.#withReason(one, error);
         // The script goes on once the tab does, or what it does next would be called off too.

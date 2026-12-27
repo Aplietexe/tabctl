@@ -38,6 +38,7 @@ const shown = (of: Look, more: Partial<Shown> = {}): Shown => ({
   places: of.origins.every(may) ? [{ look: of }] : [],
   quietMs: 60_000,
   isBusy: false,
+  isSilent: false,
   ...more,
 });
 const NOTHING: Progress = { filled: new Set(), sent: new Set(), before: undefined, addresses: new Set() };
@@ -98,14 +99,25 @@ const onlyUser = after('user name');
 type Row = readonly [why: string, now: Shown, progress: Progress, waited: number, is: string | undefined];
 const outcomes: readonly Row[] = [
   ['nothing to fill in', shown(look([])), NOTHING, 3_500, 'no field'],
+  ['no answer yet', shown(look([]), { top: undefined, places: [], isSilent: true }), NOTHING, 11_000, undefined],
+  ['never an answer', shown(look([]), { top: undefined, places: [], isSilent: true }), NOTHING, 21_000, 'no answer'],
+  ['a frame does not answer: the fields can be in it', shown(look([]), { isSilent: true }), NOTHING, 11_000, undefined],
+  ['a frame never answers', shown(look([]), { isSilent: true }), NOTHING, 21_000, 'no answer'],
   ['nothing yet', shown(look([]), { quietMs: 500 }), NOTHING, 500, undefined],
   ['inside', shown(look([], { document: 'second' })), both, 2_000, 'asks no more'],
   ['inside, but it still changes', shown(look([]), { quietMs: 200 }), both, 2_000, undefined],
   ['its server has not answered yet', shown(look([]), { isBusy: true }), both, 2_000, undefined],
   ['its server never answers', shown(look([]), { isBusy: true }), both, 16_000, 'not known'],
-  ['the page never answers', shown(look([]), { top: undefined, places: [], isBusy: true }), both, 16_000, 'not known'],
+  [
+    'the page never answers',
+    shown(look([]), { top: undefined, places: [], isSilent: true }),
+    both,
+    16_000,
+    'not known',
+  ],
   ['the same password again', shown(look([PASSWORD], { document: 'second' })), both, 2_000, 'still asks'],
   ['the code again', shown(look([CODE], { document: 'second' })), after('password', 'code'), 2_000, 'still asks'],
+  ['it stood still for long before Enter, and may still answer', shown(look([PASSWORD])), both, 700, undefined],
   ['the user name again', shown(look([USER])), onlyUser, 4_000, 'still asks'],
   ['no password came', shown(look([])), onlyUser, 6_000, 'asks no more'],
   ['a password may still come', shown(look([]), { quietMs: 2_000 }), onlyUser, 2_000, undefined],

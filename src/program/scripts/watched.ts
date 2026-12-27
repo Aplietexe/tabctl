@@ -9,12 +9,13 @@ import { own } from './own-methods.ts';
 import type { Hands } from './own.ts';
 import type { Script } from './script.ts';
 import { within } from '../within.ts';
+import { withoutValues } from './typed.ts';
 
 const CLICKS = /\.(click|submit|requestSubmit|reset|dispatchEvent|focus|blur)\s*\(/;
 
 /** What can put a password into a field without a key, or bring one out of it that nobody typed. So does code. */
 const FIELDS = /^(setContent|addScriptTag|inputValue|getAttribute|innerHTML|content|ariaSnapshot(JSON)?|jsonValue)$/;
-/** After an error the page may not answer any more, and that is known by then. */
+/** After an error the page may not answer any more. Then its values are left out of what Playwright says. */
 const AFTER_ERROR = 1_000;
 
 const inTable = (real: object, name: string): Means | undefined => meaningOf(kindOf(real), name);
@@ -60,20 +61,30 @@ export function watched(script: Script, hands: Hands, call: Call, run: () => unk
   // A script that was stopped hears nothing any more, and one that has ended only that.
   const { stopped } = script;
   const learn = (): Promise<void> => hands.learn(framesAround(real));
+  const mustLearn = (): Promise<void> =>
+    learn().catch((error: unknown) => {
+      if (stopped.aborted) return;
+      // The line of the script that is quoted can have it too.
+      for (const text of textsIn(given)) script.typed.add(text);
+      throw error;
+    });
   return brings.then(
     async (brought) => {
-      if (!isCode && !FIELDS.test(name)) return brought;
-      await learn().catch((error: unknown) => {
-        if (stopped.aborted) return;
-        // The line of the script that is quoted can have it too.
-        for (const text of textsIn(given)) script.typed.add(text);
-        throw error;
-      });
+      if (isCode || FIELDS.test(name)) await mustLearn();
       return brought;
     },
     async (error: unknown) => {
-      // It says what the element looks like, whatever was to be done with it.
-      if (!stopped.aborted && !script.isOfEnd(error)) await within(AFTER_ERROR, learn());
+      if (stopped.aborted || script.isOfEnd(error)) throw error;
+      // What code of the page throws can be anything that it has read.
+      if (isCode && !(error instanceof Error && error.name === 'TimeoutError')) await mustLearn();
+      // Playwright says what the element looks like, whatever was to be done with it.
+      else if (
+        !(await within(
+          AFTER_ERROR,
+          learn().then(() => true),
+        ))
+      )
+        throw withoutValues(error);
       throw error;
     },
   );

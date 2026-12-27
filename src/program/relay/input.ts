@@ -143,6 +143,8 @@ export class Input {
   readonly #awake = new WeakSet<Line>();
   readonly #pressed = new Map<Line, { readonly letGo: () => void; readonly over: Promise<void> }>();
   readonly #coming = new WeakMap<Line, Coming>();
+  /** In which connection the extension last had its stops in the page. They go with it. */
+  readonly #stopped = new WeakMap<Line, string>();
   readonly #held = new Set<Promise<unknown>>();
   /** Where the mouse is, and in which document it went there. */
   readonly #over = new WeakMap<Line, { readonly way: Way; readonly world: number | undefined }>();
@@ -166,10 +168,11 @@ export class Input {
   /**
    * A page stands in the browser's print window until then. In Vivaldi that takes the input of all tabs in some cases: the
    * window of one that was opened a moment ago can lie over all of them, and what they are given is thrown away.
+   * Undefined: it lies over its own tab only.
    */
-  prints(until: Promise<unknown>): void {
+  prints(until: Promise<unknown> | undefined): void {
     this.#wentOn = new WeakMap();
-    if (!this.#outside.vivaldi) return;
+    if (!this.#outside.vivaldi || !until) return;
     const over: Promise<unknown> = until.catch(() => {}).then(() => this.#held.delete(over));
     this.#held.add(over);
   }
@@ -183,14 +186,22 @@ export class Input {
     );
   }
 
+  /** The extension has its stops in the page (extension/stops.ts). What a page asks for before that opens a window. */
+  async #hasStops(line: Line): Promise<void> {
+    const { connection } = line;
+    await this.#outside.channel.ask('ready', { tab: line.tab }).catch(() => {});
+    this.#stopped.set(line, connection);
+  }
+
   /**
-   * The one place where input waits for its page. The extension must have its stops in it (extension/stops.ts), and the
-   * page must have begun to draw: until then browsers throw presses and keys away and report that all went well.
+   * Before input has its turn, it waits here for the stops, and until the page has begun to draw: until then browsers
+   * throw presses and keys away and report that all went well.
    */
   async #takesInput(line: Line, params: JsonObject): Promise<void> {
-    const stops = this.#outside.channel.ask('ready', { tab: line.tab }).catch(() => {});
+    const stops = this.#hasStops(line);
     if (!this.#outside.vivaldi && line.owner === 'person' && !this.#awake.has(line)) await this.#mustBeAwake(line);
     await Promise.all([stops, line.firstDrawing]);
+    if (this.#outside.vivaldi && !ends(params)) await this.#outside.drawn.forInput(line);
     if (this.#outside.vivaldi && !ends(params)) await this.#goesOn(line);
   }
 
@@ -238,13 +249,19 @@ export class Input {
         if (params['type'] === 'mousePressed') this.#keyboard.went(line.owner === 'agents' ? line : undefined);
         return true;
       };
+      const isStopped = (): boolean => line.connected && this.#stopped.get(line) === line.connection;
       const deliver = async (given: JsonObject, before: Promise<unknown>): Promise<JsonObject> => {
         const again = async (): Promise<boolean> => {
           step.refused();
           await before;
-          return goesAgain();
+          do {
+            await line.whenConnected(async () => {});
+            await this.#hasStops(line);
+            if (!(await goesAgain())) return false;
+          } while (!isStopped());
+          return true;
         };
-        if (step.isBehind() && !(await again())) return {};
+        if ((step.isBehind() || !isStopped()) && !(await again())) return {};
         try {
           return (await line.once(method, given, to.child, again)) ?? {};
         } catch (error) {
@@ -338,7 +355,9 @@ export class Input {
       // The release of a click goes out right behind its press. Later the page can have moved the frame.
       const isClick = !hasMoved && performance.now() - down.when < CLICK_MS;
       const now = !isClick && (await within(MOVED_MS, nowOf(line, down.way)));
-      return { ...directly(now || down.way), ...(isOver && { keeps: isOver }) };
+      // Kept for the next one: that can come at a moment when the page takes too long to say it.
+      const keeps = isOver ?? (now ? (): void => void this.#down.set(line, { ...down, way: now }) : undefined);
+      return { ...directly(now || down.way), ...(keeps && { keeps }) };
     }
     // Of a frame that cannot scroll the page around it takes the wheel, and only the browser gives it to both.
     if (type === 'mouseWheel' || (type !== 'mousePressed' && type !== 'mouseMoved' && !vivaldi)) return alone;
@@ -444,6 +463,12 @@ export class Input {
       },
     };
     return turn;
+  }
+
+  /** A text of nothing only takes the marks off what was written before it. */
+  notAfter(line: Line, method: string, { text }: JsonObject): number | undefined {
+    const isTyped = KEYBOARD.test(method) && line.owner === 'agents' && !(method === 'Input.insertText' && text === '');
+    return isTyped ? this.#keyboard.notAfter(line) : undefined;
   }
 
   async #inAgentsTab(

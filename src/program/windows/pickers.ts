@@ -116,6 +116,12 @@ export class Pickers {
     ]);
   }
 
+  /** The page would do it by itself when it goes, but its tab can be closed before it has. */
+  leave(): Promise<unknown> | undefined {
+    if (this.#worlds.size === 0) return undefined;
+    return Promise.allSettled([...this.#worlds].map((world) => this.#copies(world, 'close()')));
+  }
+
   readonly #listens = (event: unknown): void => {
     const heard = HEARD.find((name) => name === event);
     if (!heard || this.#on.has(heard)) return;

@@ -8,59 +8,117 @@
 import type { TabId } from '../src/shared/names.ts';
 import { isUsed } from './debug.ts';
 import { tell } from './port.ts';
-import { takeBack } from './focus.ts';
-import { agentsWindow, isVivaldi } from './windows.ts';
-
-const inFront = new Map<number, number>();
+import { onFocus, takeBack } from './focus.ts';
+import { agentsWindow, isVivaldi, onInFront, tabInFront } from './windows.ts';
 
 /** Whether the window of this tab can be over everything. Vivaldi does not say so. */
 const covers = async (window: number): Promise<boolean> =>
   (await isVivaldi()) || (await chrome.windows.get(window)).state === 'fullscreen';
 
-async function leave(tab: number): Promise<boolean> {
-  const func = async (): Promise<boolean> => {
-    if (!document.fullscreenElement) return false;
-    await document.exitFullscreen();
-    return true;
+/**
+ * The browser can tell of the tab and of its window before the page has the screen: 28 ms on a slow computer. A page that
+ * nobody asked again then stayed over everything. A person who goes to a tab and lets it fill the screen takes longer.
+ */
+const COMES_MS = { tab: 300, window: 1_000 };
+
+/** False when the page does not get the screen within so many ms, and when it is leaving it already. */
+async function leave(tab: number, within: number): Promise<boolean> {
+  const func = async (ms: number): Promise<boolean> => {
+    const here = globalThis as { leaves?: boolean };
+    if (!document.fullscreenElement && ms > 0)
+      await new Promise<unknown>((done) => {
+        document.addEventListener('fullscreenchange', done, { once: true });
+        setTimeout(() => {
+          document.removeEventListener('fullscreenchange', done);
+          done(undefined);
+        }, ms);
+      });
+    // The browser tells of the tab and of its window, one right after the other. The first one does it.
+    if (!document.fullscreenElement || here.leaves) return false;
+    here.leaves = true;
+    try {
+      await document.exitFullscreen();
+      return true;
+    } finally {
+      here.leaves = false;
+    }
   };
-  const [left] = await chrome.scripting.executeScript({ target: { tabId: tab }, func, injectImmediately: true });
+  const target = { tabId: tab };
+  const [left] = await chrome.scripting.executeScript({ target, func, args: [within], injectImmediately: true });
   return left?.result === true;
 }
 
-const justNow = (): number => Date.now() - 100;
-/** The browser tells of the tab and of its window, one right after the other. The first one does it. */
-const leaving = new Set<number>();
+/** The page can lose the screen before its window begins to grow. If it still has not by then, it never will. */
+const GROWS_MS = 500;
+const SETTLES_MS = 3_000;
+const settling = new Map<number, Promise<void>>();
+/**
+ * For a click or a key. A page that had the screen gets its size back in steps, up to a quarter of a second later on a
+ * busy computer. The browser throws away what is clicked before the page has drawn in it, and reports that all went well.
+ */
+export const settled = (tab: number): Promise<void> | undefined => settling.get(tab);
 
-/** `since`: a little before the browser told of it. Taken there, because a slow computer needs long for each question. */
+async function settles(tab: number, { width, height }: chrome.tabs.Tab): Promise<void> {
+  const began = Date.now();
+  let hasGrown = false;
+  for (; ; await new Promise((next) => setTimeout(next, 20))) {
+    const now = await chrome.tabs.get(tab);
+    const isSame = now.width === width && now.height === height;
+    hasGrown ||= !isSame;
+    if (isSame && (hasGrown || Date.now() - began > GROWS_MS)) break;
+    if (Date.now() - began > SETTLES_MS) return;
+  }
+  const func = (): Promise<void> =>
+    new Promise((done) => void requestAnimationFrame(() => void requestAnimationFrame(() => done())));
+  await chrome.scripting.executeScript({ target: { tabId: tab }, func, injectImmediately: true });
+}
+
+/** Clicks and keys wait from now on, until what comes back is called. */
+function hold(tab: number): (until?: Promise<void>) => void {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  settling.set(tab, promise);
+  void promise.then(() => settling.get(tab) === promise && settling.delete(tab));
+  setTimeout(resolve, SETTLES_MS);
+  return resolve;
+}
+
+/** `since`: when the browser told of it. Taken there, because a slow computer needs long for each question. */
 async function check(tab: number, window: number, before: number | undefined, since: number): Promise<void> {
-  if (!isUsed(tab) || !(await covers(window)) || leaving.has(tab)) return;
-  leaving.add(tab);
+  if (!isUsed(tab) || !(await covers(window))) return;
+  const earlier = settling.get(tab);
+  let goOn = hold(tab);
+  let hasLeft = false;
   try {
-    if (!(await leave(tab))) return;
+    const was = await chrome.tabs.get(tab);
+    hasLeft = await leave(tab, 0);
+    if (!hasLeft) {
+      goOn(earlier);
+      hasLeft = await leave(tab, before === undefined ? COMES_MS.window : COMES_MS.tab);
+      if (!hasLeft) return;
+      goOn = hold(tab);
+    }
+    void settles(tab, was)
+      .catch(() => {})
+      .then(() => goOn());
     if (before !== undefined) await chrome.tabs.update(before, { active: true });
     if (window === (await agentsWindow())) await takeBack(since);
     tell({ on: 'asks', tab: tab as TabId, what: 'full screen', refused: true });
   } finally {
-    leaving.delete(tab);
+    if (!hasLeft) goOn(earlier);
   }
 }
 
 export function listen(): void {
-  void chrome.tabs.query({ active: true }).then((tabs) => {
-    for (const { id, windowId } of tabs) if (id !== undefined) inFront.set(windowId, id);
-  });
   // It fails when the tab is gone, and on the browser's own pages.
-  chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
-    const before = inFront.get(windowId);
-    inFront.set(windowId, tabId);
-    void check(tabId, windowId, before, justNow()).catch(() => {});
+  onInFront((tab, window, before) => {
+    // The browser can have told of its window right before.
+    void check(tab, window, before, Date.now() - 100).catch(() => {});
   });
-  chrome.windows.onFocusChanged.addListener((window) => {
-    const since = justNow();
+  onFocus((window, at) => {
     void agentsWindow()
       .then((agents) => {
-        const tab = inFront.get(window);
-        return window === agents && tab !== undefined ? check(tab, window, undefined, since) : undefined;
+        const tab = tabInFront(window);
+        return window === agents && tab !== undefined ? check(tab, window, undefined, at) : undefined;
       })
       .catch(() => {});
   });

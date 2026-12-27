@@ -1,5 +1,5 @@
 // Runs in osascript: chooses a folder in the window that a browser has opened for that, as the person does who presses
-// Command+Shift+G and pastes its path.
+// Command+Shift+G and pastes its path. Prints which app had the front before and after it was given to the browser.
 ObjC.import('AppKit');
 ObjC.import('CoreGraphics');
 const pause = (seconds) => $.NSThread.sleepForTimeInterval(seconds);
@@ -17,8 +17,13 @@ function key(code, flags) {
   pause(0.02);
 }
 // oxlint-disable-next-line no-unused-vars -- osascript calls it
-function run([folder]) {
+function run([folder, bundle]) {
   pause(2);
+  const front = () => ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier);
+  const before = front();
+  for (const app of ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier(bundle)))
+    app.activateWithOptions(2);
+  pause(1);
   key(G, COMMAND | SHIFT);
   pause(1);
   const board = $.NSPasteboard.generalPasteboard;
@@ -30,4 +35,5 @@ function run([folder]) {
   key(RETURN, 0);
   pause(1);
   key(RETURN, 0);
+  return `${before}, ${front()}`;
 }

@@ -43,8 +43,8 @@ test('the window of the person covers all others', LIMIT, async () => {
 /** The buttons look different under the mouse, so the page has to be drawn each time. */
 async function click(page: Page): Promise<void> {
   for (let round = 0; round < 3; round++) {
-    await page.locator('#count').click({ timeout: 5_000 });
-    await page.locator('#save').hover({ timeout: 5_000 });
+    await page.locator('#count').click();
+    await page.locator('#save').hover();
   }
   await page.mouse.wheel(0, 50);
   assert.equal(await page.locator('#count').textContent(), '3');
@@ -60,8 +60,11 @@ const pictureOrNot = (page: Page): Promise<void> => picture(page).catch(() => no
 test('a tab that is opened now takes click after click, and is drawn as always', LIMIT, async () => {
   const page = await here.agent.open(here.site.url('form.html?page=now'));
   await click(page);
-  const count = await drawings(page);
-  assert.ok(count > 10, `${count} drawings in a second`);
+  // Right after the clicks a slow computer can still be busy with them.
+  let count = 0;
+  await until('it is drawn as always', async () => (count = await drawings(page)) > 10).catch(() =>
+    assert.fail(`${count} drawings in a second`),
+  );
   await (!VIVALDI ? picture : process.platform === 'darwin' ? pictureOrNot : noPicture)(page);
   await page.close();
 });

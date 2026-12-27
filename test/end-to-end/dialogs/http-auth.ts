@@ -1,6 +1,7 @@
 // Servers and proxies that ask for a name and a password in a window of the browser. A password for them is in no
 // answer, error or file, and the server still gets it whole.
 import http from 'node:http';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import type { Socket } from 'node:net';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
@@ -209,7 +210,7 @@ export const httpAuth = set('http-auth', {
       'a proxy that asks: the agent hears that it is the proxy, and what its page did not get',
       (t) =>
         throughProxy(t, 'The office', async (given) => {
-          const r = await t.run(`await page.goto('http://far.test/whole?k=${t.k}', { timeout: 8000 })`);
+          const r = await t.run(`await page.goto('http://far.test/whole?k=${t.k}', { timeout: ${PATIENCE_MS} })`);
           t.is(!r.ok, 'the page did not come', r.text);
           t.has(r.told, /far\.test\/whole.*the proxy server "127\.0\.0\.1:\d+".*Only the person/, 'why');
           const s = await t.run(

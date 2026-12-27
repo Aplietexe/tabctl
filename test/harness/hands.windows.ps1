@@ -19,6 +19,7 @@ public class Hands {
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint key, uint how);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
@@ -91,7 +92,7 @@ public class Hands {
    * Windows puts each new window of an app somewhere else. Here it leaves the left of the screen free, so that there is
    * always the same place where the person can click on what is behind it.
    */
-  public static void Place(int process) {
+  public static void Place(int process, int x, int y, int width, int height) {
     IntPtr window = IntPtr.Zero;
     for (int tries = 0; window == IntPtr.Zero; tries++) {
       if (tries == 200) throw new Exception("the app has no window");
@@ -99,7 +100,10 @@ public class Hands {
       window = Process.GetProcessById(process).MainWindowHandle;
     }
     // neither to the front nor behind others by this
-    if (!SetWindowPos(window, IntPtr.Zero, 200, 50, 700, 500, 0x14)) throw new Exception("Windows does not move it");
+    if (!SetWindowPos(window, IntPtr.Zero, x, y, width, height, 0x14)) throw new Exception("Windows does not move it");
+    // As it does for an app that the person starts. One that another program starts it now and then leaves behind.
+    SendMouse(1, 0, 0, 0);
+    SetForegroundWindow(window);
   }
   static string App(IntPtr window) {
     uint process;
@@ -158,7 +162,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'front' { $answer = [Hands]::Front() }
       'app' { $answer = [Hands]::AppInFront() }
       'cover' { [Hands]::Cover() }
-      'place' { [Hands]::Place($rest[0]) }
+      'place' { [Hands]::Place($rest[0], $rest[1], $rest[2], $rest[3], $rest[4]) }
       'lock' { $answer = [Hands]::Lock($rest[0]) }
       'windows' { $answer = [Hands]::Windows() }
       'watch' { [Console]::Out.WriteLine('ok'); [Hands]::Watch() }

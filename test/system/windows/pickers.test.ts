@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import type { Download, FrameLocator, Page } from 'playwright-core';
 import type { Owner } from '../../../src/program/browser.ts';
 import { until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { LURE } from '../login/site.ts';
 import { LIMIT, windowsWorld } from './start.ts';
 
@@ -84,7 +85,7 @@ for (const host of ['localhost', '127.0.0.1'])
     assert.deepEqual(await got(name), ['one.txt: content one']);
     if (host === 'localhost') {
       // The newer windows are only answered in the page itself, and other sites cannot ask at all.
-      const coming = page.waitForEvent('filechooser', { timeout: 1_000 }).catch(() => 'none');
+      const coming = page.waitForEvent('filechooser', { timeout: IS_SLOW ? 10_000 : 1_000 }).catch(() => 'none');
       await frame.locator('#open').click();
       const [, second] = await here.fact(page, 'wants a file', 2);
       assert.equal(second!.cannot, true);

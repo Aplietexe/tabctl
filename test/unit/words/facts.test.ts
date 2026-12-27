@@ -254,6 +254,7 @@ const each = (x: string): Record<Kind<Fact>, Fact> => {
       next: { is: 'still asks', says: x },
     },
     'login: no field': { about: 'login', is: 'no field', site: x },
+    'login: no answer': { about: 'login', is: 'no answer', site: x },
     'login: not secure': { about: 'login', is: 'not secure', site: x, address: url },
     'login: went past a warning': { about: 'login', is: 'went past a warning', site: x, address: url },
     'login: not known': { about: 'login', is: 'not known', site: x, address: url },

@@ -39,6 +39,7 @@ export interface Outside {
   report(event: TabEvent): void;
   askAgain(tab: TabId): void;
   asks(tab: TabId): Promise<void>;
+  notAfter(line: Line, method: string, params: JsonObject): number | undefined;
   /** What the browser tells servers about the languages of the person. */
   languages(): Promise<string>;
   readonly numbers: Numbers;
@@ -65,7 +66,7 @@ const TRIES = 4;
  * The connection was there and was cut once more: a frame of another extension keeps coming back, or fills again on a slow
  * computer. That ends, and a script that waits for its page would otherwise wait for nothing.
  */
-const CUT_AGAIN = /Detached while handling|is not attached|chrome-extension:/;
+const CUT = /Detached while handling|Debugger is not attached|Cannot access a chrome-extension:/;
 const CUT_AGAIN_MS = 10_000;
 /** Commands that change nothing, so they can be sent again when the connection broke before their reply. */
 const HARMLESS = /^(DOM\.(describe|resolve)Node|Page\.(getFrameTree|createIsolatedWorld|getLayoutMetrics))$/;
@@ -152,6 +153,10 @@ export class Line {
   get connected(): boolean {
     return this.#life.is === 'ready';
   }
+  /** Ends when its page asks something, and stands still until that is answered. */
+  asks(): Promise<void> {
+    return this.#outside.asks(this.tab);
+  }
   /** Another one each time that the tab is connected. */
   get connection(): string {
     return this.#own.name;
@@ -169,7 +174,20 @@ export class Line {
 
   cdp(method: string, params: JsonObject = {}, child: Child = null): Promise<JsonObject> {
     const { channel } = this.#outside;
-    return channel.ask('cdp', { tab: this.tab, ...(child === null ? {} : { session: child }), method, params });
+    const life = this.#life;
+    const notAfter = this.#outside.notAfter(this, method, params);
+    const reply = channel.ask('cdp', {
+      tab: this.tab,
+      ...(child === null ? {} : { session: child }),
+      method,
+      params,
+      ...(notAfter === undefined ? {} : { notAfter }),
+    });
+    // The browser says so here before its event comes, and until then all that is sent would go nowhere, or too soon.
+    reply.catch((error: unknown) => {
+      if (this.#life === life && CUT.test(String(error))) this.cut();
+    });
+    return reply;
   }
 
   isFrame = (child: string): boolean => this.#frames.has(child);
@@ -185,6 +203,9 @@ export class Line {
   }
   get hasDrawn(): boolean {
     return this.#own.hasDrawn;
+  }
+  get neverDrew(): boolean {
+    return this.#own.neverDrew;
   }
   readonly #frameOf = (child: Child): string => (child === null ? this.target : (this.#frames.of(child) ?? ''));
   get top(): World | undefined {
@@ -355,24 +376,24 @@ export class Line {
    * For what the page may not get twice, such as a click. Playwright repeats an action when its command fails, and the
    * browser cuts the connection as soon as the click brings a frame of another extension.
    * Undefined: that happened, the page has it, and only the reply is lost. Or it may not go out any more.
-   * `again`: asked right before it goes out another time, because the first one never did.
+   * `again`: it never went out. Asked at once, so that nothing that comes after it does, and answered when it may.
    */
   async once(
     method: string,
     params: JsonObject,
     child: Child,
-    again: () => Promise<boolean> = async () => true,
+    again: () => Promise<boolean>,
   ): Promise<JsonObject | undefined> {
-    for (let isFirst = true; ; isFirst = false)
+    for (;;)
       try {
-        if (!isFirst && !(await again())) return undefined;
         return await this.cdp(method, params, child);
       } catch (error) {
-        const isThere = String(error).includes('Detached while handling');
-        if (!isThere && !String(error).includes('Debugger is not attached')) throw error;
-        this.cut();
-        await this.whenConnected(async () => {});
-        if (isThere) return undefined;
+        if (!CUT.test(String(error))) throw error;
+        if (String(error).includes('Detached while handling')) {
+          await this.whenConnected(async () => {});
+          return undefined;
+        }
+        if (!(await again())) return undefined;
       }
   }
 
@@ -484,7 +505,7 @@ export class Line {
         if (over()) break;
         const gone = error instanceof TabGone || error instanceof ChannelEnded;
         const why = error instanceof Error ? error : Error(String(error));
-        if (gone || (tried >= TRIES && !(CUT_AGAIN.test(why.message) && Date.now() < end))) {
+        if (gone || (tried >= TRIES && !(CUT.test(why.message) && Date.now() < end))) {
           // the next who needs the tab tries again
           this.#life = gone ? { is: 'gone', why } : { is: 'resting', after: Promise.resolve() };
           if (!gone) this.#outside.report({ on: 'lost', tab: this.tab, why: why.message });

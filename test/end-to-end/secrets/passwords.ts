@@ -114,8 +114,7 @@ export const passwords = set('passwords', {
           const same = await page.evaluate((p) => secret.value === p, PW);
           return [same ? 'typed well' : 'typed badly', await look(page), await page.inputValue('#secret'),
             await page.evaluate(() => ({ value: secret.value, all: document.body.innerHTML }))]`;
-          let r = await t.run(code);
-          while (r.running) r = await t.ask({ job: r.job ?? '' });
+          const r = await t.end(await t.run(code));
           t.has(r.rest, /typed well/, `${way}: it was typed`);
           const again = await t.run(`return [await look(page), await page.inputValue('#secret')]`, { tab: r.tab });
           t.has(again.rest, /Password/, 'the next script sees the field');
@@ -198,7 +197,12 @@ export const passwords = set('passwords', {
         const isServers = what.startsWith('server');
         const start = isServers ? '' : `const PW = ${js(pw)};`;
         const r = await t.run(`${start} await page.goto(${js(t.page(path, { v: isServers ? pw : '' }))}); ${code}`);
-        t.has(r.rest, /it is[^]*\(hidden, 15 characters\)/, `${what}: only its length`);
+        // Of a page that takes over a second to say what is in its fields, an error is cut there.
+        t.has(
+          r.rest,
+          /it is[^]*\((hidden, 15 characters|held back: the page did not answer)\)/,
+          `${what}: only its length`,
+        );
         t.hasNot(r.text, /Pw-/, `${what}: nothing of it`);
       });
       await Promise.all(runs);
@@ -404,7 +408,7 @@ export const passwords = set('passwords', {
         t.has(r.told, /job-/, 'what there is so far');
         t.has(r.text, /note 3/, 'its notes');
         const other = await t.agent();
-        const end = await other.ask({ job: r.job ?? '' });
+        const end = await t.end(r, other);
         t.has(end.rest, /reached/, 'the end');
         going = false;
         await looks;

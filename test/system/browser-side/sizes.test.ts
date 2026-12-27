@@ -101,7 +101,9 @@ test('the person goes to the tab and away again', LIMIT, async () => {
   const there = JSON.stringify(await go(`url.endsWith('page=${name}')`));
   await until('the page is in front there', async () => JSON.stringify(await page.evaluate(sees)) === there);
   await go(`url === chrome.runtime.getURL('agents.html')`);
-  if (!VIVALDI) await until('it is behind', async () => JSON.stringify(await page.evaluate(sees)) !== there);
+  // The others give a page behind the same place as in front.
+  if (!VIVALDI && process.platform !== 'win32')
+    await until('it is behind', async () => JSON.stringify(await page.evaluate(sees)) !== there);
   await fits(page, name, 'opened');
   await page.close();
 });

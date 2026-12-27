@@ -15,6 +15,8 @@ const here = windowsWorld();
 const replies: string[] = [];
 const ask = Reflect.get(Channel.prototype, 'ask');
 let mayClose: Promise<void> = Promise.resolve();
+/** The next PDF is one that the browser never finishes. */
+let isNever = false;
 Channel.prototype.ask = async function <O extends Op>(
   this: Channel,
   op: O,
@@ -22,6 +24,10 @@ Channel.prototype.ask = async function <O extends Op>(
 ): Promise<Ops[O]['get']> {
   // with this tabctl begins to close a print window
   if (JSON.stringify(give).includes('tabctlMoves')) await mayClose;
+  if (isNever && 'method' in give && give.method === 'Page.printToPDF') {
+    isNever = false;
+    await new Promise(() => {});
+  }
   const reply = (await ask.call(this, op, give)) as Ops[O]['get'];
   replies.push(JSON.stringify(reply) ?? '');
   return reply;
@@ -75,6 +81,28 @@ test('a click arrives in a tab that is in the same process as one that prints', 
   await Promise.all([page.close(), beside.close()]);
 });
 
+/** The person is in their window, the first one. What takes the front from them comes within 20 ms, and it goes back. */
+async function personHasFront(): Promise<void> {
+  await sleep(300);
+  await until(
+    'the person has the front',
+    async () => (await here.inExtension('chrome.windows.getAll().then(([{ focused }]) => focused)')) === true,
+  );
+}
+
+test('the person keeps the front when a page prints that an agent has had for a while', LIMIT, async () => {
+  const page = await open(here.name());
+  // Right after a tab was made, whatever comes to the front goes back.
+  await sleep(4_000);
+  const print = await printing(page);
+  await personHasFront();
+  await sleep(1_500);
+  print.close();
+  await print.over;
+  await personHasFront();
+  await page.close();
+});
+
 // The print window of a page that was opened a moment ago lies over all tabs there, but only now and then. So what is
 // checked is when the click comes.
 test('in Vivaldi a click waits until the print window of any other tab is closed', LIMIT, async (t) => {
@@ -88,6 +116,18 @@ test('in Vivaldi a click waits until the print window of any other tab is closed
   const [over] = await Promise.all([print.over, click]);
   const clicked = await other.evaluate<number>('clicked');
   assert.ok(clicked >= over, `the page went on at ${over}, and the click came at ${clicked}`);
+  await Promise.all([page.close(), other.close()]);
+});
+
+test('a page that prints over and over holds up no click in another tab', LIMIT, async () => {
+  const [page, other] = [await open(here.name()), await open(here.name())];
+  mayClose = Promise.resolve();
+  await page.evaluate('void setTimeout(() => { for (let i = 0; i < 15; i++) print(); over = Date.now() }, 20)');
+  await sleep(500);
+  await other.locator('#count').click();
+  const clicked = Date.now();
+  const over = await page.evaluate<number>('new Promise((done) => setTimeout(() => done(over)))');
+  assert.ok(clicked < over, `the click came ${clicked - over} ms after the last print`);
   await Promise.all([page.close(), other.close()]);
 });
 
@@ -139,7 +179,8 @@ test('what was typed and drawn is in it, but no password, and the page hears bot
   const [printed] = await here.fact(page, 'printed');
   off();
   // The browser keeps this copy from asking a server on this computer in any case, so the count below does not judge it.
-  assert.deepEqual(failed, ['net::ERR_INTERNET_DISCONNECTED'], 'its picture is not asked for again');
+  // twice when the PDF was made in another tab too
+  assert.deepEqual([...new Set(failed)], ['net::ERR_INTERNET_DISCONNECTED'], 'its picture is not asked for again');
   assert.match(replies.join(), /typed by hand/, 'this is how the copy comes');
   assert.doesNotMatch(replies.join() + JSON.stringify(here.agent.events.slice(events)), /sesame/, 'not even to us');
   const words = wordsOf(printed!);
@@ -170,6 +211,37 @@ test('two prints right after each other are two PDFs', LIMIT, async () => {
   );
   await here.site.wait(name, 'went on');
   await works(page);
+  await page.close();
+});
+
+// Its print window is there before it can be closed, and some of its frames say that they print only after the first try.
+test('a window that a page opened prints twice at once, and goes on', LIMIT, async () => {
+  const opener = await open(here.name());
+  for (let round = 0; round < 10; round++) {
+    const address = here.site.url(`windows/print.html?page=${here.name()}`);
+    const [page] = await Promise.all([opener.waitForEvent('popup'), opener.evaluate(`void open('${address}')`)]);
+    // until then the browser makes one of them
+    await page.waitForLoadState();
+    await page.evaluate("void setTimeout(() => document.querySelector('#go-twice').click())");
+    const printed = await here.fact(page, 'printed', 2);
+    assert.deepEqual(
+      printed.map((fact) => /^(Order 4711|The second one)/.exec(wordsOf(fact))?.[0]),
+      ['Order 4711', 'The second one'],
+      `round ${round}`,
+    );
+    await works(page);
+    await page.close();
+  }
+  await opener.close();
+});
+
+test('a PDF that the browser never finishes is made in another tab', LIMIT, async () => {
+  const page = await open(here.name());
+  isNever = true;
+  await go(page, 'simple');
+  const [printed] = await here.fact(page, 'printed');
+  assert.match(wordsOf(printed!), /Order 4711/);
+  assert.equal(isNever, false);
   await page.close();
 });
 

@@ -10,14 +10,15 @@ afterEach(() => {
   here.agent.answers = () => false;
 });
 
+/** On Windows and macOS a window can take long to open. */
+const IS_SLOW = process.platform !== 'linux';
 /**
- * Chrome on Windows can need so long for a window that its page asks before the debugger is there: on some machines only
- * for the first one, on a machine of GitHub's for every one. Then the browser's own box is closed, as with Cancel. With
+ * Chrome can need so long for a window that its page asks before the debugger is there: on some machines only for the
+ * first one, on a machine of GitHub's for every one. Then the browser's own box is closed, as with Cancel. With
  * alert() Chrome closes it by itself as soon as the window goes behind, and nobody ever hears of it.
  */
 const tooEarly = (since: number): boolean =>
-  process.platform === 'win32' &&
-  here.agent.events.slice(since).some((event) => event.on === 'suppressed' && event.kind === 'unknown');
+  IS_SLOW && here.agent.events.slice(since).some((event) => event.on === 'suppressed' && event.kind === 'unknown');
 const CANCELED = { alert: null, confirm: false, prompt: null };
 
 type Asked = TabEvent & { on: 'question' };
@@ -54,7 +55,7 @@ for (const [kind, answer] of [
     assert.equal(await popup.locator('#count').textContent(), '1');
     const early = tooEarly(since);
     const heard = asked(since).map(({ question }) => [question.kind, question.message]);
-    if (early || (process.platform === 'win32' && kind === 'alert' && !heard.length))
+    if (early || (IS_SLOW && kind === 'alert' && !heard.length))
       assert.deepEqual([more, heard], [{ kind, answer: CANCELED[kind] }, []]);
     else assert.deepEqual([more, heard], [{ kind, answer }, [[kind, 'Now?']]]);
     await popup.close();

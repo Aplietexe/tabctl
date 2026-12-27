@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
 import { type Session, until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { cornerOfFront } from './observed.ts';
 import { LIMIT, oneWorld } from './start.ts';
 
@@ -96,23 +97,25 @@ test('it comes over a frame and leaves it: page and frame hear the same as by ha
       ['on beside it', () => hand.move(300, 200)],
     ];
     // Each step is heard by one of them at least. The mouse of a person comes later than its command, on a busy computer much.
-    const isQuiet = async (): Promise<void> => {
+    const isQuiet = async (step: string): Promise<void> => {
+      const since = Date.now();
       const counts = (): Promise<unknown[]> =>
         Promise.all([both.page, both.frame].map((side) => side.run('heard.length')));
       for (let before = '0,0', now = ''; now === '0,0' || now !== before;) {
         before = now;
-        await new Promise((next) => setTimeout(next, 150));
+        await sleep(150);
         now = String(await counts());
+        assert.ok(Date.now() - since < 10_000, `${name}, ${step}: heard ${now}`);
       }
     };
     await hand.move(390, 62);
-    await isQuiet();
+    await isQuiet('before');
     for (const side of [both.page, both.frame]) await heardIn(side);
     const all: string[] = [];
     const places = { 'the page': new Map<string, string>(), 'the frame': new Map<string, string>() };
     for (const [step, does] of steps) {
       await does();
-      await isQuiet();
+      await isQuiet(step);
       for (const [side, session] of [
         ['the page', both.page],
         ['the frame', both.frame],
@@ -214,7 +217,7 @@ test(
 );
 
 // Vivaldi gives up to a third of the events to the page around the frame then, and says nothing of it.
-test('other tabs open and close meanwhile: each click in a frame arrives there', { timeout: 60_000 }, async () => {
+test('other tabs open and close meanwhile: each click in a frame arrives there', LIMIT, async () => {
   const name = here.name();
   const page = await here.agent.open(here.site.url(`observe.html?page=${name}`));
   const both = await sides(name);
@@ -252,7 +255,7 @@ const PLACES = {
   'of another zoom': 'left: 300px; top: 40px; zoom: 1.3',
 };
 
-test('wherever a frame lies, the mouse is where the browser itself would have it', { timeout: 60_000 }, async () => {
+test('wherever a frame lies, the mouse is where the browser itself would have it', LIMIT, async () => {
   const name = here.name();
   const page = await here.agent.open(here.site.url(`observe.html?page=${name}`));
   const both = await sides(name);
@@ -270,12 +273,17 @@ test('wherever a frame lies, the mouse is where the browser itself would have it
       const { left, top, width, height } = frame.getBoundingClientRect();
       return [left, top, width, height];
     })()`)) as [number, number, number, number];
-    for (const part of [0.3, 0.55]) {
+    const compares = async (part: number): Promise<string | undefined> => {
       const at = { x: Math.round(box[0] + box[2] * part), y: Math.round(box[1] + box[3] * part) };
       await move({ x: 5, y: 5 });
-      await both.page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'none', ...at });
+      let sent = 0;
       const itself = clicked(
         await until('the browser has moved it', async () => {
+          // One can get lost while what draws stands still. A mouse goes on telling where it is.
+          if (Date.now() - sent > 1_000) {
+            sent = Date.now();
+            await both.page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'none', ...at });
+          }
           const heard = await heardIn(both.frame);
           return heard.length > 0 && heard;
         }),
@@ -283,15 +291,25 @@ test('wherever a frame lies, the mouse is where the browser itself would have it
       await move({ x: 5, y: 5 });
       await heardIn(both.page);
       const agents = clicked(await move(at));
-      const isOver = (await heardIn(both.page)).some(({ what }) => what.startsWith('mouseover frame'));
-      assert.equal(isOver, place !== 'over the whole window', `${place}: the page hears that it comes`);
+      const comes = async (): Promise<boolean> =>
+        (await heardIn(both.page)).some(({ what }) => what.startsWith('mouseover frame'));
+      // Its process hears of it at another time than that of the frame.
+      if (place === 'over the whole window') assert.equal(await comes(), false, place);
+      // The page is not told when it takes long to say where the frame is.
+      else if (!IS_SLOW) await until(`${place}: the page hears that it comes`, comes);
       assert.ok(itself && agents, `${place}: ${JSON.stringify({ at, itself, agents })}`);
       const isTurned = /scale|rotate|zoom/.test(style);
-      for (const axis of ['x', 'y'] as const)
-        assert.ok(
-          Math.abs(agents[axis] - itself[axis]) <= (isTurned ? 2 : 0),
-          `${place}: ${JSON.stringify({ at, itself, agents })}`,
-        );
+      const isSame = (['x', 'y'] as const).every((axis) => Math.abs(agents[axis] - itself[axis]) <= (isTurned ? 2 : 0));
+      return isSame ? undefined : `${place}: ${JSON.stringify({ at, itself, agents })}`;
+    };
+    for (const part of [0.3, 0.55]) {
+      let wrong = await compares(part);
+      // The browser itself goes by where the frame was drawn last, and what draws can stand still for a second.
+      if (wrong && IS_SLOW) {
+        await sleep(1_500);
+        wrong = await compares(part);
+      }
+      assert.equal(wrong, undefined);
     }
   }
   both.close();

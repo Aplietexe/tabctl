@@ -8,8 +8,8 @@ import { sleep, until, word } from '../support/wait.ts';
 const script = (t: Test, n: string, ms: number) => `
   await page.goto(${js(t.page('/plain'))});
   const mark = (what) => page.evaluate((u) => fetch(u, { method: 'POST' }).then((r) => r.text()), what + '?k=${t.k}&n=${n}');
-  await mark('/start');
   log('note of ${n}');
+  await mark('/start');
   await sleep(${ms});
   await mark('/end');
   return 'value of ${n}'`;

@@ -2,7 +2,7 @@
 // Windows that is usual after a restart of the browser.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LIMIT, oneWorld } from './start.ts';
+import { LIMIT, oneWorld, SOON_MS } from './start.ts';
 
 const here = oneWorld();
 const options =
@@ -13,6 +13,9 @@ const options =
       }
     : LIMIT;
 
+/** Vivaldi may show a tab only after our second try, 3 s after its page came. The next one is 4 s later. */
+const TWO_TRIES_MS = 6_000;
+
 test('in a window that never showed every tab hears its first click, and soon', options, async () => {
   await here.agent.test.display.hands.cover();
   for (let count = 0; count < 6; count++) {
@@ -22,6 +25,6 @@ test('in a window that never showed every tab hears its first click, and soon', 
     await page.locator('#save').click();
     await here.site.wait(name, 'clicked');
     const took = Date.now() - from;
-    assert.ok(took < LIMIT.timeout / 4, `the click came after ${took} ms`);
+    assert.ok(took < Math.max(SOON_MS, TWO_TRIES_MS), `the click came after ${took} ms`);
   }
 });

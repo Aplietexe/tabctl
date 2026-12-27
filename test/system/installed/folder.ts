@@ -3,19 +3,22 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import type { Kind } from '../../end-to-end/support/browser.ts';
 import { until } from '../../end-to-end/support/wait.ts';
 
 const run = promisify(execFile);
 const helper = (name: string): string => path.join(import.meta.dirname, name);
 
-export async function chooseFolder(folder: string, env: NodeJS.ProcessEnv): Promise<void> {
+export async function chooseFolder(kind: Kind, folder: string, env: NodeJS.ProcessEnv): Promise<void> {
   if (process.platform === 'win32') {
     const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', helper('folder.windows.ps1')];
     await run('powershell.exe', args, { env: { ...env, TABCTL_FOLDER: folder } });
     return;
   }
   if (process.platform === 'darwin') {
-    await run('/usr/bin/osascript', ['-l', 'JavaScript', helper('folder.macos.js'), folder]);
+    const bundle = { chrome: 'com.google.Chrome', vivaldi: 'com.vivaldi.Vivaldi' }[kind];
+    const { stdout } = await run('/usr/bin/osascript', ['-l', 'JavaScript', helper('folder.macos.js'), folder, bundle]);
+    console.log(`        in front: ${stdout.trim()}`);
     return;
   }
   const x = async (...args: readonly string[]): Promise<string> => (await run('xdotool', args, { env })).stdout.trim();

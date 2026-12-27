@@ -1,5 +1,5 @@
 // Everything one set needs, and only for it: a screen, a home folder, a test site, a browser with tabctl, agents.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Agent, type Said } from './agent.ts';
 import { attach, type Cdp } from './cdp.ts';
@@ -58,8 +58,14 @@ export async function developerMode(cdp: Cdp, witness: Witness): Promise<void> {
       await witness.browser(`chrome.tabs.remove(${id}).then(() => 0)`);
     }
   };
-  await until('developer mode', inNewTab, 40_000);
+  await until('developer mode', inNewTab);
 }
+
+/** What tells one page of the site from the next. Else, what is there instead. */
+const TOKEN = `(() => {
+  if (typeof TOKEN === 'string') return TOKEN;
+  throw new Error('there is ' + document.readyState + ' ' + location.href + ' ' + document.title);
+})()`;
 
 export class Bench {
   readonly kind: Kind;
@@ -77,19 +83,20 @@ export class Bench {
   readonly #set: TestSet;
   readonly #agents: Agent[] = [];
   readonly #others: Browser[] = [];
-  readonly #gate: Host | undefined;
+  /** Between the browser of this machine and its program. */
+  readonly gate: Host;
   #browser: Browser | undefined;
   #witness: Witness | undefined;
   #agent: Agent | undefined;
 
-  private constructor(wish: Wish, set: TestSet, site: Site, display: Display | undefined, gate: Host | undefined) {
+  private constructor(wish: Wish, set: TestSet, site: Site, display: Display | undefined, gate: Host) {
     this.kind = wish.kind;
     this.folder = wish.folder;
     this.#wish = wish;
     this.#set = set;
     this.site = site;
     this.display = display;
-    this.#gate = gate;
+    this.gate = gate;
     this.downloads = path.join(wish.folder, 'downloads');
     if (set.options.clock) this.setClock(0);
     this.product = this.#install('home');
@@ -105,9 +112,8 @@ export class Bench {
       own ? Display.start() : undefined,
       site.start(path.join(wish.folder, 'site')),
     ]);
-    const gate = set.options.gate
-      ? await startHost(path.join(wish.folder, 'gate.json'), path.join(wish.folder, 'gate.log'))
-      : undefined;
+    // Where messages are later than that, scripts run out of time and nothing else is seen.
+    const gate = await startHost(path.join(wish.folder, 'gate.json'), path.join(wish.folder, 'gate.log'), 300);
     const bench = new Bench(wish, set, site, display, gate);
     try {
       // The only name of which no browser warns a person who wants https everywhere.
@@ -131,11 +137,6 @@ export class Bench {
   get witness(): Witness {
     if (!this.#witness) throw new Error('no browser is running');
     return this.#witness;
-  }
-  /** Between the browser of this machine and its program. */
-  get gate(): Host {
-    if (!this.#gate) throw new Error('the set does not ask for a gate');
-    return this.#gate;
   }
   /** The agent that checks use when they do not ask for one of their own. */
   get mainAgent(): Agent {
@@ -174,7 +175,7 @@ export class Bench {
     if (!was) return;
     const now = (await this.witness.tabs()).find((t) => t.url === was.url);
     if (!now) return;
-    const token = await until('the page', () => this.witness.page(now.id, 'TOKEN'));
+    const token = await until('the page', () => this.witness.page(now.id, TOKEN));
     this.persons[i] = { ...was, id: now.id, token: String(token) };
   }
 
@@ -186,7 +187,7 @@ export class Bench {
       op: [process.execPath, path.join(import.meta.dirname, 'site', 'op.ts'), path.join(folder, 'logins.json')],
       ...(from && { from }),
       ...(this.#set.options.clock && { clock: this.#clockFile }),
-      ...(this.#gate && home === 'home' && { gate: path.join(folder, 'gate.json') }),
+      ...(home === 'home' && { gate: path.join(folder, 'gate.json') }),
     });
   }
 
@@ -231,7 +232,7 @@ export class Bench {
     return id;
   }
   async #mine(id: number, url: string): Promise<void> {
-    const token = await until('the page', () => this.witness.page(id, 'TOKEN'));
+    const token = await until('the page', () => this.witness.page(id, TOKEN));
     this.persons.push({ id, url, token: String(token) });
   }
   /** From here on this tab may change: an agent was given it, or the person closed it. */
@@ -245,7 +246,9 @@ export class Bench {
   }
   /** How far the program's clock is ahead, in seconds. Its timers run ahead too, as if that time had passed. */
   setClock(seconds: number): void {
-    writeFileSync(this.#clockFile, `+${seconds}s\n`);
+    // In one step: the program looks at it all the time, and ends when it is empty.
+    writeFileSync(`${this.#clockFile}.new`, `+${seconds}s\n`);
+    renameSync(`${this.#clockFile}.new`, this.#clockFile);
   }
 
   /** The made-up 1Password vault. */
@@ -257,7 +260,7 @@ export class Bench {
     await Promise.all(this.#agents.map((a) => a.close()));
     const browsers = [this.#browser, ...this.#others].filter((b) => b !== undefined);
     await Promise.all(browsers.map((b) => b.end().catch(() => b.kill())));
-    this.#gate?.close();
+    this.gate.close();
     this.site.stop();
     this.display?.stop();
   }

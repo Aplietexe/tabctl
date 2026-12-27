@@ -125,7 +125,7 @@ export const stopping = set('stopping', {
             begun.map(async ({ what, n, tab, job, answer }) => {
               // Its page was opened once before, and is loaded again as the first thing the script does.
               const loaded = () => t.hits('/busy').filter((h) => h.query.get('n') === String(n)).length > 1;
-              await until(`${what} to begin`, loaded, 20_000);
+              await until(`${what} to begin`, loaded);
               await sleep(200 + Math.random() * 2000);
               const stopped = await other.ask({ stop: job });
               t.is(stopped.ms < 10_000, `${what}: stopped quickly`, stopped.ms);

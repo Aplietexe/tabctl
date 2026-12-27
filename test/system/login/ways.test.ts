@@ -189,7 +189,7 @@ describe('ways to ask', { concurrency: 6 }, () => {
     test(why, LIMIT, async () => {
       const { done, sent, page } = await at(path);
       assert.deepEqual(sent, [got], done.text);
-      assert.equal(done.error, undefined);
+      assert.equal(done.error, undefined, done.text);
       assert.match(done.text, /does not ask for it any more.*Check that it worked/);
       assert.doesNotMatch(done.text, /signed in/i);
       await page.close();
@@ -281,7 +281,7 @@ describe('ways to ask', { concurrency: 6 }, () => {
       [both],
     );
     assert.deepEqual(filled(done), [['user name', 'password', 'tab closed']]);
-    assert.equal(done.error, undefined);
+    assert.equal(done.error, undefined, done.text);
     await opener.close();
   });
 

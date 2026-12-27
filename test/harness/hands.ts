@@ -4,6 +4,7 @@ import { type ChildProcess, execFile, execFileSync, spawn, spawnSync } from 'nod
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { until } from './outside.ts';
+import { note } from './record.ts';
 
 export interface Hands {
   /** In points of the screen, which pages count in too. */
@@ -21,7 +22,10 @@ export interface Hands {
   front(): Promise<string>;
   /** The window in front fills the screen and stays above all others, whatever opens. */
   cover(): Promise<void>;
-  /** How many windows are on the screen. Lists, menus and pickers are windows too. */
+  /**
+   * How many windows are on the screen. Lists, menus and pickers are windows too. On macOS only those of the app in front:
+   * the system has some that come and go, and that nobody sees.
+   */
   windows(): Promise<number>;
   /** Every app that comes to the front while `work` goes on, with when, in ms from its start. */
   appsInFront(work: () => Promise<unknown>): Promise<readonly { readonly at: number; readonly app: string }[]>;
@@ -52,6 +56,7 @@ export function handsOnLinux(env: Readonly<Record<string, string>>): Hands {
       execFile(program, args, options, (error, text) => (error ? fail(error) : done(text.trim()))),
     );
   const x = async (...args: readonly string[]): Promise<void> => {
+    note('hands', args.join(' '));
     await run('xdotool', ...args);
   };
   return {
@@ -67,7 +72,15 @@ export function handsOnLinux(env: Readonly<Record<string, string>>): Hands {
         }),
       ),
     type: (text) => x('type', '--delay', String(KEY_MS), text),
-    front: () => run('xdotool', 'getactivewindow'),
+    front: async () => {
+      // None has the keyboard for a moment when one loses it before the other gets it.
+      for (let left = 20; left > 0; left--) {
+        const window = await run('xdotool', 'getactivewindow').catch(() => undefined);
+        if (window !== undefined) return window;
+        await new Promise((later) => setTimeout(later, 100));
+      }
+      return run('xdotool', 'getactivewindow');
+    },
     cover: async () => {
       await run('wmctrl', '-r', ':ACTIVE:', '-b', 'add,above,fullscreen');
     },
@@ -120,6 +133,7 @@ class Helper {
 export function handsOfHelper(): { readonly hands: Hands; stop(): void } {
   const helper = new Helper();
   const does = async (what: string, ...args: readonly (string | number)[]): Promise<void> => {
+    note('hands', [what, ...args].join(' '));
     await helper.ask(what, ...args);
   };
   const key = (name: string): string => `${SHIFTED.test(name) ? 'shift' : 'plain'}:${name === ' ' ? 'Space' : name}`;
@@ -167,17 +181,20 @@ export async function comesToFront(app: string, start: () => Promise<void>): Pro
   }
 }
 
-/** Puts an app of the person in front of the browser. `inside`: a place in its window. */
-export async function openAnotherApp(): Promise<{ inside(): Promise<[number, number]>; close(): Promise<void> }> {
+/** Puts an app of the person in front of the browser. `place`: that of its window, and its size. */
+export async function openAnotherApp(): Promise<{
+  place(): Promise<readonly [number, number, number, number]>;
+  close(): Promise<void>;
+}> {
   if (process.platform === 'darwin') {
     // macOS refuses while the one of the time before is still ending
     await until('the calculator opens', () => spawnSync('/usr/bin/open', ['-a', 'Calculator']).status === 0);
     return {
-      inside: async () => {
+      place: async () => {
         const helper = new Helper();
-        const [x = 0, y = 0] = (await helper.ask('inside')).split(' ').map(Number);
+        const [x = 0, y = 0, width = 0, height = 0] = (await helper.ask('place')).split(' ').map(Number);
         helper.stop();
-        return [x, y];
+        return [x, y, width, height];
       },
       close: async () => void execFileSync('/usr/bin/pkill', ['-x', 'Calculator']),
     };
@@ -187,9 +204,10 @@ export async function openAnotherApp(): Promise<{ inside(): Promise<[number, num
   const before = await helper.ask('lock', 0);
   const app = spawn('notepad.exe', { stdio: 'ignore' });
   await new Promise((done, fail) => app.once('spawn', () => done(null)).once('error', fail));
-  await helper.ask('place', app.pid ?? 0);
+  const place = [200, 50, 700, 500] as const;
+  await helper.ask('place', app.pid ?? 0, ...place);
   return {
-    inside: async () => [500, 300],
+    place: async () => place,
     close: async () => {
       app.kill();
       await helper.ask('lock', before);

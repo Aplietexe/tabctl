@@ -21,6 +21,9 @@ interface Apart {
   readonly parent: Child;
 }
 
+/** For how long a frame that moved to another process may be without a session. The browser names it before it moves. */
+const MOVES_MS = 1_000;
+
 const NOTHING: Near = { document: '', url: '', failed: false };
 const near = (frame: JsonObject): Near => {
   const wanted = textIn(frame, 'unreachableUrl');
@@ -35,6 +38,8 @@ export class Frames {
   readonly #worlds: Worlds;
   readonly #near = new Map<string, Near>();
   readonly #apart = new Map<string, Apart>();
+  /** Frames that moved to another process and have no session yet. */
+  readonly #moving = new Map<string, NodeJS.Timeout>();
   #goesBack = false;
   /** Frames that the browser named before the page they are in. By session. */
   readonly #early = new Map<string, () => void>();
@@ -72,6 +77,7 @@ export class Frames {
     const session = textIn(params, 'sessionId');
     const frame = textIn(objectIn(params, 'targetInfo'), 'targetId');
     const isEarly = this.#goesBack && parent === null && !this.#near.has(frame);
+    this.#arrived(frame);
     this.#apart.set(session, { frame, parent });
     this.#near.delete(frame);
     const tell = (): void => this.#emit('Target.attachedToTarget', params, parent);
@@ -80,13 +86,34 @@ export class Frames {
   }
   #isApart = (frame: string): boolean => [...this.#apart.values()].some((apart) => apart.frame === frame);
 
+  /**
+   * It stays the same frame, so Playwright keeps it. But nobody gets a session for the page of another extension, such as
+   * the one that Chrome has in a PDF, and Playwright would wait for its answer for ever. Mostly the browser cuts the
+   * connection then, and `compare` tells it. When tabctl connects just while the frame moves, nothing is cut.
+   */
+  #moves(frame: string, child: Child): void {
+    const goes = (): void => {
+      this.#moving.delete(frame);
+      this.#near.delete(frame);
+      this.#emit('Page.frameDetached', { frameId: frame, reason: 'remove' }, child);
+    };
+    this.#moving.set(frame, setTimeout(goes, MOVES_MS).unref());
+  }
+  #arrived(frame: string): void {
+    clearTimeout(this.#moving.get(frame));
+    this.#moving.delete(frame);
+  }
+
   hear({ method, params, child }: Heard): void {
     if (method === 'Page.frameNavigated') {
       const frame = objectIn(params, 'frame');
       const id = textIn(frame, 'id');
       const isPage = child === null && !textIn(frame, 'parentId');
       // Playwright forgets the frames in it too. The browser does not say of all of them that they went away.
-      if (isPage) this.#near.clear();
+      if (isPage) {
+        this.#near.clear();
+        for (const moving of this.#moving.keys()) this.#arrived(moving);
+      }
       this.#worlds.forget(child, isPage ? undefined : id);
       if (child === null) this.#near.set(id, near(frame));
       this.#emit(method, params, child);
@@ -99,6 +126,7 @@ export class Frames {
     if (method === 'Page.frameAttached') {
       // Playwright breaks when it hears of a frame twice, unless the frame comes back from a process of its own.
       const isNew = !this.#near.has(id) || this.#isApart(id);
+      this.#arrived(id);
       if (child === null) this.#near.set(id, NOTHING);
       if (isNew) this.#emit(method, params, child);
       this.#worlds.look(child, id);
@@ -108,9 +136,11 @@ export class Frames {
       this.#goesBack = params['navigationType'] === 'historyDifferentDocument';
     else if (method === 'Page.frameDetached') {
       this.#worlds.forget(child, id);
-      if (child === null) this.#near.delete(id);
-      // It moves to another process and stays the same frame. If that is another extension's, there is no session for it.
-      if (child === null && params['reason'] === 'swap' && !this.#isApart(id)) this.#near.set(id, NOTHING);
+      this.#arrived(id);
+      const moves = params['reason'] === 'swap' && !this.#isApart(id);
+      if (moves) this.#moves(id, child);
+      if (child === null && moves) this.#near.set(id, NOTHING);
+      else if (child === null) this.#near.delete(id);
     } else if (method === 'Page.navigatedWithinDocument' && child === null) {
       const { document } = this.#near.get(id) ?? NOTHING;
       this.#near.set(id, { document, url: textIn(params, 'url'), failed: false });
@@ -165,6 +195,7 @@ export class Frames {
     this.#early.clear();
     this.#goesBack = false;
 
+    for (const moving of this.#moving.keys()) this.#arrived(moving);
     this.#worlds.forget(null);
     for (const frame of this.#near.keys())
       if (!here.has(frame)) {

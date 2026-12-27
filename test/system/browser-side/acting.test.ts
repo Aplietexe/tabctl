@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
-import { drawings, LIMIT, oneWorld } from './start.ts';
+import { drawings, LIMIT, oneWorld, SOON_MS } from './start.ts';
 
 const here = oneWorld();
 
@@ -34,7 +34,7 @@ test('five tabs typed in at the same time keep their texts apart', LIMIT, async 
   );
 });
 
-test('tabs clicked in turns hear every click, and soon', { timeout: 40_000 }, async (test) => {
+test('tabs clicked in turns hear every click, and soon', LIMIT, async (test) => {
   const { agent, site } = here;
   const names = Array.from({ length: 5 }, () => here.name());
   const pages = await Promise.all(names.map((name) => agent.open(site.url(`still.html?page=${name}`))));
@@ -42,7 +42,7 @@ test('tabs clicked in turns hear every click, and soon', { timeout: 40_000 }, as
   const times: number[] = [];
   const click = async (page: Page): Promise<void> => {
     const from = performance.now();
-    await page.locator('#save').click({ timeout: 5_000 });
+    await page.locator('#save').click();
     times.push(Math.round(performance.now() - from));
   };
   for (let round = 0; round < 6; round++) for (const page of pages) await click(page);
@@ -52,16 +52,16 @@ test('tabs clicked in turns hear every click, and soon', { timeout: 40_000 }, as
     .slice(since)
     .filter(({ to, method }) => to === 'extension' && method === 'Page.captureScreenshot');
   test.diagnostic(`ms: ${times.join(' ')}; made to draw again: ${pictures.length}`);
-  assert.ok(Math.max(...times) < 3_000, times.join(' '));
   for (const page of pages) await page.close();
+  assert.ok(Math.max(...times) < SOON_MS, times.join(' '));
 });
 
 test('a page that nobody looks at draws on after it was used', LIMIT, async () => {
   const page = await here.agent.open(here.site.url('still.html'));
   // Up to its first input every page draws by itself.
-  for (let round = 0; round < 3; round++) await page.locator('#save').click({ timeout: 5_000 });
+  for (let round = 0; round < 3; round++) await page.locator('#save').click();
   await page.mouse.wheel(0, 200);
-  assert.ok((await page.screenshot({ timeout: 5_000 })).length > 1_000);
+  assert.ok((await page.screenshot()).length > 1_000);
   const count = await drawings(page);
   assert.ok(count > 10, `${count} drawings in a second`);
   await page.close();

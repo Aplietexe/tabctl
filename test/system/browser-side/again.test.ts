@@ -8,7 +8,7 @@ import { LIMIT, oneWorld } from './start.ts';
 const here = oneWorld();
 
 for (const how of ['closed', 'killed'] as const)
-  test(`tabs that agents want the moment the browser is back (${how})`, { timeout: 2 * LIMIT.timeout }, async () => {
+  test(`tabs that agents want the moment the browser is back (${how})`, LIMIT, async () => {
     const { test: machine } = here.agent;
     const page = await here.agent.open(here.site.url(`form.html?page=${here.name()}`));
     await page.locator('#count').click();

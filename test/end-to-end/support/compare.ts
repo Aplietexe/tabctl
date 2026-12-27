@@ -1,4 +1,5 @@
 // What differs between two runs of the watched page, in lines a person can read.
+import { IS_SLOW } from '../../harness/patience.ts';
 import type { Happened, Run, Sight } from './watched.ts';
 
 /** Lines that only one of the two has. Empty if a page could not tell them apart. */
@@ -62,7 +63,9 @@ function said({ seen, page }: Side, target: string): Map<string, Record<string, 
     const facts = Object.entries(e.facts).flatMap(([key, value]) => {
       // Where the mouse came from depends on where it was before.
       if (CROSSING.test(e.type) && /^(relatedTarget|fromElement|toElement)$/.test(key)) return [];
-      return [[key, key === 'begins' ? begins(value, seen, page) : JSON.stringify(value)]];
+      const what = key === 'begins' ? begins(value, seen, page) : JSON.stringify(value);
+      // A page counts as used for 5 s, which can be over before the next event.
+      return [[key, IS_SLOW && key === 'active' ? what.replace('false, ever true', 'true, ever true') : what]];
     });
     if (!found.has(id)) found.set(id, Object.fromEntries(facts));
   }

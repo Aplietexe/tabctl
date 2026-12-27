@@ -53,7 +53,11 @@ const CODES = Object.fromEntries(
 const SHIFT = 0x20000;
 const HID = 0;
 const pause = (ms) => $.NSThread.sleepForTimeInterval(ms / 1000);
-const post = (event) => $.CGEventPost(HID, event);
+/** With the keys that are held. Else macOS takes them from what it knows by now, and Shift can still be among them. */
+function post(event, flags = 0) {
+  $.CGEventSetFlags(event, flags);
+  $.CGEventPost(HID, event);
+}
 
 let at = $.CGPointMake(0, 0);
 /** A move is another event then, and without it the page hears that the button is up. */
@@ -65,9 +69,7 @@ function mouse(type, clicks) {
   post(event);
 }
 function key(code, down, shift) {
-  const event = $.CGEventCreateKeyboardEvent(null, code, down);
-  $.CGEventSetFlags(event, shift ? SHIFT : 0);
-  post(event);
+  post($.CGEventCreateKeyboardEvent(null, code, down), shift ? SHIFT : 0);
 }
 function press(name) {
   const [held, ...rest] = name.split(':');
@@ -88,7 +90,7 @@ function inFront() {
   $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.003));
   return $.NSWorkspace.sharedWorkspace.frontmostApplication;
 }
-const app = () => ObjC.unwrap(inFront().bundleIdentifier) ?? '';
+const nameOf = (app) => ObjC.unwrap(app.bundleIdentifier) ?? '';
 
 const does = {
   move(x, y) {
@@ -117,17 +119,22 @@ const does = {
     }
   },
   front() {
+    // Asked once: it can be another one a moment later.
+    const app = inFront();
     const [top] = windows().filter((window) => window.kCGWindowLayer === 0);
     // A new app is in front before its window is.
-    const under = top?.kCGWindowOwnerPID === inFront().processIdentifier ? '' : `, behind ${top?.kCGWindowOwnerName}`;
-    return `${app()}${under} ${top?.kCGWindowNumber}`;
+    const under = top?.kCGWindowOwnerPID === app.processIdentifier ? '' : `, behind ${top?.kCGWindowOwnerName}`;
+    return `${nameOf(app)}${under} ${top?.kCGWindowNumber}`;
   },
-  /** The middle of the window in front. */
-  inside() {
+  /** The place of the window in front, and its size. */
+  place() {
     const { X, Y, Width, Height } = windows().find((window) => window.kCGWindowLayer === 0).kCGWindowBounds;
-    return `${X + Width / 2} ${Y + Height / 2}`;
+    return [X, Y, Width, Height].join(' ');
   },
-  windows: () => windows().length,
+  windows() {
+    const { processIdentifier } = inFront();
+    return windows().filter((window) => window.kCGWindowOwnerPID === processIdentifier).length;
+  },
 };
 
 const output = $.NSFileHandle.fileHandleWithStandardOutput;
@@ -140,7 +147,7 @@ function watch() {
   const start = Date.now();
   let before;
   for (;;) {
-    const now = app();
+    const now = nameOf(inFront());
     if (now !== before) sayLine(JSON.stringify({ at: Date.now() - start, app: now }));
     before = now;
   }

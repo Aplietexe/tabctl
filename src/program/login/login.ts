@@ -149,6 +149,7 @@ class SigningIn {
       if (turn && isReady(turn, seen, waited)) return turn;
       const end = turn || !this.#login ? undefined : outcome(seen, this.#progress, waited, this.#may);
       if (end === 'no field') this.#refuse({ is: 'no field' });
+      if (end === 'no answer') this.#refuse({ is: 'no answer' });
       if (end) return end;
       await pause(LOOK_EVERY_MS);
     }
@@ -248,7 +249,12 @@ class SigningIn {
     for (let presses = 0; ; await pause(LOOK_EVERY_MS / 2)) {
       this.#script.stopped.throwIfAborted();
       const now = await place.ask((found, filled) => found.now(filled), at);
-      if (!now) return (await this.#isGone(place)) && sent;
+      if (!now) {
+        if (await this.#isGone(place)) return sent;
+        // It only took too long to answer. Whoever begins again now presses a second one behind the first.
+        if (isOnItsWay && Date.now() - sent < ARRIVES_MS) continue;
+        return false;
+      }
       if (now.enters > enters || now.leaves > leaves) return sent;
       if (now.isEmpty) return last?.field === 'code' && sent;
       if (now.sendsTo !== sendsTo) return false;

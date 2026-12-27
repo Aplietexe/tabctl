@@ -110,6 +110,7 @@ function browserWith(
     childOf: (id: string) => frames.map((one) => [one.id, sessionOf(one)] as const).find(([its]) => its === id)?.[1],
     isFrame: () => false,
     presses: () => {},
+    connected: true,
     inEveryFrame: async () => [],
     cdp,
     once: (method: string, params: JsonObject, child: Child) => cdp(method, params, child),
@@ -256,7 +257,7 @@ const inner: Frame = { id: 'inner', left: 100, top: 100, width: 300, height: 200
 const around: Frame = { id: 'page', left: 0, top: 0, width: 1200, height: 800, scrolled: 0, inner: [inner] };
 const mouse = (line: Line, vivaldi: boolean) => {
   const channel = { ask: async () => ({ width: 800 }) };
-  const drawn = { wake: async () => {}, forWheel: async () => {} };
+  const drawn = { wake: async () => {}, forInput: async () => {}, forWheel: async () => {} };
   const outside = { vivaldi, channel, drawn, report: () => {}, isConnected: () => true };
   const input = new Input(outside as unknown as ConstructorParameters<typeof Input>[0]);
   return (type: string, x: number, y: number, buttons = 0, modifiers = 0) =>

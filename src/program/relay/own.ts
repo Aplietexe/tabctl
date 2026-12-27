@@ -32,6 +32,8 @@ export class Own {
   #document = Symbol();
   #undrawn: PromiseWithResolvers<void> | undefined;
   #hasDrawn = false;
+  /** The page came while the tab was connected. Of one that was there before nobody knows whether it has drawn. */
+  #isNew = false;
   #awaited: PromiseWithResolvers<void> | undefined;
   #pushes: readonly NodeJS.Timeout[] = [];
   #pushed: Promise<void> = Promise.resolve();
@@ -57,6 +59,7 @@ export class Own {
       this.#says.clear();
       this.#worlds.clear();
       this.#newest.clear();
+      this.#isNew = false;
       this.#begin();
     }
     const name = this.#name;
@@ -201,6 +204,7 @@ export class Own {
     this.#top = undefined;
     this.#first = undefined;
     this.#document = Symbol();
+    this.#isNew = true;
     this.#begin();
   }
 
@@ -214,6 +218,10 @@ export class Own {
 
   get hasDrawn(): boolean {
     return this.#hasDrawn;
+  }
+
+  get neverDrew(): boolean {
+    return this.#isNew && !this.#hasDrawn;
   }
 
   /** Until the page has begun to draw. Undefined if it has. All that waits goes on in the order it came. */

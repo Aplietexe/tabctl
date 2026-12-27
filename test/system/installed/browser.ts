@@ -13,10 +13,11 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { find } from '../../end-to-end/support/browser.ts';
 import type { Kind } from '../../end-to-end/support/browser.ts';
 import { attach, Cdp } from '../../end-to-end/support/cdp.ts';
-import { until } from '../../end-to-end/support/wait.ts';
+import { reason, until } from '../../end-to-end/support/wait.ts';
 import { run } from '../person.ts';
 import { chooseFolder } from './folder.ts';
 import { processes } from './traces.ts';
@@ -33,6 +34,14 @@ const STARTERS: Readonly<Record<Kind, readonly string[]>> = {
 };
 /** In a browser's folder that a check like this one made. Any other is somebody's. */
 const OURS = 'made by test-system-installed';
+
+/** Of the whole screen, for whoever reads why this failed: another window can have been in the way. */
+async function picture(name: string): Promise<void> {
+  if (process.platform !== 'darwin') return;
+  const folder = path.join(import.meta.dirname, '../../../test-results');
+  mkdirSync(folder, { recursive: true });
+  await run('/usr/sbin/screencapture', ['-x', path.join(folder, `${name}.png`)]).catch(() => {});
+}
 
 export class PersonsBrowser {
   readonly kind: Kind;
@@ -77,10 +86,10 @@ export class PersonsBrowser {
 
   /**
    * It writes its open pages down a few seconds later, and after a sign-out only those come back. On Windows nobody else can
-   * read that.
+   * read that, and only waiting is left.
    */
   async remembers(address: string): Promise<void> {
-    if (process.platform === 'win32') return;
+    if (process.platform === 'win32') return sleep(10_000);
     const folder = path.join(this.folder, 'Default', 'Sessions');
     const has = (name: string) => readFileSync(path.join(folder, name), 'latin1').includes(address);
     await until(`${address} to be written down`, () => readdirSync(folder).some(has), 20_000);
@@ -141,14 +150,23 @@ export class PersonsBrowser {
     await show('chrome://extensions', 'chrome.developerPrivate');
     await page.evaluate('chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })');
     if (this.kind === 'vivaldi') await drawn(cdp);
-    const loading = page.evaluate(
-      'chrome.developerPrivate.loadUnpacked({ failQuietly: true }).then((error) => error ?? "")',
-      { click: true, within: 90_000 },
-    );
-    await chooseFolder(extension, this.#env);
-    const error = await loading;
+    // On a slow computer the window for choosing can come after the keys that are meant for it.
+    let error: unknown;
+    for (let tries = 0; tries < 3; tries++) {
+      const loading = page
+        .evaluate('chrome.developerPrivate.loadUnpacked({ failQuietly: true }).then((error) => error ?? "")', {
+          click: true,
+          within: 90_000,
+        })
+        .catch((failed: unknown) => failed);
+      do await chooseFolder(this.kind, extension, this.#env);
+      while ((await Promise.race([loading, sleep(15_000, 'waits')])) === 'waits');
+      error = await loading;
+      if (error === '') break;
+      await picture(`${this.kind}-choosing-a-folder-${tries}`);
+    }
     cdp.close();
-    if (error !== '') throw new Error(`the browser did not load it: ${JSON.stringify(error)}`);
+    if (error !== '') throw new Error(`the browser did not load it: ${reason(error)}`);
   }
 
   #otherName(elsewhere: string): readonly [string, NodeJS.ProcessEnv] {

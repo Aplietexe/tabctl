@@ -16,6 +16,8 @@ export class Visits {
   readonly #rules = new Map<TabId, number>();
   /** The page in the tab, if a script opened it. Loading that again is the same visit. */
   readonly #opened = new Map<TabId, string>();
+  /** How often what was on its way into a tab was called off. */
+  readonly #calledOff = new Map<TabId, number>();
   #count = FIRST;
 
   constructor(channel: Channel) {
@@ -49,6 +51,11 @@ export class Visits {
     return send();
   }
 
+  /** A visit that has not gone out yet never does. */
+  callOff(tab: TabId): void {
+    this.#calledOff.set(tab, (this.#calledOff.get(tab) ?? 0) + 1);
+  }
+
   came(tab: TabId, address: string): void {
     if (this.#rules.has(tab)) this.#opened.set(tab, address);
     else this.#opened.delete(tab);
@@ -57,6 +64,7 @@ export class Visits {
   gone(tab: TabId): void {
     this.#letGo(tab);
     this.#opened.delete(tab);
+    this.#calledOff.delete(tab);
   }
 
   #letGo(tab: TabId): void {
@@ -67,6 +75,7 @@ export class Visits {
 
   async #asTyped(tab: TabId): Promise<void> {
     this.#letGo(tab);
+    const before = this.#calledOff.get(tab);
     const id = ++this.#count;
     this.#rules.set(tab, id);
     const condition = { tabIds: [tab], resourceTypes: ['main_frame'], regexFilter: SAFE };
@@ -75,6 +84,9 @@ export class Visits {
     await this.#api('updateSessionRules', {
       addRules: [{ id, condition, action: { type: 'modifyHeaders', requestHeaders } }],
     }).catch(() => {});
+    if (this.#calledOff.get(tab) === before) return;
+    if (this.#rules.get(tab) === id) this.#letGo(tab);
+    throw Error('Nobody waits for this any more.');
   }
 
   #api(name: string, give: Json): Promise<Json> {

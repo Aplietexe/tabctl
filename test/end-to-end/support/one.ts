@@ -6,6 +6,8 @@ import type { Said } from './agent.ts';
 import { always } from './always.ts';
 import { Bench, type Wish } from './bench.ts';
 import type { Check, Test } from './checks.ts';
+import { note, watchTheComputer, writeRecord } from '../../harness/record.ts';
+import { IS_SLOW, PATIENCE_MS } from '../../harness/patience.ts';
 import { SETS } from '../sets.ts';
 import { happens, reason, sleep, word } from './wait.ts';
 
@@ -14,6 +16,8 @@ export interface Outcome {
   readonly ok: boolean;
   readonly ms: number;
   readonly wrong: readonly string[];
+  /** An action took longer than a script gives it, in a browser that is slow on purpose. That is no fault, but may hide one. */
+  readonly late?: boolean;
 }
 
 export interface Order extends Wish {
@@ -53,6 +57,10 @@ function test(bench: Bench, wrong: string[], answers: Said[]): Test {
       answers.push(said);
       return said;
     },
+    end: async (said, from) => {
+      while (said.running) said = await (from ?? t).ask({ job: said.job ?? '' });
+      return said;
+    },
     agent: () => bench.agent(),
     is: (right, what, seen) => {
       if (!right) wrong.push(what + show(seen));
@@ -61,7 +69,7 @@ function test(bench: Bench, wrong: string[], answers: Said[]): Test {
     hasNot: (text, pattern, what) => t.is(!pattern.test(text), `${what} (found ${String(pattern)})`, text),
     told: (what) => bench.site.told.filter((x) => x.k === k && x.what === what),
     heard: async (what, times = 1) => {
-      await happens(() => t.told(what).length >= times, 3000);
+      await happens(() => t.told(what).length >= times, PATIENCE_MS);
       return t.told(what).length === times;
     },
     hits: (at) => bench.site.hits.filter((h) => h.k === k && h.path === at),
@@ -82,9 +90,22 @@ async function carryOut(bench: Bench, c: Check, folder: string): Promise<Outcome
   );
   clearTimeout(late);
   const file = path.join(folder, c.name.replaceAll(/[^\w-]+/g, ' ').slice(0, 80));
-  if (wrong.length > 0) await bench.display?.picture(`${file}.png`);
+  if (wrong.length > 0) {
+    note('test', `has failed: ${wrong.join('\n')}`);
+    console.log(
+      writeRecord(
+        `${bench.kind} ${path.basename(path.dirname(folder))}`,
+        c.name,
+        start,
+        bench.gate.log(),
+        bench.product.errors().join('\n'),
+      ),
+    );
+    await bench.display?.picture(`${file}.png`);
+  }
   writeFileSync(`${file}.txt`, `${wrong.join('\n\n')}\n\n${inFull(answers)}`);
-  return { name: c.name, ok: wrong.length === 0, ms: Date.now() - start, wrong };
+  const tookLonger = IS_SLOW && answers.some(({ text }) => /Timeout \d+ms exceeded/.test(text));
+  return { name: c.name, ok: wrong.length === 0, ms: Date.now() - start, wrong, late: tookLonger };
 }
 
 async function main(order: Order): Promise<void> {
@@ -94,10 +115,12 @@ async function main(order: Order): Promise<void> {
   const answers = path.join(order.folder, 'answers');
   mkdirSync(answers, { recursive: true });
   const start = Date.now();
+  watchTheComputer();
   let bench: Bench;
   try {
     bench = await Bench.start(order, set);
   } catch (e) {
+    console.log(writeRecord(`${order.kind} ${order.set}`, 'start', start, []));
     return void say({ name: 'the browser starts with tabctl', ok: false, ms: Date.now() - start, wrong: [reason(e)] });
   }
   const mine = (c: Check) => (!c.only || c.only === order.kind) && (!order.only || c.name.includes(order.only));

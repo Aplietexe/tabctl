@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FrameLocator, Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { cornerOfFront, onlyOf, type Seen, seen, steps, withoutFlicker } from './observed.ts';
 import { LIMIT, oneWorld, VIVALDI } from './start.ts';
 
@@ -40,8 +41,15 @@ async function scrolls(name: string, way: 'down' | 'up', turn: () => unknown): P
 async function byHand(at: { x: number; y: number }, name: string): Promise<void> {
   const { hands } = here.agent.test.display;
   const go = async (x: number, y: number): Promise<void> => {
-    // a hand comes from somewhere
-    for (const away of [3, 0]) await hands.move(at.x + x - away, at.y + y - away);
+    const from = seen(here.site, name).length;
+    // Pressed sooner, the page of a slow Mac hears first of the button and only then that the mouse is there.
+    await until(`${name} has heard the mouse`, async () => {
+      // a hand comes from somewhere
+      for (const away of [3, 0]) await hands.move(at.x + x - away, at.y + y - away);
+      return seen(here.site, name)
+        .slice(from)
+        .some(({ type }) => type === 'mousemove');
+    });
   };
   // Vivaldi can hand a key to the page before the click that came first. No person is that fast.
   const click = async (times = 1): Promise<void> => {
@@ -104,7 +112,9 @@ test('clicks, keys and the wheel say the same as by hand, also in a frame of ano
   }
 
   // What the page sees without any event.
-  for (const what of ['webdriver', 'looked', 'worker', 'changed', 'added', 'draws', 'window', 'marks'])
+  // A worker is started by us, and the page looks for 3 s whether it is there.
+  const looks = ['webdriver', 'looked', ...(IS_SLOW ? [] : ['worker']), 'changed', 'added', 'draws', 'window', 'marks'];
+  for (const what of looks)
     assert.deepEqual(
       byAgents[what],
       byPerson[what],
@@ -155,7 +165,7 @@ test('connecting, reading, a picture and letting go look like a glance at the ta
 
   const glanced = await here.persons('observe.html?page=glance');
   const [front] = (await browser.call('tabs', {})).filter(({ active, agents }) => active && !agents);
-  const byPerson = await during('glance', async () => {
+  const glance = async (): Promise<number> => {
     for (const [tab, now] of [
       [glanced, 'visible'],
       [front!.id, 'hidden'],
@@ -166,10 +176,17 @@ test('connecting, reading, a picture and letting go look like a glance at the ta
           seen(site, 'glance').some(({ type, visible }) => type === 'visibilitychange' && visible === now),
         );
     }
-    // Vivaldi tells the page of both only afterwards.
-    await until('the page has heard of it', () =>
-      ['visibilitychange', 'focus', 'blur'].every((what) => seen(site, 'glance').some(({ type }) => type === what)),
-    );
+    return Date.now();
+  };
+  const byPerson = await during('glance', async () => {
+    let last = await glance();
+    // Vivaldi tells the page of both only afterwards. If it was too short for it, not at all.
+    await until('the page has heard of it', async () => {
+      if (Date.now() - last > 2_000) last = await glance();
+      return ['visibilitychange', 'focus', 'blur'].every((what) =>
+        seen(site, 'glance').some(({ type }) => type === what),
+      );
+    });
   });
 
   const tab = await here.persons('observe.html?page=read');

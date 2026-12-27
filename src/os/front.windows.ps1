@@ -1,6 +1,8 @@
 # front.windows.ps1 <name of the browser's process>. Sees which window is in front, and gives the front back to it when the
 # browser came by itself (FrontWatch in system.ts). It ends when its input does.
 param([string]$Browser)
+# Named, because PowerShell can take long to find it (`load` in windows.ts).
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility"
 Add-Type @'
 using System;
 using System.Diagnostics;
@@ -25,8 +27,13 @@ public class Front {
   /** The person went to the browser themselves, or was in it from the start. */
   bool wanted;
   long came, unwantedUntil, goes = -SOON;
+  /** The browser's window that the person clicked last, and when we gave the front back. */
+  IntPtr goal = IntPtr.Zero;
+  long gave = -LATE;
   /** So long after a click or a key the window that the person wants can take to come. */
   const long SOON = 1000;
+  /** So long after we gave the front back Windows can still do it. */
+  const long LATE = 1000;
 
   Front(string browser) {
     this.browser = browser;
@@ -56,9 +63,15 @@ public class Front {
     bool was = held;
     held = IsDown(1);
     switching = IsDown(0x12) && (switching || IsDown(9) || IsDown(0x1B));
-    if (switching || IsDown(0x5B) || IsDown(0x5C)) return true;
+    if (switching || IsDown(0x5B) || IsDown(0x5C)) {
+      goal = IntPtr.Zero;
+      return true;
+    }
     Point at;
-    return held && !was && GetCursorPos(out at) && GetAncestor(WindowFromPoint(at), 2) != had;
+    if (!held || was || !GetCursorPos(out at)) return false;
+    IntPtr clicked = GetAncestor(WindowFromPoint(at), 2);
+    goal = App(clicked) == browser ? clicked : IntPtr.Zero;
+    return clicked != had;
   }
 
   /**
@@ -75,8 +88,11 @@ public class Front {
     if (window != now) {
       string app = App(now = window);
       isInFront = app == browser;
+      // We gave it back right before they clicked in the browser, and that comes only now.
+      bool isLate = window == had && goal != IntPtr.Zero && gave <= goes && time - gave < LATE;
+      if (isLate) SetForegroundWindow(goal);
       // There they are. On the way are the taskbar and the list of windows, which are Explorer's.
-      if (!isInFront && app != "explorer") goes = -SOON;
+      if (!isInFront && !isLate && app != "explorer") goes = -SOON;
     }
     if (isInFront && !was) came = time;
     wanted = isInFront && (wanted || time - goes < SOON);
@@ -85,7 +101,10 @@ public class Front {
     if (!isInFront) had = window;
     // It can come several times in a row: our extension puts the person's window back over the agents'.
     if (was && !isInFront && time < unwantedUntil) unwantedUntil = Math.Max(unwantedUntil, time + 600);
-    if (isInFront && !wanted && had != IntPtr.Zero && time < unwantedUntil) SetForegroundWindow(had);
+    if (isInFront && !wanted && had != IntPtr.Zero && time < unwantedUntil) {
+      gave = time;
+      SetForegroundWindow(had);
+    }
   }
 
   void Unwanted() {

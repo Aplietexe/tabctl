@@ -177,7 +177,10 @@ class Tab {
   focused: Doc;
   /** When it got the focus. */
   since = 0;
+  /** As far as the program knows. It hears late that the browser cut the connection, and first says a few things again. */
   isConnected = true;
+  /** The browser takes its commands. */
+  isAttached = true;
   /** From when to when its connection was away. */
   readonly cuts: { readonly from: number; readonly to: number }[] = [];
   /** When a page in it was last busy. */
@@ -185,7 +188,11 @@ class Tab {
   /** A document in it could not say what it heard, or took more than half a second for it. That is a limit too. */
   isSilent = false;
   stuck = 0;
+  /** What came while the extension had no stops in the page: what the page asks for then opens a window of the browser. */
+  readonly early: string[] = [];
   #connection = 0;
+  /** The connection in which the extension has its stops. They go with it. */
+  #stopped = -1;
   #commands = 0;
   #cut = Promise.withResolvers<never>();
   #isBack = Promise.withResolvers<void>();
@@ -213,13 +220,15 @@ class Tab {
     this.since = Date.now();
   }
   async cut(ms: number): Promise<void> {
-    if (!this.isConnected) return;
-    this.isConnected = false;
+    if (!this.isConnected || !this.isAttached) return;
+    this.isAttached = false;
     const from = Date.now();
     log(this.name, 'is cut for', ms);
     this.#cut.reject(Error());
-    this.#isBack = Promise.withResolvers();
+    const heard = this.#window.later().then(() => this.#hearsOfCut());
     await sleep(ms);
+    await heard;
+    await this.#window.arrives();
     this.#cut = Promise.withResolvers();
     this.#cut.promise.catch(() => {});
     this.#connection++;
@@ -228,9 +237,25 @@ class Tab {
       doc.listeners.push(this.#window.listener(false));
       if (doc.session !== null) doc.session = `${doc.session.split('#')[0]}#${this.#connection}`;
     }
+    this.isAttached = true;
+    for (let said = 0; said < 4; said++) await this.#window.later();
     this.isConnected = true;
     this.cuts.push({ from, to: Date.now() });
     this.#isBack.resolve();
+  }
+
+  #hearsOfCut(): void {
+    if (!this.isConnected || this.isAttached) return;
+    this.isConnected = false;
+    this.#isBack = Promise.withResolvers();
+  }
+
+  /** The extension answers when its stops are there, and at once when it has no connection. */
+  async getsStops(): Promise<void> {
+    await this.#window.arrives();
+    const [connection, isAttached] = [this.#connection, this.isAttached];
+    await this.#window.later();
+    if (isAttached) this.#stopped = connection;
   }
 
   /** The focus by a script. */
@@ -285,9 +310,8 @@ class Tab {
       readonly expression?: string;
     };
     const connection = this.#connection;
-    const isThere = (): boolean => this.isConnected && connection === this.#connection;
+    const isThere = (): boolean => this.isAttached && connection === this.#connection;
     if (method === 'Runtime.evaluate') {
-      await this.#window.arrives();
       const doc = this.docs.find(
         (one) => one.session === child && one.listeners.some((its) => its.world === contextId),
       );
@@ -296,12 +320,12 @@ class Tab {
       await this.#window.later();
       return { result: value === undefined ? {} : { value } };
     }
-    if (!method.startsWith('Input.')) return {};
-    await this.#window.arrives();
-    if (!isThere()) return {};
+    if (!method.startsWith('Input.')) return this.#window.later().then(() => ({}));
     browser.hasIt = true;
     if (type === 'mousePressed') this.#window.give(this);
     const id = `${code ?? text} ${type ?? 'text'}`;
+    // Without a name it is a click beside the page, which only brings the keyboard.
+    if (this.#stopped !== connection && type !== 'mouseMoved' && (code ?? text)) this.early.push(id);
     const to = this.#window.keyboard ?? this;
     const isKey = /Key|Text/.test(method);
     // One that is let go counts as hidden, and hears no keys.
@@ -333,6 +357,24 @@ class Tab {
     return { session: doc.session, world: doc.listeners.at(-1)!.world };
   }
 
+  async #cdp(method: string, params: JsonObject = {}, child: Child = null): Promise<JsonObject> {
+    const what = `${this.name} ${child} ${method} ${JSON.stringify(params).slice(0, 130)}`;
+    // Only then does it matter whether the tab is connected: it can be again between two that were sent at once.
+    await this.#window.arrives();
+    log(this.isAttached ? '→' : 'refused', what);
+    if (!this.isAttached) throw Error('Debugger is not attached to the tab.');
+    const browser = { hasIt: !method.startsWith('Input.') };
+    const isCut = this.#cut.promise.catch(() => {
+      throw Error(browser.hasIt ? 'Detached while handling command.' : 'Debugger is not attached to the tab.');
+    });
+    const own = Promise.race([this.#does(method, params, child, browser), isCut]);
+    own.then(
+      (said) => log('  ←', what, JSON.stringify(said)),
+      (error) => log('  ✗', what, String(error)),
+    );
+    return own;
+  }
+
   #line(): Line {
     const line = {
       tab: this.name,
@@ -345,29 +387,17 @@ class Tab {
       ownWorld: () => undefined,
       inEveryFrame: async () => [],
       presses: () => {},
-      cut: () => {},
+      cut: () => this.#hearsOfCut(),
       inFocus: async ({ world }: World) => {
-        await this.#window.arrives();
-        if (!this.isConnected) throw Error('Debugger is not attached to the tab.');
+        await line.cdp('Runtime.callFunctionOn');
         const way = this.#wayTo(this.focused);
         const next = way[way.findIndex((doc) => doc.listeners.some((one) => one.world === world)) + 1];
-        await this.#window.later();
         return next && this.#worldOf(next);
       },
-      cdp: async (method: string, params: JsonObject = {}, child: Child = null) => {
-        const what = `${this.name} ${child} ${method} ${JSON.stringify(params).slice(0, 130)}`;
-        log(this.isConnected ? '→' : 'refused', what);
-        if (!this.isConnected) throw Error('Debugger is not attached to the tab.');
-        const browser = { hasIt: !method.startsWith('Input.') };
-        const isCut = this.#cut.promise.catch(() => {
-          throw Error(browser.hasIt ? 'Detached while handling command.' : 'Debugger is not attached to the tab.');
-        });
-        const own = Promise.race([this.#does(method, params, child, browser), isCut]);
-        own.then(
-          (said) => log('  ←', what, JSON.stringify(said)),
-          (error) => log('  ✗', what, String(error)),
-        );
-        return own;
+      cdp: (...given: Parameters<Line['cdp']>) => {
+        const reply = this.#cdp(...given);
+        reply.catch(() => this.#hearsOfCut());
+        return reply;
       },
       whenConnected: async (run: () => Promise<unknown>) => {
         while (!this.isConnected) await this.#isBack.promise;
@@ -400,10 +430,14 @@ async function play(scripts: readonly Script[], happens: readonly Happens[], del
   const window = new Window(delays);
   for (const [i, { frames }] of scripts.entries()) window.tabs.push(new Tab(window, `tab ${i}`, frames));
   const channel = {
-    ask: async (op: string, { tab, method, params }: { tab: string; method: string; params: JsonObject }) =>
-      op === 'cdp' ? window.tabs.find(({ name }) => name === tab)!.line.cdp(method, params) : {},
+    ask: async (op: string, { tab, method, params }: { tab: string; method: string; params: JsonObject }) => {
+      const its = window.tabs.find(({ name }) => name === tab)!;
+      if (op === 'cdp') return its.line.cdp(method, params);
+      await its.getsStops();
+      return {};
+    },
   };
-  const drawn = { forWheel: async () => {}, wake: async () => true };
+  const drawn = { forInput: async () => {}, forWheel: async () => {}, wake: async () => true };
   const lines = () => window.tabs.map(({ line }) => line);
   const outside = { vivaldi: true, drawn, channel, report: () => {}, isConnected: () => true, lines };
   const input = new Input(outside as unknown as ConstructorParameters<typeof Input>[0]);
@@ -497,7 +531,8 @@ function wrongs({ window, did }: Awaited<ReturnType<typeof play>>): string[] {
       if (failed === undefined && order !== `mousePressed ${doc},mouseReleased ${doc}`) says(`as ${order}`, one);
     }
   }
-  for (const { name, cuts } of window.tabs) {
+  for (const { name, cuts, early } of window.tabs) {
+    if (early.length > 0) wrong.push(`before the stops in ${name}: ${early.join()}`);
     const heard = window.heard.filter(({ tab }) => tab === name);
     const mine = did.filter(({ tab, failed }) => tab.name === name && failed === undefined).map(({ id }) => id);
     const begun = heard.filter(({ id }) => / (keyDown|text|mousePressed)$/.test(id));
@@ -506,7 +541,12 @@ function wrongs({ window, did }: Awaited<ReturnType<typeof play>>): string[] {
     if (cuts.length === 0 && order.some((at, i) => at < (order[i - 1] ?? 0)))
       wrong.push(`in another order in ${name}: ${order.join()}`);
     for (const [i, one] of heard.entries())
-      if (isShift(one) && !isKnown(window, one) && heard[i - 1]?.id.replace(/Down$/, 'Up') === heard[i + 1]?.id)
+      if (
+        i > 0 &&
+        isShift(one) &&
+        !isKnown(window, one) &&
+        heard[i - 1]!.id.replace(/Down$/, 'Up') === heard[i + 1]?.id
+      )
         wrong.push(`Shift after its letter in ${name}`);
     const shifts = heard.filter((one) => isShift(one) && !isKnown(window, one)).length;
     if (shifts > did.filter(({ op, tab }) => op.does === 'capital' && tab.name === name).length)
@@ -562,6 +602,28 @@ const RARE: [Script[], Happens[], number[]][] = [
       { by: 1, op: 1, ms: 0, tab: 2, is: 'cut', takes: 999 },
     ],
     [5, 9, 0, 0, 0, 0, 2],
+  ],
+  // That too, when the release goes out while the connection is being made again.
+  [
+    [
+      { frames: [], ops: [{ does: 'pause', ms: 2 }, { does: 'key' }] },
+      { frames: [], ops: [{ does: 'key' }] },
+      { frames: [], ops: [{ does: 'click', doc: 0 }] },
+    ],
+    [{ by: 0, op: 0, ms: 7, tab: 2, is: 'cut', takes: 5 }],
+    [0, 0, 0, 0, 5, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0],
+  ],
+  // A key that went out before the extension had its stops in the page: the connection was cut again while it had its turn.
+  [
+    [
+      { frames: [], ops: [{ does: 'key' }, { does: 'key' }] },
+      { frames: [], ops: [{ does: 'key' }] },
+    ],
+    [
+      { by: 0, op: 0, ms: 18, tab: 0, is: 'cut', takes: 5 },
+      { by: 0, op: 0, ms: 0, tab: 0, is: 'cut', takes: 5 },
+    ],
+    [0, 0, 0, 0, 0, 0, 5, 0, 5, 0],
   ],
   // A letter before its Shift.
   [

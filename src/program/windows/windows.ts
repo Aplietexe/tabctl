@@ -53,6 +53,7 @@ export function openWindows(around: Around, { saved }: Pick<Files, 'saved'>): Wi
       ?.asked('backendNodeId' in params)
       .catch(() => {});
   });
+  browser.beforeClosing((tab) => pickers.get(tab)?.leave());
   return {
     begin: async (tab, owner) => {
       const page = browser.pageOf(tab);

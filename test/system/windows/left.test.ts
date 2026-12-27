@@ -3,8 +3,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import type { TabId } from '../../../src/shared/names.ts';
+import { happens } from '../../end-to-end/support/wait.ts';
 import { until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { LIMIT, windowsWorld } from './start.ts';
 
 const here = windowsWorld();
@@ -34,6 +37,14 @@ const BEFORE = {
     await page.getByText('Clicked').waitFor();
     await here.windows.end(tab);
   },
+  'a script was told no': async (tab: TabId) => {
+    const page = await here.agent.browser.connect(tab, 'person');
+    await here.windows.begin(tab, 'person');
+    await page.evaluate(`start('passkey')`);
+    assert.match(String(await page.evaluate('heard.splice(0)')), /^NotAllowedError: /);
+    await here.fact(page, 'only a person');
+    await here.windows.end(tab);
+  },
 } as const;
 
 /** What the page and the person see of it. */
@@ -48,6 +59,7 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   const loaded = `chrome.tabs.query({ windowId: ${window}, url: '${url}', status: 'complete' }).then(([tab]) => tab?.id)`;
   const tab = (await until('the page is loaded', () => here.inExtension(loaded))) as TabId;
   await BEFORE[before](tab);
+  const told = here.factsOf(tab).length;
   const page = await until('it is there', () => here.agent.test.outside.session((target) => target.url === url));
   await page.send('Page.enable');
   const atFirst = new Set(windows());
@@ -58,8 +70,13 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   await sleep(1_200);
   const heard = await Promise.race([
     page.run('[...heard]').catch(() => 'nothing'),
-    sleep(500).then(() => 'it stands still'),
+    // On a Mac the browser itself can stand still for a while when it opens a window of the system.
+    sleep(process.platform === 'darwin' || IS_SLOW ? 5_000 : 500).then(() => 'it stands still'),
   ]);
+  // The one for a passkey takes the keyboard from the page. A page only says so when nothing is connected to its tab.
+  if (what === 'passkey') await here.agent.browser.letGo(tab);
+  // On a Mac it can come later than this.
+  const hasFocus = what === 'passkey' && !(await happens(async () => !(await page.run('document.hasFocus()')), 5_000));
   const opened = windows().filter((window) => !atFirst.has(window));
   // The browser does not close a tab that asks something. Whoever is connected to it last can answer.
   const answer = ['Page.handleJavaScriptDialog', { accept: true }] as const;
@@ -70,8 +87,8 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   // Vivaldi leaves them open when their tab is gone.
   for (const window of opened) if (windows().includes(window)) xdotool('windowclose', window);
   await until('its windows are gone', () => windows().every((window) => atFirst.has(window)));
-  assert.deepEqual(here.factsOf(tab), [], `${before}: no agent hears of it`);
-  return { heard, windows: opened.length };
+  assert.deepEqual(here.factsOf(tab).slice(told), [], `${before}: no agent hears of it`);
+  return { heard, windows: opened.length, hasFocus };
 }
 
 for (const what of [
@@ -92,6 +109,19 @@ for (const what of [
   test(`the person is asked: ${what}`, LIMIT, async () => {
     const byHand = await asked(what, 'no script');
     console.log('SEEN', what, JSON.stringify(byHand));
-    for (const before of ['a script reads', 'a script has left'] as const)
-      assert.deepEqual(await asked(what, before), byHand, before);
+    for (const before of [
+      'a script reads',
+      'a script has left',
+      ...(what === 'passkey' ? (['a script was told no'] as const) : []),
+    ] as const)
+      try {
+        assert.deepEqual(await asked(what, before), byHand, before);
+      } catch (error) {
+        // While the window of the check before still closes, the next one can be refused or closed with it, also by hand.
+        await sleep(3_000);
+        const again = await asked(what, 'no script');
+        const isOfWindows = what === 'passkey' && process.platform === 'win32';
+        if (!isOfWindows && isDeepStrictEqual(again, byHand)) throw error;
+        assert.deepEqual(await asked(what, before), again, before);
+      }
   });

@@ -49,7 +49,14 @@ export class Watch {
       // These two belong to whoever made them, which is seen inside.
       return frame === main || url === '' || /^(about|blob):/.test(url) || may(url);
     });
-    const all = await Promise.all(frames.map(async (frame) => ({ frame, place: await this.#lookAt(frame) })));
+    const began = Date.now();
+    const all = await Promise.all(
+      frames.map(async (frame) => {
+        const place = await this.#lookAt(frame);
+        // One that is gone meanwhile says so at once.
+        return { frame, place, isSilent: !place && Date.now() - began >= ANSWER_MS };
+      }),
+    );
     const top = all.find(({ frame }) => frame === main)?.place?.look;
     const places: Place[] = [];
     for (const { frame, place } of all) {
@@ -70,7 +77,8 @@ export class Watch {
       top,
       places,
       quietMs: Date.now() - this.#changed,
-      isBusy: !top || top.isLoading || this.waitsForServer,
+      isBusy: top?.isLoading === true || this.waitsForServer,
+      isSilent: !top || all.some(({ isSilent }) => isSilent),
     };
   }
 

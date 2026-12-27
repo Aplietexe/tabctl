@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { noteFront } from '../../harness/display.ts';
 import { sleep } from './wait.ts';
 
 const run = promisify(execFile);
@@ -32,6 +33,7 @@ export class Display {
     const manager = spawn('openbox', ['--sm-disable'], { env: { ...process.env, DISPLAY: name }, stdio: 'ignore' });
     manager.once('error', () => undefined);
     await sleep(200);
+    noteFront({ ...process.env, DISPLAY: name });
     return new Display(name, [manager, server]);
   }
 

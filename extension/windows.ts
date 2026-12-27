@@ -1,5 +1,5 @@
 import { seemInFront } from './debug.ts';
-import { isPersonIn, markAgents, mayCome, visited } from './focus.ts';
+import { isPersonIn, markAgents, makingIn, visited } from './focus.ts';
 
 const OUR_PAGE = chrome.runtime.getURL('agents.html');
 
@@ -36,10 +36,10 @@ async function personsWindow(agents: number): Promise<number | undefined> {
 /** Puts a tab into the agents' window without that window coming over the person's. */
 export async function makeTab(url: string, agents: number, at: number = -1): Promise<chrome.tabs.Tab> {
   const beside = (await isVivaldi()) ? await personsWindow(agents) : undefined;
-  // Vivaldi brings that window to the front, up to half a second later.
-  if (beside !== undefined) mayCome(beside, 1_000);
-  const tab = await chrome.tabs.create({ url, windowId: beside ?? agents, active: false });
-  if (beside !== undefined && tab.id !== undefined) await chrome.tabs.move(tab.id, { windowId: agents, index: at });
+  const make = (windowId: number) => chrome.tabs.create({ url, windowId, active: false });
+  if (beside === undefined) return make(agents);
+  const tab = await makingIn(beside, () => make(beside));
+  if (tab.id !== undefined) await chrome.tabs.move(tab.id, { windowId: agents, index: at });
   return tab;
 }
 
@@ -183,7 +183,23 @@ export async function keepOursInFront(tab: number): Promise<void> {
   await chrome.tabs.update(ours.id, { active: true });
 }
 
+/** By window. By the time that the browser answers which tab it is, an agent can have closed that one. */
+const inFront = new Map<number, number>();
+export const tabInFront = (window: number): number | undefined => inFront.get(window);
+type CameToFront = (tab: number, window: number, before: number | undefined) => void;
+const whenInFront: CameToFront[] = [];
+export const onInFront = (listener: CameToFront): void => void whenInFront.push(listener);
+
 export function listen(): void {
-  chrome.tabs.onActivated.addListener(({ tabId }) => void shown.add(tabId));
+  void chrome.tabs.query({ active: true }).then((tabs) => {
+    for (const { id, windowId } of tabs) if (id !== undefined && !inFront.has(windowId)) inFront.set(windowId, id);
+  });
+  chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+    shown.add(tabId);
+    const before = inFront.get(windowId);
+    inFront.set(windowId, tabId);
+    for (const listener of whenInFront) listener(tabId, windowId, before);
+  });
   chrome.tabs.onRemoved.addListener((tab) => void shown.delete(tab));
+  chrome.windows.onRemoved.addListener((window) => void inFront.delete(window));
 }

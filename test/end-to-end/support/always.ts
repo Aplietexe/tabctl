@@ -1,4 +1,5 @@
 // What must hold after every set, whatever it was about.
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import type { Said } from './agent.ts';
 import type { Bench } from './bench.ts';
 import { FAULT } from './fault.ts';
@@ -27,11 +28,14 @@ export async function always(bench: Bench): Promise<Finding[]> {
       name: 'always: no error in the log of the program',
       wrong: bench.products
         .flatMap((p) => p.errors())
-        .filter((line) => !line.includes(FAULT))
+        .filter((line) => !line.includes(FAULT) && !CLOCK.test(line))
         .slice(0, 10),
     },
   ];
 }
+
+/** Node says so of a timer that was due when a test sets the clock forward. */
+const CLOCK = /TimeoutNegativeWarning|^Timeout duration was set to 1|^\(Use `node --trace-warnings/;
 
 function spoken(bench: Bench, a: Said): string[] {
   return bench.vault.in(a.text).map((what) => `${what}, in the answer to ${JSON.stringify(a.asked).slice(0, 200)}`);
@@ -66,7 +70,7 @@ async function stuck(bench: Bench): Promise<string[]> {
   const tabs = (await bench.witness.tabs()).filter(
     (t) => /^https?:/.test(t.url) && !t.asleep && t.status !== 'unloaded',
   );
-  const answers = await Promise.all(tabs.map((t) => bench.witness.alive(t.id)));
+  const answers = await Promise.all(tabs.map((t) => bench.witness.alive(t.id, PATIENCE_MS)));
   return tabs.filter((_, i) => !answers[i]).map((t) => `${t.id} at ${t.url} does not answer`);
 }
 
@@ -76,7 +80,7 @@ async function changed(bench: Bench): Promise<string[]> {
     const t = now.find((x) => x.id === mine.id);
     if (!t) return `${mine.url} is gone`;
     if (t.url !== mine.url) return `${mine.url} is now at ${t.url}`;
-    const token = await until('the page', () => bench.witness.page(mine.id, 'TOKEN'), 3000).catch(() => 'no answer');
+    const token = await until('the page', () => bench.witness.page(mine.id, 'TOKEN')).catch(() => 'no answer');
     return token === mine.token ? '' : `${mine.url} was loaded again (${String(token)})`;
   });
   return (await Promise.all(looks)).filter(Boolean);

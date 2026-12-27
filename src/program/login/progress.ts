@@ -17,6 +17,8 @@ export interface Shown<P extends { readonly look: Look } = { readonly look: Look
   readonly places: readonly P[];
   readonly quietMs: number;
   readonly isBusy: boolean;
+  /** The page, or a frame that can have the fields, did not answer. */
+  readonly isSilent: boolean;
 }
 
 export interface Turn<P> {
@@ -40,7 +42,7 @@ const QUIET = {
   asksInNewDocument: 1_500,
   asksUnchanged: 3_000,
 } as const;
-const PATIENCE_MS = { first: 10_000, after: 15_000 } as const;
+const PATIENCE_MS = { first: 10_000, answer: 20_000, after: 15_000 } as const;
 /** A document that still loads after this is used all the same: some never end. */
 const LOADING_MS = 3_000;
 
@@ -81,15 +83,19 @@ export function isReady(turn: Turn<{ readonly look: Look }>, { quietMs }: Shown,
   return quietMs >= (onlyUser ? QUIET.onlyUser : QUIET.beforeTyping);
 }
 
+/** `waited`: since Enter, or since login() began when nothing was sent yet. */
 export function outcome(
   shown: Shown,
   progress: Progress,
   waited: number,
   may: (address: string) => boolean,
-): AfterLogin | 'no field' | undefined {
-  const { address, top, places, quietMs, isBusy } = shown;
+): AfterLogin | 'no field' | 'no answer' | undefined {
+  const { address, top, places, quietMs, isSilent } = shown;
+  const isBusy = shown.isBusy || isSilent;
   const { filled, sent, before } = progress;
-  const isStill = (ms: number): boolean => !isBusy && quietMs >= ms;
+  // What stood still before Enter says nothing about the answer to it.
+  const isStill = (ms: number): boolean => !isBusy && Math.min(quietMs, waited) >= ms;
+  if (filled.size === 0 && isSilent) return waited > PATIENCE_MS.answer ? 'no answer' : undefined;
   if (filled.size === 0) return waited > PATIENCE_MS.first || isStill(QUIET.noField) ? 'no field' : undefined;
 
   const isLate = waited > PATIENCE_MS.after;

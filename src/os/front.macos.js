@@ -25,17 +25,19 @@ function run([browser]) {
   let came = 0;
   let unwantedUntil = 0;
   let gave = 0;
+  let looked = 0;
   const sincePress = () => $.CGEventSourceSecondsSinceLastEventType(OF_THE_PERSON, LEFT_DOWN);
   let quiet = sincePress();
   let isSwitching = false;
   let goal = 'somewhere';
   let goes = 0;
 
+  /** What is on the screen, from front to back. It takes 1 to 100 ms. */
+  const windows = () => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(ON_SCREEN, 0))) ?? [];
   /** Whose window is under the mouse. The Dock and what covers the whole screen without being seen do not count. */
   function ownerAtMouse() {
     const { x, y } = $.CGEventGetLocation($.CGEventCreate(null));
-    const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(ON_SCREEN, 0))) ?? [];
-    const first = all.find(({ kCGWindowLayer: layer, kCGWindowAlpha: alpha, kCGWindowBounds: at }) => {
+    const first = windows().find(({ kCGWindowLayer: layer, kCGWindowAlpha: alpha, kCGWindowBounds: at }) => {
       const counts = (layer >= ORDINARY && layer <= QUESTION) || layer === MENU_BAR || layer === MENU;
       return counts && alpha > 0 && x >= at.X && x < at.X + at.Width && y >= at.Y && y < at.Y + at.Height;
     });
@@ -58,6 +60,17 @@ function run([browser]) {
     if (owner === undefined) return;
     if (owner === its?.processIdentifier) goal = 'browser';
     else if (owner === had?.processIdentifier) goal = 'had';
+  }
+
+  /**
+   * The app has the front, and a window of the browser is over it: our extension put the person's window back over the
+   * agents' just when the app came.
+   */
+  function isCovered(app) {
+    const owners = windows()
+      .filter(({ kCGWindowLayer: layer }) => layer === ORDINARY)
+      .map(({ kCGWindowOwnerPID: owner }) => owner);
+    return owners[0] === its?.processIdentifier && owners.includes(app.processIdentifier);
   }
 
   /** Every 20 ms, which costs 1% of a processor. The system's own message about it never arrives in osascript. */
@@ -88,6 +101,10 @@ function run([browser]) {
     if (isInFront && !wanted && had && time < unwantedUntil) {
       had.activateWithOptions(2);
       gave = time;
+    }
+    if (!isInFront && had && time < unwantedUntil && time - looked > 100 && !(isOnTheWay && goal === 'browser')) {
+      looked = time;
+      if (isCovered(had)) had.activateWithOptions(2);
     }
     if (!isInFront && goal === 'browser' && gave <= goes && time - gave < LATE) its.activateWithOptions(2);
   }

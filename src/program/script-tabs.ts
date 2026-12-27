@@ -70,7 +70,7 @@ export class ScriptTabs {
         browser,
         queue,
         windows,
-        settled: (page) => settled(page, requests),
+        settled: (page) => settled(browser, page, requests),
         save: (state) => disk.saveTabs(write(state, (address) => secrets.addressForDisk(address))),
         tell: (job, fact) => {
           const script = around.scriptOf(job);

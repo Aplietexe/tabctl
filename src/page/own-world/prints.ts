@@ -2,7 +2,12 @@
 import type { Tell } from './parts.ts';
 
 export function prints(tell: Tell): void {
-  const here = globalThis as { tabctlCameFirst?: true; tabctlMoves?: () => void; tabctlPrints?: boolean };
+  const here = globalThis as {
+    tabctlCameFirst?: true;
+    tabctlMoves?: () => void;
+    tabctlPrints?: boolean;
+    tabctlPrinted?: number;
+  };
   /** Until when what closes the print window may still be heard. */
   let closing = 0;
   /** The browser tells all frames in a page that it prints, the outer ones first. */
@@ -17,6 +22,8 @@ export function prints(tell: Tell): void {
   let late: number | undefined;
   const now = (does: boolean, since = Date.now()): void => {
     if (does && !here.tabctlPrints && !aroundPrints()) tell('prints', since);
+    // How many are over. Two events can say so of the same one.
+    if (!does && (here.tabctlPrints || late !== undefined)) here.tabctlPrinted = (here.tabctlPrinted ?? 0) + 1;
     here.tabctlPrints = does;
     late = undefined;
     closing = does ? Infinity : Date.now() + 3_000;

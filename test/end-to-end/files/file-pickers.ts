@@ -1,6 +1,7 @@
 // A page asks for files or folders, in the usual and in the newer way. No window opens, and the files it was given
 // stay as they were.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import path from 'node:path';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
@@ -29,7 +30,7 @@ const PICK = page(
    ${button('worker', "const [h] = await showOpenFilePicker(); const code = 'onmessage = async (m) => { const a = await m.data.createWritable(); await a.write(\\'from a worker\\'); await a.close(); postMessage(1) }'; const w = new Worker(window.URL.createObjectURL(new Blob([code]))); w.onmessage = () => tell('got', 'worker done'); w.postMessage(h)")}`,
 );
 const chosen = (id: string, file: string) =>
-  `const [c] = await Promise.all([page.waitForEvent('filechooser', { timeout: 8000 }), page.click('#${id}')]); await c.setFiles(${js(file)});`;
+  `const [c] = await Promise.all([page.waitForEvent('filechooser', { timeout: ${PATIENCE_MS} }), page.click('#${id}')]); await c.setFiles(${js(file)});`;
 
 export const filePickers = set('file-pickers', {
   options: { atOnce: 4 },
@@ -62,7 +63,7 @@ export const filePickers = set('file-pickers', {
         async (t) => {
           const file = path.join(folder(t), 'one.txt');
           const r = await t.run(
-            `await page.goto(${js(t.page('/pick'))}); const saved = page.waitForEvent('download', { timeout: 9000 }); ${chosen(id, file)} return give(await saved)`,
+            `await page.goto(${js(t.page('/pick'))}); const saved = page.waitForEvent('download', { timeout: ${PATIENCE_MS} }); ${chosen(id, file)} return give(await saved)`,
           );
           const [out] = r.files;
           t.is(
@@ -81,7 +82,7 @@ export const filePickers = set('file-pickers', {
     ...(['save', 'stream'] as const).map((id) =>
       check(`a page saves a new file in the newer way (${id}): it comes out as a download`, async (t) => {
         const r = await t.run(
-          `await page.goto(${js(t.page('/pick'))}); const [d] = await Promise.all([page.waitForEvent('download', { timeout: 9000 }), page.click('#${id}')]); return [d.suggestedFilename(), await give(d)]`,
+          `await page.goto(${js(t.page('/pick'))}); const [d] = await Promise.all([page.waitForEvent('download', { timeout: ${PATIENCE_MS} }), page.click('#${id}')]); return [d.suggestedFilename(), await give(d)]`,
         );
         const [out] = r.files;
         t.is(!!out && readFileSync(out, 'utf8').endsWith(`by ${t.k}`), 'what the page wrote', r.text);

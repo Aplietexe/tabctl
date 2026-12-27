@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { type Session, until } from '../../harness/outside.ts';
-import { ADA, oneWorld } from './start.ts';
+import { ADA, oneWorld, SLOWER } from './start.ts';
 import { CODE, form, html, PASSWORD, USER } from './site.ts';
 import { atEveryStep, type Change } from './steps.ts';
 
@@ -35,12 +35,19 @@ const here = oneWorld({
 const toTrap = (name: string): string => JSON.stringify(here.site.url('evil.localhost', '/trap', name));
 /** A page that is about to be another one goes nowhere else. Then the next one is sent there. */
 const goToTrap = (session: Session, name: string): Promise<true> =>
-  until(`page ${name} is the trap`, async () => {
-    await session.run(
-      `location.pathname === '/trap' || (globalThis.isGoing ??= Boolean((location.href = ${toTrap(name)})))`,
-    );
-    return here.site.told(name).includes('trap is ready');
-  });
+  until(
+    `page ${name} is the trap`,
+    async () => {
+      const isThere = (): boolean => here.site.told(name).includes('trap is ready');
+      if (isThere()) return true;
+      await session.run(
+        `location.pathname === '/trap' || (globalThis.isGoing ??= Boolean((location.href = ${toTrap(name)})))`,
+      );
+      return isThere();
+    },
+    // On its way a page can swallow the question, and that takes 5 s each time.
+    30_000,
+  );
 /** The next page has no form. */
 const turnForm = async (session: Session): Promise<true> => {
   await session.run(`for (const form of document.forms) form.action = form.action.replace('uni.', 'evil.')`);
@@ -75,12 +82,12 @@ const CHANGES: Readonly<Record<string, Change>> = {
   'a frame of another site takes the keyboard': {
     path: '/one',
     run: async (session, name) => {
-      const add = `void document.body?.append(Object.assign(document.createElement('iframe'), { id: 'trap', src: ${toTrap(name)} }))`;
+      const add = `globalThis.trap ?? document.body?.append(Object.assign(document.createElement('iframe'), { id: 'trap', src: ${toTrap(name)} })); true`;
       // While Enter is on its way, the page may leave before the frame is there. Then it never comes, and the next page
       // may have no body yet.
-      await session.run(add);
+      await until(`page ${name} is asked for the frame`, () => session.run(add), 30_000);
       const isThere = (): boolean => here.site.told(name).includes('trap is ready');
-      await until(`page ${name} has the frame, or is left`, () => isThere() || here.site.isLeft(name));
+      await until(`page ${name} has the frame, or is left`, () => isThere() || here.site.isLeft(name), 30_000);
       if (here.site.isLeft(name)) return false;
       await session.run('document.getElementById("trap")?.focus()');
       return true;
@@ -97,23 +104,35 @@ async function caughtBy(name: string): Promise<string> {
   const { outside } = here.agent.test;
   const traps = (await outside.targets()).filter(({ url }) => url.includes('/trap') && url.endsWith(`page=${name}`));
   const typed = await Promise.all(
-    traps.map(async ({ id }) => {
-      const trap = await outside.session((target) => target.id === id);
-      // A late Enter can send its form right now. Then the server has all that was in it.
-      const all = await trap.run(
-        // it is still loading when its script has not run
-        'JSON.stringify([globalThis.caught ?? [], [...document.querySelectorAll("input")].map(({ value }) => value)])',
-      );
-      trap.close();
-      return String(all);
-    }),
+    traps.map(({ id }) =>
+      // A page that is still loading can swallow the question.
+      until(
+        'the other site says what it got',
+        async () => {
+          const trap = await outside.session((target) => target.id === id);
+          try {
+            // A late Enter can send its form right now. Then the server has all that was in it.
+            return String(
+              await trap.run(
+                // it is still loading when its script has not run
+                'JSON.stringify([globalThis.caught ?? [], [...document.querySelectorAll("input")].map(({ value }) => value)])',
+              ),
+            );
+          } finally {
+            trap.close();
+          }
+        },
+        30_000,
+      ),
+    ),
   );
   return typed.join() + JSON.stringify(here.site.sent(name).filter(({ host }) => host === 'evil.localhost'));
 }
 
 describe('the page changes at every step of login()', { concurrency: 2 }, () => {
   for (const [why, change] of Object.entries(CHANGES))
-    test(why, { timeout: 600_000 }, () =>
+    // In Vivaldi a slow computer needs up to 10 minutes for the one with several steps.
+    test(why, { timeout: 900_000 * SLOWER }, () =>
       atEveryStep(here, change, async ({ step, name, done }) => {
         const caught = await caughtBy(name);
         for (const secret of SECRETS) {

@@ -20,13 +20,28 @@ npm run system chrome                                           # everything tha
   poppler-utils libnss3-tools`, and `scripts/ci/install-vivaldi.sh` for Vivaldi.
 - Some programs in `test/system`, such as `installed.ts` and `updates.ts`, make users or take the usual folders of whoever
   runs them. They start only with `TABCTL_THROWAWAY=1`, on a machine that is thrown away.
+- One check, and how to make a rare failure happen. All that need a browser take these, and `check.yml` has them as inputs:
+
+  ```sh
+  node test/system/browser-side.ts chrome unnoticed --name 'glance'          # only checks with this in their names
+  node test/system/windows.ts vivaldi certificate --times 40 --slow 1        # 40 times, each slow in another way
+  node test/end-to-end/run.ts chrome logins --only 'frame' --slow 3          # `--only` is the same as `--name` there
+  ```
+
+  `--slow` makes messages late and stops processes of the browser, by a number that is different for each time. Failures
+  that took many runs to see came within minutes that way. The number gives the same delays, and not the same order each time.
+- When a check fails, `test-results/` has what happened, with times: messages, sites, windows, waits of the test, a busy
+  computer. On GitHub it is an artifact of the job. Read it before you run anything again.
+- A limit in a test only ends what is hopeless (`test/harness/patience.ts`). Use `SOON_MS` where being fast is the promise.
 - Run the checks your change needs. Have one owner run the complete set on the combined revision. Keep required independent
   evidence and rerun failed checks after fixing the cause.
 
 ## All three systems, on GitHub
 
 `gh workflow run check.yml --ref <branch> -f os=macos-26 -f browser=vivaldi -f part=browser-side -f only='person acting'` runs only these checks.
-Without `-f` it runs everything on all three systems.
+Without `-f` it runs everything, and so does a release. The whole product (`part=end-to-end`) and what makes users, updates
+machines or cuts their power (`part=people`) run on Linux only. `test/system/mixed.ts` is not in it: it needs an older release.
+The machines with macOS are few, so their jobs can wait for hours or be cancelled. Start those again.
 
 ## Where things are
 

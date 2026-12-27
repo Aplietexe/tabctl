@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import type { FrameLocator, Page } from 'playwright-core';
 import type { ForPerson, Permission } from '../../../src/shared/facts/window.ts';
 import { until } from '../../harness/outside.ts';
+import { SOON_MS } from '../../harness/patience.ts';
 import { LIMIT, windowsWorld } from './start.ts';
 
 const here = windowsWorld();
@@ -29,6 +30,9 @@ const settle = (setting: string, to: 'ask' | 'allow'): Promise<unknown> =>
     name: `contentSettings.${setting}.set`,
     args: [{ primaryPattern: secure('*'), setting: to }],
   });
+
+const isAllowed = (page: Page): Promise<boolean> =>
+  page.evaluate(async () => (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted');
 
 /** Else the browser says no by itself, without a question: `User denied Geolocation`. */
 const PLACE = {
@@ -57,6 +61,8 @@ for (const [want, permission] of [
     assert.deepEqual(here.site.of(name, 'got'), [], 'it waits');
     // As the agent is told to do it: allow it, then load the page again.
     await settle(permission, 'allow');
+    // On Windows a browser learns only some time after its start whether Windows lets it know the place.
+    if (permission === 'location') await until('the browser allows it', () => isAllowed(page), 50_000);
     await page.reload();
     if (permission === 'location') await page.context().setGeolocation({ latitude: 1, longitude: 2 });
     await go(page, want);
@@ -160,10 +166,50 @@ test('a passkey that the browser offers beside a field is the page’s own affai
 test('a password manager puts its frame into the page as it begins', LIMIT, async () => {
   for (let round = 0; round < 5; round++) {
     const page = await open(here.name(), '&frame&late');
+    // For its frame the browser ends the connection. What a page asks for between that and the next one is not held, so
+    // this clicks after it.
+    const tab = here.tabOf(page);
+    await until('the frame is there', () => here.agent.events.some((event) => event.on === 'cut' && event.tab === tab));
     await go(page, 'passkey');
     assert.deepEqual(await asked(page), ['passkey']);
     await page.close();
   }
+});
+
+test('a click right after such a frame has come, on a slow computer', LIMIT, async () => {
+  const name = here.name();
+  const page = await open(name);
+  const [first, second] = await Promise.all(
+    ['#count', '#passkey'].map(async (button) => (await page.locator(button).boundingBox())!),
+  );
+  await page.evaluate(() => {
+    const password = Object.assign(document.createElement('input'), { type: 'password', hidden: true });
+    document.getElementById('count')!.addEventListener('click', () => {
+      document.body.append(password);
+      password.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      // The frame is there, and the connection gone, before the page has done with the click.
+      for (const end = Date.now() + 300; Date.now() < end;);
+    });
+  });
+  await here.inExtension(`(() => {
+    const { sendCommand } = chrome.debugger;
+    globalThis.sendAtOnce = sendCommand;
+    chrome.debugger.sendCommand = async (at, method, params) => {
+      // the one of the extension itself (stops.ts)
+      if (params?.source?.includes('sourceURL=_')) await new Promise((next) => setTimeout(next, 500));
+      return sendCommand.call(chrome.debugger, at, method, params);
+    };
+  })()`);
+  try {
+    // Nothing is asked of the page between the two.
+    await page.mouse.click(first!.x + 5, first!.y + 5);
+    await page.mouse.click(second!.x + 5, second!.y + 5);
+    assert.deepEqual(await asked(page), ['passkey']);
+    assert.deepEqual(await got(name), ['passkey', NOT_ALLOWED, true]);
+  } finally {
+    await here.inExtension('void (chrome.debugger.sendCommand = sendAtOnce)');
+  }
+  await page.close();
 });
 
 for (const [during, ms] of [
@@ -337,7 +383,7 @@ test('a frame that stands still does not keep the page from being used', LIMIT, 
   await here.site.wait(frame, 'busy');
   const before = Date.now();
   await goesOn(page, name);
-  assert.ok(Date.now() - before < 5000, `it took ${Date.now() - before} ms`);
+  assert.ok(Date.now() - before < SOON_MS, `it took ${Date.now() - before} ms`);
   await page.close();
 });
 
@@ -377,18 +423,19 @@ test('a tab of the person asks, while a script uses it and after that', LIMIT, a
   const name = here.name();
   const tab = await here.persons('form.html');
   const url = JSON.stringify(secure(`windows/wants.html?page=${name}`));
-  await here.inExtension(`chrome.tabs.update(${tab}, { url: ${url} })`);
+  // in front, because on a Mac Chrome says no by itself to a page behind
+  await here.inExtension(`chrome.tabs.update(${tab}, { active: true, url: ${url} })`);
   await here.site.wait(name, 'ready');
   const page = await browser.connect(tab, 'person');
   await go(page, 'passkey');
   assert.deepEqual(await asked(page), ['passkey']);
   assert.deepEqual(await got(name), ['passkey', NOT_ALLOWED, true]);
   await browser.letGo(tab);
-  // Now the browser asks the person, as if there were no tabctl.
+  // Now the browser asks the person, as if there were no tabctl. That they see it is in left.test.ts.
   const outside = await here.agent.test.outside.session(({ url }) => url.includes(name));
   await outside.run(`void want('passkey'); setTimeout(() => say('later'), 300)`);
   await here.site.wait(name, 'later');
-  assert.equal(here.site.of(name, 'got').length, 1);
+  assert.equal(here.site.of(name, 'got').length, 1, 'it waits');
   outside.close();
   await browser.close(tab);
 });

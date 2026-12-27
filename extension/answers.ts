@@ -5,6 +5,7 @@
 // whether it likes the options: it gets a copy, in a script world of our own, in a call that cannot open a window either.
 // If it does not, the page's call goes on alone, and the browser refuses it in its own words.
 import type { Held } from './asks.ts';
+import { isPlainPasskey, type Place } from './passkeys.ts';
 import { type At, post, send } from './send.ts';
 
 export type Value = {
@@ -51,6 +52,8 @@ const aborted = (what: string): No => ({
   hasStack: true,
 });
 const NO_TOKEN: No = { name: 'NetworkError', message: 'Error retrieving a token.' };
+/** To a page that wants only sound. On a Mac Chrome first says no to every page behind, in other words. */
+const ONLY_SOUND: No = { name: 'NotSupportedError', message: 'Not supported' };
 const WAYS: Readonly<Record<string, Way>> = {
   identity: { what: 'signin', no: NO_TOKEN },
   // Vivaldi has no window for it, and Chrome none in a tab behind. This is what they say then.
@@ -62,7 +65,7 @@ const WAYS: Readonly<Record<string, Way>> = {
   'Navigator.prototype.share': {
     what: 'share',
     no: { name: 'AbortError', message: 'Share canceled' },
-    click: 'last',
+    click: 'first',
     uses: true,
   },
   'USB.prototype.requestDevice': {
@@ -163,7 +166,7 @@ function calls(what: string, given: Options, file: string): Promise<unknown>[] {
       }),
     ],
     digital: () => ['credentials', 'get', { digital: { requests: [{ protocol: 'a', data: {} }] } }, []],
-    'Navigator.prototype.share': () => ['navigator', 'share', { text: 'a' }, []],
+    'Navigator.prototype.share': () => ['shares', 'share', { text: 'a' }, []],
     'Element.prototype.requestFullscreen': () => ['nowhere', 'requestFullscreen', {}, []],
     // `file` is no name of a service either, and none that a page would give
     'Bluetooth.prototype.requestDevice': () => [
@@ -176,12 +179,21 @@ function calls(what: string, given: Options, file: string): Promise<unknown>[] {
   const [on, does, right, mistakes] = tries[what]?.() ?? ['window', what, {}, []];
   // An element that is nowhere cannot fill the screen. Its own document hears that, and not the page's.
   const nowhere = document.implementation.createHTMLDocument('').body;
-  const others: Readonly<Record<string, unknown>> = { window, navigator, nowhere };
+  // It looks for a click before anything else, uses it up, and has a function that only says whether it likes something.
+  const shares = {
+    share: async (of: ShareData) => {
+      if (!navigator.canShare(of)) throw new Error('no');
+    },
+  };
+  const others: Readonly<Record<string, unknown>> = { window, navigator, nowhere, shares };
   const at = (others[on] ?? navigator[on as keyof Navigator]) as Record<string, (of: unknown) => Promise<unknown>>;
   const { files } = given;
-  const page = Array.isArray(files)
-    ? { ...given, files: files.map((one: unknown) => (one === file ? new File([], 'a') : one)) }
-    : given;
+  const like = (one: unknown): unknown => {
+    if (typeof one !== 'string' || !one.startsWith(`${file} `)) return one;
+    const [, , length, ...rest] = one.split(' ');
+    return rest.join(' ').length > Number(length) ? new File([], 'a') : new Blob();
+  };
+  const page = Array.isArray(files) ? { ...given, files: files.map(like) } : given;
   return (mistakes.length > 0 ? mistakes : [(of: Options) => of]).flatMap((wrong) =>
     [right, page].map((of) => {
       const call = at[does]!(wrong(of));
@@ -202,13 +214,25 @@ const hasOddFilter = ({ filters = [], exclusionFilters = [] }: Options): boolean
   [...(filters as Filters), ...(exclusionFilters as Filters)].some((one) =>
     Object.entries(BESIDE).some(([field, first]) => field in one && !(first in one)),
   );
+/** A file in the copy that asks.ts makes: a word, its size, how long its type is, its type, and `/` with its name. */
+function fileOf(text: string): { readonly size: number; readonly type: string; readonly name: string } {
+  const [, size, length, rest = ''] = /^\S+ (\d+) (\d+) (.*)$/s.exec(text) ?? [];
+  return { size: Number(size), type: rest.slice(0, Number(length)), name: rest.slice(Number(length) + 1) };
+}
+/** Those that Chrome lets a page share (chrome/browser/webshare/share_service_impl.cc). Of others it says no by itself. */
+const SHARED_NAMES =
+  /\.(avif|bmp|css|csv|ehtml|flac|gif|html?|ico|jfif|jpe?g|m4[av]|mp[34]|mpe?g|og[agmv]|opus|pdf|pjpe?g?|png|shtml?|svgz?|text|tiff?|txt|wav|web[amp]|xbm)$/i;
+const SHARED_TYPES =
+  /^(application\/pdf|audio\/(flac|mp3|mpeg|ogg|wav|webm|x-m4a)|image\/(avif|bmp|gif|jpeg|png|svg\+xml|tiff|webp|x-icon|x-ms-bmp|x-xbitmap)|text\/(comma-separated-values|css|csv|html|plain)|video\/(mp4|mpeg|ogg|webm))$/;
+/** The picture of the screen. Without a word about it the page gets one. */
+const isLeftOut = (video: unknown): boolean => video !== undefined && video !== null && !video;
 /**
  * The mistakes that the browser finds after all others, or tells of only when the page goes on. By then it has read the
  * options, so each field is of the right kind.
  */
 const HAS_MISTAKE: Readonly<Record<string, (options: Options) => boolean>> = {
-  'MediaDevices.prototype.getDisplayMedia'({ video, monitorTypeSurfaces }) {
-    if (video !== undefined && video !== null && !video) return true;
+  'MediaDevices.prototype.getDisplayMedia'({ video, audio, monitorTypeSurfaces }) {
+    if (isLeftOut(video)) return !audio;
     const surface: unknown = (video as { displaySurface?: unknown } | null | undefined)?.displaySurface;
     const wanted = (surface as { ideal?: unknown } | undefined)?.ideal ?? surface;
     return monitorTypeSurfaces === 'exclude' && [wanted].flat().includes('monitor');
@@ -220,6 +244,18 @@ const HAS_MISTAKE: Readonly<Record<string, (options: Options) => boolean>> = {
     );
   },
   digital: ({ digital }) => !(digital as { requests?: readonly unknown[] }).requests?.length,
+  'Navigator.prototype.share'({ files, text, title, url }) {
+    const isLong = (what: unknown, kilobytes: number): boolean => String(what).length > kilobytes * 1024;
+    const given = ((files ?? []) as readonly string[]).map(fileOf);
+    return (
+      isLong(title, 16) ||
+      isLong(text, 1024) ||
+      isLong(url, 16) ||
+      given.length > 10 ||
+      given.reduce((sum, { size }) => sum + size, 0) > 50 * 1024 * 1024 ||
+      given.some(({ name, type }) => !SHARED_NAMES.test(name) || !SHARED_TYPES.test(type))
+    );
+  },
   'USB.prototype.requestDevice': hasOddFilter,
   'HID.prototype.requestDevice'(options) {
     const { filters = [], exclusionFilters } = options as { filters?: Filters; exclusionFilters?: Filters };
@@ -260,11 +296,45 @@ async function isRight(at: At, ours: number, what: string, options: Options, fil
   return words.every((one, i) => one === words[i - (i % 2)]) && !HAS_MISTAKE[what]?.(options);
 }
 
+/** To a page that asks for a passkey, or for a new one. */
+const NO_KEY: No = {
+  name: 'NotAllowedError',
+  message:
+    'The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.',
+};
+interface Frames {
+  readonly frame: { readonly url: string; readonly domainAndRegistry?: string };
+  readonly childFrames?: readonly Frames[];
+}
+async function placeOf(at: At, ours: number): Promise<Place> {
+  const may = (what: string): string =>
+    `document.featurePolicy?.allowsFeature('publickey-credentials-${what}') ?? true`;
+  const isAlone = '[...location.ancestorOrigins].every((one) => one === origin)';
+  const [{ value }, said] = await Promise.all([
+    evaluate(
+      at,
+      ours,
+      `({ origin, isAlone: ${isAlone}, mayGet: ${may('get')}, mayCreate: ${may('create')} })`,
+      BY_VALUE,
+    ),
+    send(at, 'Page.getFrameTree', {}),
+  ]);
+  const place = value as Omit<Place, 'domain'>;
+  const all = ({ frame, childFrames = [] }: Frames): Frames['frame'][] => [frame, ...childFrames.flatMap(all)];
+  // A frame that is empty, or whose text is in the page around it, belongs to that page's site.
+  const own = all((said as { frameTree: Frames }).frameTree).find(({ url }) => URL.parse(url)?.origin === place.origin);
+  return { ...place, domain: own?.domainAndRegistry ?? '' };
+}
+
 const passkeys = new Map<number, number>();
 /**
  * A key that the browser takes for one that is plugged in, and that never knows whose finger it is. So each call ends as
  * after Cancel, or in the browser's own words about what is wrong with it, and we need not look at what the page gave.
  * It has to be gone at once: a page can ask which keys there are.
+ *
+ * Only where nothing else can be done: once a call has met such a key, the browser opens no window for a passkey in this
+ * document any more, also not for the person (`disable_ui_` in content/browser/webauth/authenticator_common_impl.cc). Chrome
+ * then says no at once on a Mac, and nothing at all on Linux, until the page is loaded again.
  */
 async function denyPasskeys({ tabId = -1 }: At): Promise<(at: At, ours: Promise<number>) => Promise<void>> {
   passkeys.set(tabId, (passkeys.get(tabId) ?? 0) + 1);
@@ -310,7 +380,7 @@ const NOTHING: Answer = { words: [] };
  */
 export async function answer(
   at: At,
-  { path, isEmpty, options, odd }: Held,
+  { path, isEmpty, options, odd, isBusy }: Held,
   ours: () => Promise<number>,
   page: { readonly name: string; refuse(no: No): Promise<boolean> },
 ): Promise<Answer> {
@@ -319,16 +389,21 @@ export async function answer(
   const has = (field: string): boolean => Boolean(options?.[field]) || field in odd;
   if (path.endsWith('getUserMedia'))
     return { words: [has('video') && 'camera', has('audio') && 'microphone'].filter((word) => word !== false) };
+  const isKnown = options !== null && Object.keys(odd).length === 0;
   let what = path;
   if (path.startsWith('Credentials')) {
     // these two show something only beside a field of the page, or nothing
     if (isEmpty || options?.['mediation'] === 'conditional' || options?.['mediation'] === 'silent') return NOTHING;
-    if (!options || has('publicKey')) return { words: ['passkey', 'refused'], after: await denyPasskeys(at) };
+    if (!options || has('publicKey')) {
+      const words = ['passkey', 'refused'];
+      const kind = path.endsWith('get') ? 'get' : 'create';
+      const isPlain = isKnown && !isBusy && isPlainPasskey(kind, options, await placeOf(at, await ours()), page.name);
+      return isPlain && (await page.refuse(NO_KEY)) ? { words } : { words, after: await denyPasskeys(at) };
+    }
     if (!has('identity') && !has('digital')) return NOTHING;
     what = has('identity') ? 'identity' : 'digital';
   }
   const world = await ours();
-  const isKnown = options !== null && Object.keys(odd).length === 0;
   const way = WAYS[what];
   if (!way) {
     if (!isKnown || (await isRight(at, world, what, options, page.name))) await useClick(at, world);
@@ -340,8 +415,10 @@ export async function answer(
   const isUsed = (way.click === 'last' || (way.click && !isKnown)) && (await useClick(at, world));
   if (!isKnown || (way.click === 'last' && !isUsed)) return isUsed ? refused : { words: [way.what] };
   const isLiked = await isRight(at, world, what, options, page.name);
-  const isRefused = isLiked && way.no !== undefined && (await page.refuse(way.no));
+  const no = way.what === 'screen' && isLeftOut(options['video']) ? ONLY_SOUND : way.no;
+  const isRefused = isLiked && no !== undefined && (await page.refuse(no));
   if (isUsed && (!isLiked || (isRefused && !way.uses))) await giveClick(at, world);
+  if (isRefused && way.uses && !isUsed) await useClick(at, world);
   if (!isLiked) return NOTHING;
   return isRefused || isUsed || (way.click && (await useClick(at, world))) ? refused : { words: [way.what] };
 }

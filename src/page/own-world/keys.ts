@@ -22,23 +22,38 @@ export function keys(): void {
     tabctlCameFirst?: true | undefined;
     tabctlKeys?: (deafFor?: number, isText?: boolean) => Heard | InFrame | null;
   };
+  const TAKES_MS = 100;
   const heard = { shift: 0, rest: 0, moved: 0 };
   let deafUntil = 0;
+  let isDeafToText = false;
+  let ending: ReturnType<typeof setTimeout> | undefined;
   const hear = (event: Event): void => {
     if (!event.isTrusted) return;
-    // A page that is stuck gets a key late, but it says when that was pressed.
+    // A page that is stuck gets a key late, but it says when that was pressed. A text says when the page took it.
+    const isDeaf = event.timeStamp < deafUntil || (event.type === 'beforeinput' && isDeafToText);
     // While we are connected every page counts as visible. In one that is not, nobody types.
-    if (event.timeStamp < deafUntil || document.visibilityState === 'hidden') {
+    if (isDeaf || document.visibilityState === 'hidden') {
       event.preventDefault();
       event.stopImmediatePropagation();
-    } else heard[event instanceof KeyboardEvent && event.key === 'Shift' ? 'shift' : 'rest']++;
+      return;
+    }
+    heard[event instanceof KeyboardEvent && event.key === 'Shift' ? 'shift' : 'rest']++;
+    // The letter that it writes comes right behind.
+    if (event.type === 'keydown') isDeafToText = false;
   };
   const move = ({ target, isTrusted }: Event): void => {
     if (isTrusted && target === globalThis) heard.moved++;
   };
+  const beDeaf = (ms: number): void => {
+    deafUntil = ms && performance.now() + ms;
+    isDeafToText = ms > 0;
+    clearTimeout(ending);
+    // If the page was stuck then, it takes the text that waited before this ends.
+    if (ms) ending = setTimeout(() => (ending = setTimeout(() => void (isDeafToText = false), TAKES_MS)), ms);
+  };
   // Somebody wants to type right here. After a touch it comes late, when others may be typing already.
   const hearAgain = (event: Event & { sourceCapabilities?: { firesTouchEvents: boolean } | null }): void => {
-    if (event.isTrusted && !event.sourceCapabilities?.firesTouchEvents) deafUntil = 0;
+    if (event.isTrusted && !event.sourceCapabilities?.firesTouchEvents) beDeaf(0);
   };
   const sign = String(Math.random());
   let isListening = false;
@@ -68,7 +83,7 @@ export function keys(): void {
     ((document.hasFocus() && !at.matches(':focus')) ||
       (at.tabIndex < 0 && !at.hasAttribute('tabindex') && !at.isContentEditable));
   here.tabctlKeys = (deafFor, isText = false) => {
-    if (deafFor !== undefined) deafUntil = deafFor && performance.now() + deafFor;
+    if (deafFor !== undefined) beDeaf(deafFor);
     let at = document.activeElement;
     while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
     if (at?.matches('iframe, frame, embed, object, fencedframe')) return { isInFrame: true, moved: heard.moved };

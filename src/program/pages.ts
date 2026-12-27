@@ -1,6 +1,8 @@
 // What the program itself wants of pages: when one can be read, and what it still waits for. All of it happens where the
 // page cannot notice.
 import type { Page, Request, Response } from 'playwright-core';
+import { canGrow } from '../page/loaded.ts';
+import type { Browser } from './browser.ts';
 import { beganAt, onDocument } from './relay/inside.ts';
 
 interface Sent {
@@ -200,10 +202,11 @@ const ENOUGH = { over: 200, wait: 2_000 };
 const LONGEST = 10_000;
 
 /** Until its content has settled, at most 10 seconds. */
-export async function settled(page: Page, requests: Requests, stopped?: AbortSignal): Promise<void> {
+export async function settled(browser: Browser, page: Page, requests: Requests, stopped?: AbortSignal): Promise<void> {
   const began = Date.now();
   let length = -1;
   let since = began;
+  let grows: boolean | undefined;
   while (Date.now() - began < LONGEST && !page.isClosed() && !stopped?.aborted) {
     const now = await textLength(page, LONGEST - (Date.now() - began));
     // A clock or a counter on the page changes its text for ever.
@@ -211,8 +214,12 @@ export async function settled(page: Page, requests: Requests, stopped?: AbortSig
     length = now;
     const still = Date.now() - since;
     const loading = requests.loading(page);
-    const wait = length < NEARLY_EMPTY.under ? NEARLY_EMPTY.wait : STILL;
-    if (!loading && still >= wait) return;
+    if (!loading && still >= STILL) {
+      if (length >= NEARLY_EMPTY.under || still >= NEARLY_EMPTY.wait) return;
+      const tab = browser.tabOf(page);
+      grows ??= tab === undefined || (await browser.read(tab, canGrow, null, STILL).catch(() => []))[0];
+      if (grows === false) return;
+    }
     if (loading && length > ENOUGH.over && still >= ENOUGH.wait) return;
     await new Promise((next) => setTimeout(next, EVERY));
   }

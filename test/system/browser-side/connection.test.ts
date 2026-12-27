@@ -5,7 +5,7 @@ import type { Locator, Page } from 'playwright-core';
 import { ChannelEnded, TabGone } from '../../../src/program/channel.ts';
 import { takeOver } from '../../harness/agent.ts';
 import { until } from '../../harness/outside.ts';
-import { LIMIT, oneWorld } from './start.ts';
+import { LIMIT, oneWorld, SOON_MS } from './start.ts';
 
 const here = oneWorld();
 
@@ -183,7 +183,7 @@ test('another extension fills its frame again after it was emptied', LIMIT, asyn
     const began = Date.now();
     await page.locator('#count').click();
     // A command that nobody helps is given up after a second, and a click needs several.
-    assert.ok(Date.now() - began < 3_000, `a click took ${Date.now() - began} ms`);
+    assert.ok(Date.now() - began < SOON_MS, `a click took ${Date.now() - began} ms`);
   }
   await page.close();
 });
@@ -191,7 +191,7 @@ test('another extension fills its frame again after it was emptied', LIMIT, asyn
 test(
   'another extension fills its frame for a second: each click arrives once, and our script is there',
   // Up to 16 s in Chrome on a Linux VM: nearly every click waits until the frame is empty again.
-  { timeout: 2 * LIMIT.timeout },
+  LIMIT,
   async () => {
     for (let round = 0; round < 3; round++) {
       const page = await here.agent.open(here.site.url('form.html?frame&often'));
@@ -209,7 +209,7 @@ test(
   },
 );
 
-test('something that runs for 20 s in the page', { timeout: 40_000 }, async () => {
+test('something that runs for 20 s in the page', LIMIT, async () => {
   const page = await here.agent.open(here.site.url('form.html'));
   const from = Date.now();
   assert.equal(await page.evaluate(() => new Promise((done) => setTimeout(() => done('at last'), 20_000))), 'at last');
@@ -234,17 +234,13 @@ test('one script is called off and the page goes on', LIMIT, async () => {
   await page.close();
 });
 
-test(
-  'the part of the extension that starts programs has ended, and comes back by itself',
-  { timeout: 60_000 },
-  async () => {
-    const before = here.agent;
-    await before.test.endWorker();
-    await assert.rejects(before.browser.call('tabs', {}), ChannelEnded);
-    here.agent = await takeOver(before.test);
-    assert.ok((await here.agent.browser.call('tabs', {})).length > 0);
-  },
-);
+test('the part of the extension that starts programs has ended, and comes back by itself', LIMIT, async () => {
+  const before = here.agent;
+  await before.test.endWorker();
+  await assert.rejects(before.browser.call('tabs', {}), ChannelEnded);
+  here.agent = await takeOver(before.test);
+  assert.ok((await here.agent.browser.call('tabs', {})).length > 0);
+});
 
 test('the program is killed and started again', LIMIT, async () => {
   const before = here.agent;

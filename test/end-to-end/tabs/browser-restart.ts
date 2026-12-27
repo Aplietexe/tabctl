@@ -41,7 +41,7 @@ async function through(t: Test, kill: boolean): Promise<void> {
     code: `await page.goto(${js(last)}); log('part one done'); const [d] = await Promise.all([page.waitForEvent('download'), page.click('#get')]); await give(d);
       log('part two begun'); await sleep(1000); await page.evaluate(() => tell('ready')); await sleep(120_000); return 'the end'`,
   });
-  await until('the file and the second part', () => t.told('ready').length > 0, 20_000);
+  await until('the file and the second part', () => t.told('ready').length > 0);
   const list = await t.ask({ job: 'list' });
   const job =
     [...list.text.matchAll(/([\w.-]+\/\w+(?:\/[^\s"':]+)?\/job-\w+)[^\n]*runn/gi)].map((m) => m[1] ?? '')[0] ?? '';
@@ -119,7 +119,7 @@ const keys = new Map<string, string>();
 async function killedAndCountsFrom(t: Test, number: number): Promise<void> {
   const file = path.join(t.bench.folder, 'browser', 'Local State');
   const state = () => JSON.parse(readFileSync(file, 'utf8')) as { session_id_generator_last_value?: string };
-  await until('the browser to save how far it has counted', () => state().session_id_generator_last_value, 20_000);
+  await until('the browser to save how far it has counted', () => state().session_id_generator_last_value);
   await t.bench.browser.kill();
   writeFileSync(file, JSON.stringify({ ...state(), session_id_generator_last_value: String(number) }));
 }

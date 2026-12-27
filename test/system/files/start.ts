@@ -1,10 +1,9 @@
 // What the checks of files share: scripts, as far as the part for files knows them, in a real browser.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { after, afterEach, before } from 'node:test';
+import { after, before } from 'node:test';
 import type { Page } from 'playwright-core';
 import { makeFiles } from '../../../src/program/files/files.ts';
-import { itemOf } from '../../../src/program/files/item.ts';
 import type { Files, Script } from '../../../src/program/seams.ts';
 import { Name, write } from '../../../src/shared/answer.ts';
 import { type Fact, sayAll } from '../../../src/shared/facts.ts';
@@ -12,12 +11,13 @@ import type { BrowserKind, JobId, TabId } from '../../../src/shared/names.ts';
 import { type Agent, startAgent } from '../../harness/agent.ts';
 import type { Options } from '../../harness/browser.ts';
 import { until } from '../../harness/outside.ts';
+import { LIMIT, PATIENCE_MS } from '../../harness/patience.ts';
+import { recordFailures } from '../../harness/record.ts';
 import { FileServer } from './server.ts';
 
+export { LIMIT } from '../../harness/patience.ts';
 export const KIND: BrowserKind = process.env['TABCTL_TEST_BROWSER'] === 'vivaldi' ? 'vivaldi' : 'chrome';
 export const VIVALDI = KIND === 'vivaldi';
-/** For each check. Only what is broken takes this long. */
-export const LIMIT = { timeout: 30_000 };
 
 export interface TestScript extends Script {
   readonly facts: Fact[];
@@ -104,24 +104,7 @@ export function oneWorld(options: Options = {}): World {
       ours: () => ['coming', 'files'].flatMap((folder) => filesIn(path.join(agent.test.home, folder))),
     } satisfies World);
   }, LIMIT);
-  afterEach((test) => {
-    if ((test as { passed?: boolean }).passed) return;
-    const { log, events, test: browser } = here.agent;
-    const telling = events.flatMap((event) => {
-      if (event.on === 'download') {
-        const { id, state, received, total, danger, error, filename } = itemOf(event.item);
-        const about = `${state} ${received}/${total} ${danger} ${error} ${path.basename(filename)}`;
-        return [`list ${event.created ? 'new ' : ''}${id} ${about}`];
-      }
-      if (event.on === 'pageDownload') return [`page ${event.tab} ${event.url.slice(0, 80)}`];
-      return ['popup', 'removed', 'refused', 'cut', 'said'].includes(event.on)
-        ? [JSON.stringify(event).slice(0, 160)]
-        : [];
-    });
-    const passed = log.filter(({ kind, method = '' }) => kind !== 'reply' && !/creencast/.test(method));
-    const last = passed.slice(-15).map(({ to, kind, tab, method }) => `${to[0]} ${tab ?? ''} ${method ?? kind}`);
-    console.log([...telling.slice(-25), ...last, browser.errors()].join('\n'));
-  });
+  recordFailures(() => here.agent?.test);
   after(async () => {
     here.server?.stop();
     await here.agent?.test.stop();
@@ -131,7 +114,7 @@ export function oneWorld(options: Options = {}): World {
 
 /** A click that starts a download, as scripts write it. */
 export async function download(page: Page, selector: string) {
-  const [made] = await Promise.all([page.waitForEvent('download', { timeout: 8_000 }), page.click(selector)]);
+  const [made] = await Promise.all([page.waitForEvent('download', { timeout: PATIENCE_MS }), page.click(selector)]);
   return made;
 }
 

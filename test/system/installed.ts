@@ -4,6 +4,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import { writeRecord } from '../harness/record.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { otherRelease } from '../harness/releases.ts';
 import type { Agent, Said } from '../end-to-end/support/agent.ts';
@@ -167,6 +168,7 @@ for (const [archive, to] of [
     const left = await ask(
       `${count(to)} await page.fill('#secret', ${js(password)}); store.n = 41; page.on('request', () => {}); return 'ready'`,
     );
+    is(left.ok, 'a script leaves a tab, a listener and something in `store`', left.text);
     const long = ask(`await sleep(4000); ${counted(site, `${to}-long`)}`);
     // One that is younger than an hour stays, because another update may be about to use it.
     const old = new Date(Date.now() - 2 * 3600_000);
@@ -243,8 +245,8 @@ await checks.part('The harnesses read their files', async () => {
     ['Claude Code', 'claude mcp list'],
     ['Codex', 'codex mcp list'],
   ] as const) {
-    const { text, code } = await shell.does(command, homedir());
-    if (code && !/tabctl/.test(text))
+    const { text } = await shell.does(command, homedir());
+    if (/not (found|recognized)/.test(text))
       console.log(`     --  ${name} is not on this machine: ${text.trim().split('\n')[0]}`);
     else is(/tabctl.*(Connected|enabled)/.test(text), `${name} lists the tool`, text);
   }
@@ -260,6 +262,11 @@ await agent.close();
 await finish();
 
 async function finish(): Promise<never> {
+  if (checks.failed) {
+    const logs = path.join(home, 'log');
+    const words = existsSync(logs) ? readdirSync(logs).map((file) => readFileSync(path.join(logs, file), 'utf8')) : [];
+    console.log(writeRecord(kind, 'installed', 0, [], words.join('\n')));
+  }
   if ((await browser.main()) !== undefined) await browser.kill();
   display?.stop();
   rmSync(downloads, { recursive: true, force: true });

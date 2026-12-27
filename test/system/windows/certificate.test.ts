@@ -101,7 +101,13 @@ function look(): { windows: number; front: string } {
     front: xdotool('getactivewindow', 'getwindowname'),
   };
 }
-const screen = (): Promise<ReturnType<typeof look>> => until('the screen is seen', look);
+/** Not before the person's window, the first one, is in front: that of the agents has it for a moment when it opens. */
+const screen = (): Promise<ReturnType<typeof look>> =>
+  until('the person has the front', async () => {
+    const isIn = await here.inExtension('chrome.windows.getAll().then(([{ focused }]) => focused)');
+    const now = look();
+    return isIn === true && !now.front.startsWith("Agents' window") && now;
+  });
 
 async function told(page: Page, start: ReturnType<typeof look>): Promise<void> {
   const [fact] = await here.fact(page, 'only a person');
@@ -114,6 +120,16 @@ async function told(page: Page, start: ReturnType<typeof look>): Promise<void> {
   });
 }
 
+/** Agents think for longer than a moment between two steps. No window comes to the front at the next one either. */
+async function later(step: () => Promise<unknown>): Promise<void> {
+  await new Promise((over) => setTimeout(over, 2_000));
+  await step();
+  // it would come 20 ms later
+  await new Promise((over) => setTimeout(over, 200));
+  await screen();
+}
+const closes = (page: Page): Promise<void> => later(() => page.close());
+
 const plain = (page: Page): Promise<unknown> => page.goto(here.site.url('form.html?page=after'));
 
 test('a page: it does not load, and the tab goes on', LINUX, async () => {
@@ -122,8 +138,8 @@ test('a page: it does not load, and the tab goes on', LINUX, async () => {
   await assert.rejects(page.goto(`${asks}/page`), /net::ERR_ABORTED/);
   await told(page, start);
   assert.equal(page.url(), here.site.url('form.html?page=before'), 'where it was');
-  await plain(page);
-  await page.close();
+  await later(() => page.goto(here.site.url('form.html?page=another').replace('site.test', 'localhost')));
+  await closes(page);
 });
 
 test('a window that a page opens', LINUX, async () => {
@@ -135,24 +151,31 @@ test('a window that a page opens', LINUX, async () => {
   ]);
   await told(popup, start);
   await plain(popup);
-  await popup.close();
-  await page.close();
+  await closes(popup);
+  await closes(page);
 });
 
 test('a frame, and what a page loads by itself', LINUX, async () => {
   const page = await here.agent.open(here.site.url('form.html?page=frames'));
   const start = await screen();
+  // A page that is busy ends its loads later than the browser ends the frame. The images then went out without a certificate,
+  // and the browser did not ask the person for this server again.
   await page.evaluate((src) => {
+    const work = (): void => {
+      for (const end = performance.now() + 20; performance.now() < end;);
+      setTimeout(work, 4);
+    };
+    work();
     for (const kind of ['iframe', 'img', 'img'] as const)
       document.body.append(Object.assign(document.createElement(kind), { src }));
   }, `${asks}/frame`);
   await told(page, start);
-  await page.close();
+  await closes(page);
   const other = await here.agent.open(here.site.url('form.html?page=fetches'));
   const end = other.evaluate((url) => fetch(url).catch(String), `${asks}/data`);
   await told(other, start);
   assert.equal(await end, 'TypeError: Failed to fetch');
-  await other.close();
+  await closes(other);
 });
 
 test('a server that is slow, and one that takes long to be reached, are left alone', LINUX, async () => {

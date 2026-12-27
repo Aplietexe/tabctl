@@ -2,7 +2,10 @@
 //   node test/end-to-end/run.ts [chrome|vivaldi] [words in the names of sets, with | between] [options]
 //   --from <folder>         another copy of tabctl, such as one that was broken on purpose
 //   --only <words>          only the checks with these words in their name
+//   --times 5               each set so many times
+//   --slow 1                with late messages, as on a busy computer. Each time adds one to the number that decides which
 //   --at-once 4             how many sets run at the same time
+//   --part 1/4              only these of them, when other computers do the rest
 //   --out <folder>          where everything is written
 //   --headless
 import { fork, spawnSync } from 'node:child_process';
@@ -19,35 +22,46 @@ const { values, positionals } = parseArgs({
     from: { type: 'string' },
     only: { type: 'string' },
     'at-once': { type: 'string' },
+    times: { type: 'string', default: '1' },
+    slow: { type: 'string' },
+    part: { type: 'string', default: '1/1' },
     out: { type: 'string', default: path.join(os.homedir(), '.tabctl-test', 'end-to-end') },
     headless: { type: 'boolean', default: false },
   },
 });
 const kind = positionals[0] === 'vivaldi' ? 'vivaldi' : 'chrome';
 const filter = positionals.find((p) => p !== 'chrome' && p !== 'vivaldi');
-// A browser with its pages takes about 1.5 GB, and a processor and a half while it is busy.
-const carries = Math.max(1, Math.min(Math.floor(os.totalmem() / 1.8e9), Math.ceil(os.cpus().length * 0.6)));
+// A browser with its pages takes about 1.5 GB, and a processor and a half while it is busy. Vivaldi takes far more: with two
+// on four processors, one click in some hundred is not answered in 10 seconds.
+const processors = kind === 'vivaldi' ? Math.floor(os.cpus().length / 4) : Math.ceil(os.cpus().length * 0.6);
+const carries = Math.max(1, Math.min(Math.floor(os.totalmem() / 1.8e9), processors));
 const atOnce = Number(values['at-once'] ?? carries);
 
-const wanted = SETS.filter((s) => {
+const named = SETS.filter((s) => {
   if (s.options.only && s.options.only !== kind) return false;
   return filter
     ? new RegExp(`^(${filter})$`).test(s.name) || (!s.options.asked && new RegExp(filter).test(s.name))
     : !s.options.asked;
 });
+if (named.length === 0) throw Error(`no set is called ${filter}`);
+const [part = 1, parts = 1] = values.part.split('/').map(Number);
+const wanted = named.filter((_, i) => i % parts === part - 1);
 
-type State = 'ok' | 'FAIL';
+/** Nothing takes so long but what hangs. */
+const SET_MS = 900_000;
+
+type State = 'ok' | 'late' | 'FAIL';
 interface Result {
   readonly set: string;
   readonly state: State;
   readonly outcome: Outcome;
 }
-const counts: Record<State, number> = { ok: 0, FAIL: 0 };
+const counts: Record<State, number> = { ok: 0, late: 0, FAIL: 0 };
 const all: Result[] = [];
 const start = Date.now();
 
-function run(set: string): Promise<void> {
-  const folder = path.join(values.out, kind, set);
+function run(set: string, round: number): Promise<void> {
+  const folder = path.join(values.out, kind, round === 1 ? set : `${set} ${round}`);
   if (existsSync(folder)) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   mkdirSync(folder, { recursive: true });
   const order: Order = {
@@ -63,23 +77,29 @@ function run(set: string): Promise<void> {
     const p = fork(path.join(import.meta.dirname, 'support/one.ts'), [JSON.stringify(order)], {
       stdio: 'inherit',
       detached: true,
+      ...(values.slow && { env: { ...process.env, TABCTL_TEST_SLOW: String(Number(values.slow) + round - 1) } }),
     });
     let any = false;
     const note = (outcome: Outcome) => {
       any = true;
-      const s = outcome.ok ? 'ok' : 'FAIL';
+      const s = outcome.ok ? 'ok' : outcome.late ? 'late' : 'FAIL';
       counts[s]++;
       all.push({ set, state: s, outcome });
       console.log(`${s.padEnd(6)} ${set}: ${outcome.name} (${(outcome.ms / 1000).toFixed(1)} s)`);
-      if (s === 'FAIL')
+      if (s !== 'ok')
         for (const w of outcome.wrong.slice(0, 6)) console.log(`         ${w.replaceAll('\n', '\n         ')}`);
     };
     // Only one.ts writes to this channel.
     p.on('message', (m) => note(m as Outcome));
     const late = setTimeout(() => {
-      note({ name: 'the set ends', ok: false, ms: Date.now() - began, wrong: ['still going after 5 minutes'] });
+      note({
+        name: 'the set ends',
+        ok: false,
+        ms: Date.now() - began,
+        wrong: [`still going after ${SET_MS / 60_000} minutes`],
+      });
       stopAll(p.pid, folder);
-    }, 300_000);
+    }, SET_MS);
     p.on('close', (code) => {
       clearTimeout(late);
       if (!any || code)
@@ -113,14 +133,18 @@ const atStart = processor();
 
 console.log(`${kind}, ${wanted.length} sets, ${atOnce} at once, ${process.platform}, Node ${process.version}`);
 const results = path.join(values.out, `${kind}.json`);
+mkdirSync(values.out, { recursive: true });
 rmSync(results, { force: true });
-const line = wanted.filter((s) => !s.options.quiet);
+const rounds = Array.from({ length: Number(values.times) }, (_, i) => i + 1).flatMap((round) =>
+  wanted.map((set) => ({ set, round })),
+);
+const line = rounds.filter(({ set }) => !set.options.quiet);
 await Promise.all(
   Array.from({ length: atOnce }, async () => {
-    for (let s = line.shift(); s; s = line.shift()) await run(s.name);
+    for (let next = line.shift(); next; next = line.shift()) await run(next.set.name, next.round);
   }),
 );
-for (const s of wanted.filter((x) => x.options.quiet)) await run(s.name);
+for (const { set, round } of rounds.filter((next) => next.set.options.quiet)) await run(set.name, round);
 writeFileSync(results, JSON.stringify(all, null, 1));
 const [stolen = 0, whole = 1] = processor().map((now, i) => now - (atStart[i] ?? 0));
 const share = Math.round((stolen / whole) * 100);
@@ -130,4 +154,7 @@ console.log(
 );
 if (share >= 5)
   console.log(`Others took ${share} % of this computer's processor meanwhile. Checks of time can fail then.`);
-process.exitCode = counts.FAIL ? 1 : 0;
+// Those come after every set, whatever it was about.
+const none = !all.some(({ outcome }) => !outcome.name.startsWith('always:'));
+if (none) console.log(`No check has these words in its name: ${values.only}`);
+process.exitCode = none || counts.FAIL ? 1 : 0;

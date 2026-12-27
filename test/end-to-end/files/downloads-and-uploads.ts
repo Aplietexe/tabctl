@@ -1,6 +1,7 @@
 // Files in both directions: whole, with a safe name, on the agent's machine, and only at the script that asked. The
 // server compares hashes, and it cuts some files in the middle.
 import { createHash } from 'node:crypto';
+import { IS_SLOW, PATIENCE_MS } from '../../harness/patience.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { check, field, js, set, type Test } from '../support/checks.ts';
@@ -10,6 +11,8 @@ import { allFiles, hashOf, sha256, size, textIn } from '../support/system.ts';
 import { sleep, until, word } from '../support/wait.ts';
 
 /** What the server sent, by the page that asked for it. */
+/** In Vivaldi one clicks after the other. Where each click takes long, the last of twelve would have no time left. */
+const MANY = IS_SLOW ? 4 : 12;
 const sent = new Map<string, string>();
 const who = (hit: Hit) => new URL(hit.headers.referer ?? 'http://x').searchParams.get('who') ?? 'nobody';
 
@@ -139,8 +142,8 @@ export const files = set('files', {
     },
   },
   checks: [
-    check('12 scripts download from the same address at once: each gets its own file, whole', async (t) => {
-      const names = Array.from({ length: 12 }, () => word());
+    check(`${MANY} scripts download from the same address at once: each gets its own file, whole`, async (t) => {
+      const names = Array.from({ length: MANY }, () => word());
       const agents = await Promise.all([t.agent(), t.agent(), t.agent()]);
       const runs = names.map((me, i) =>
         (agents[i % 3] ?? t.bench.mainAgent).ask({
@@ -176,7 +179,7 @@ export const files = set('files', {
       // Not all at once: of one page Chrome takes ten in a second and drops the others.
       const r = await t.run(`await page.goto(${js(t.page('/names'))}); const got = [];
         // Longer than a click takes here at worst: the next one would begin beside it.
-        for (let i = 0; i < ${ODD_NAMES.length}; i++) { try { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 12_000 }), page.click('#go')]); got.push(await give(d)) } catch (e) { got.push('failed ' + i + ': ' + e.message.slice(0, 90)) } await sleep(100) }
+        for (let i = 0; i < ${ODD_NAMES.length}; i++) { try { const [d] = await Promise.all([page.waitForEvent('download', { timeout: ${PATIENCE_MS} }), page.click('#go')]); got.push(await give(d)) } catch (e) { got.push('failed ' + i + ': ' + e.message.slice(0, 90)) } await sleep(100) }
         return got`);
       const clicks = t.told('click').length;
       if (clicks < ODD_NAMES.length) return t.is(false, 'every click arrived', { clicks, text: r.text });
@@ -316,8 +319,7 @@ export const bigFiles = set('big-files', {
         });
         t.has(during.rest, /meanwhile/, 'another script');
         t.is(during.ms < 10_000, 'without waiting', during.ms);
-        let r = await running;
-        if (r.running) r = await t.ask({ job: r.job ?? '' });
+        const r = await t.end(await running);
         const [file] = r.files;
         const right = createHash('sha256');
         for await (const p of big()) right.update(p);

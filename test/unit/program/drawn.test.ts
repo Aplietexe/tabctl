@@ -32,19 +32,26 @@ async function pushed({ active = false, state = 'normal', others, refusals = 0 }
     moves.push(to ?? null);
     return { result: null };
   };
+  const stop = answers({ heard, say }, (name, args) => answer(name, args[1]));
+  await new Drawn(channel).push({ tab: TAB, hasDrawn, draws: async () => moves.push('draws') > 0 }).finally(stop);
+  return moves;
+}
+
+/** The browser answers what it is asked of its tabs and windows. Gives what ends that. */
+function answers(
+  { heard, say }: Pick<ReturnType<typeof browser>, 'heard' | 'say'>,
+  answer: (name: string, args: readonly Json[]) => JsonObject,
+): () => void {
   let answered = 0;
-  const answers = setInterval(() => {
+  const every = setInterval(() => {
     for (; answered < heard.length; answered++) {
       const message = heard[answered];
       if (!message || !('op' in message) || message.op !== 'api') continue;
       const { name, args } = message.give as { name: string; args: readonly Json[] };
-      say({ reply: message.id, ...answer(name, args[1]) });
+      say({ reply: message.id, ...answer(name, args) });
     }
   }, 1);
-  await new Drawn(channel)
-    .push({ tab: TAB, hasDrawn, draws: async () => moves.push('draws') > 0 })
-    .finally(() => clearInterval(answers));
-  return moves;
+  return () => clearInterval(every);
 }
 
 test('it goes to the window of the person and back to its place, and gets no input before it draws there', async () => {
@@ -62,4 +69,39 @@ test('it stays where it is when that would not help or would show', async () => 
   assert.deepEqual(await pushed({ state: 'minimized' }), [], 'nothing is drawn there');
   assert.deepEqual(await pushed({ others: none }), [], 'there is no other window');
   assert.deepEqual(await pushed({ others: [{ id: 3, incognito: true }] }), [], 'a private window is not for this');
+});
+
+/** What is said of the wheel in a minimized window whose page says this when it is asked whether it draws. */
+async function wheel(draws: (ms: number) => Promise<boolean | undefined>): Promise<void> {
+  const { channel, heard, say } = browser();
+  const stop = answers({ heard, say }, (name) => ({
+    result: name === 'tabs.get' ? { id: TAB, windowId: AGENTS } : { id: AGENTS, state: 'minimized' },
+  }));
+  await new Drawn(channel).forWheel({ tab: TAB, draws, cdp: async () => ({}) }).finally(stop);
+}
+
+test('in a minimized window the wheel turns only in a page that still draws', async () => {
+  await wheel(async (ms) => ms > 1_000);
+  await assert.rejects(
+    wheel(async () => false),
+    /window of this tab is minimized/,
+  );
+  await assert.rejects(
+    wheel(() => new Promise<never>(() => {})),
+    /window of this tab is minimized/,
+    'it takes long to say',
+  );
+});
+
+test('a click does not go into a page that has never drawn in a minimized window, where it would be lost', async () => {
+  const given = async (state: string, neverDrew: boolean): Promise<void> => {
+    const { channel, heard, say } = browser();
+    const stop = answers({ heard, say }, (name) => ({
+      result: name === 'tabs.get' ? { id: TAB, windowId: AGENTS } : { id: AGENTS, state },
+    }));
+    await new Drawn(channel).forInput({ tab: TAB, neverDrew }).finally(stop);
+  };
+  await assert.rejects(given('minimized', true), /nothing was done. Load the page again/);
+  await given('minimized', false);
+  await given('normal', true);
 });

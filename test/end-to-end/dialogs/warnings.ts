@@ -1,6 +1,7 @@
 // What the browser refuses or asks for by itself: pages behind a certificate warning, servers that want a name and a
 // password, downloads it holds back.
 import { existsSync, readFileSync } from 'node:fs';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import { reply } from '../support/site/server.ts';
@@ -40,7 +41,7 @@ export const warnings = set('warnings', {
       t.has(r.text, /pastWarning/, 'how to go on');
       const tab = await t.witness.tab(r.tab);
       t.has(tab?.url ?? '', /\/links/, 'the tab went back');
-      const s = await t.run(`await page.click('#again', { timeout: 5000 }); return 'used'`, { tab: r.tab });
+      const s = await t.run(`await page.click('#again', { timeout: ${PATIENCE_MS} }); return 'used'`, { tab: r.tab });
       t.is(await t.heard('again'), 'and can be used', s.text);
     }),
     check('the same by a click on a link', async (t) => {
@@ -48,7 +49,7 @@ export const warnings = set('warnings', {
         `await page.goto(${js(t.page('/links', { to: bad(t, '/plain') }))}); await page.click('#warned'); await sleep(2500); return 'clicked'`,
       );
       t.has(r.text, /certificate|CERT/, 'why');
-      const s = await t.run(`await page.click('#again', { timeout: 5000 }); return 'used'`, { tab: r.tab });
+      const s = await t.run(`await page.click('#again', { timeout: ${PATIENCE_MS} }); return 'used'`, { tab: r.tab });
       t.is(await t.heard('again'), 'the tab can be used', s.text);
     }),
     check('with pastWarning the page opens and works, also the next one on that site', async (t) => {
@@ -71,14 +72,15 @@ export const warnings = set('warnings', {
     }),
     check('a request of a page that is asked for a name: the tab stays usable', async (t) => {
       const r = await t.run(
-        `await page.goto(${js(t.page('/links'))}); await page.click('#fetches'); await sleep(800); await page.click('#again', { timeout: 5000 })`,
+        `await page.goto(${js(t.page('/links'))}); await page.click('#fetches'); await sleep(800); await page.click('#again', { timeout: ${PATIENCE_MS} })`,
       );
       t.is(await t.heard('again'), 'the next click arrives', r.text);
     }),
     check('a download that the browser holds back: why, and how to get it', async (t) => {
-      const r = await t.run(
-        `await page.goto(${js(`https://shop.test/get?k=${t.k}`)}); const [d] = await Promise.all([page.waitForEvent('download', { timeout: 9000 }), page.click('#plain')]); return give(d)`,
+      const began = await t.run(
+        `await page.goto(${js(`https://shop.test/get?k=${t.k}`)}); const [d] = await Promise.all([page.waitForEvent('download', { timeout: ${PATIENCE_MS} }), page.click('#plain')]); return give(d)`,
       );
+      const r = await t.end(began);
       const [file] = r.files;
       const whole = !!file && existsSync(file) && readFileSync(file, 'utf8').startsWith('MZ program');
       // Which files a browser holds back changes from version to version. Either it comes whole, or the agent learns why not.

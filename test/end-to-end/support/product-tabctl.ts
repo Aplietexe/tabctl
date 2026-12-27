@@ -114,7 +114,7 @@ exec "${starter}" "$@" 3<&- <$pipes/to >$pipes/from
       return env;
     },
     ready: async () => {
-      await until('the program to run', () => programs().some(alive), 30_000);
+      await until('the program to run', () => programs().some(alive));
     },
     connector: () => ({
       command: path.join(folder, 'node/node'),

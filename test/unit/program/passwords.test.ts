@@ -84,14 +84,23 @@ test('a page that is there and cannot be read is not taken for one without a pas
   await failed;
 });
 
-test('a frame that hangs, such as an advertisement, does not keep a script from another one', async (t) => {
+test('a frame that hangs, such as an advertisement, holds up its script once, and one that is slow is read', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const page = pageOf(silent, Promise.resolve(['correct horse']));
-  const learned = page.learn();
-  await turns();
-  t.mock.timers.tick(1_000);
-  await learned;
-  assert.ok(page.knows('correct horse'));
+  const slow = Promise.withResolvers<readonly string[]>();
+  const page = pageOf(silent, slow.promise);
+  for (const [ms, text] of [
+    [9_000, 'correct horse'],
+    [1_000, undefined],
+  ] as const) {
+    const learned = page.learn();
+    await turns();
+    t.mock.timers.tick(ms);
+    if (text) slow.resolve([text]);
+    await turns();
+    if (text) t.mock.timers.tick(1_000);
+    await learned;
+    assert.ok(page.knows('correct horse'));
+  }
 });
 
 test('a page that asks is not waited for: its script may answer only after this', async () => {

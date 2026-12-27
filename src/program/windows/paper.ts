@@ -16,13 +16,17 @@ const NOWHERE = 'http://nowhere.invalid/';
 const LOADS = 5_000;
 /** A page of a thousand sheets takes this long. */
 const MOST = 60_000;
+/** Now and then Vivaldi never finishes one on a slow computer. Another tab then does. */
+const AGAIN_MS = 10_000;
 
 let last: Promise<unknown> = Promise.resolve();
 
 /** One after the other: many tabs at once would take the computer from the person. */
 export function pdfOf(browser: Browser, copy: Copy): Promise<Buffer> {
   const made = last.then(async () => {
-    const pdf = await soon(MOST, make(browser, copy));
+    const first = make(browser, copy);
+    const both = async (): Promise<Buffer> => Promise.any([first, make(browser, copy)]);
+    const pdf = (await soon(AGAIN_MS, first)) ?? (await soon(MOST - AGAIN_MS, both()));
     if (!pdf) throw Error('The PDF was not ready in time.');
     return pdf;
   });

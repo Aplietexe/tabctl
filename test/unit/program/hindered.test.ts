@@ -23,8 +23,8 @@ function setUp() {
   const users = new Map<TabId, Script>();
   /** Tabs where nobody waits any more for what has not gone out yet. */
   const unsent: TabId[] = [];
-  /** Commands to the browser. */
-  const asked: string[] = [];
+  /** Tabs where what has not come yet was stopped. */
+  const stopped: TabId[] = [];
   /** What the tab shows. */
   let document = {};
   const requests = { documentOf: () => document as ReturnType<Requests['documentOf']> };
@@ -56,7 +56,7 @@ function setUp() {
     pageOf,
     until: <T>(_: AbortSignal, run: () => T): T => run(),
     callOffInput: (id: TabId) => void unsent.push(id),
-    cdp: async (_: TabId, method: string) => void asked.push(method),
+    stopLoading: async (id: TabId) => void stopped.push(id),
     read: async () => {
       if (arrived.unreadable) throw new Error('the page went on');
       return [arrived];
@@ -86,7 +86,7 @@ function setUp() {
   return {
     browser,
     requests,
-    asked,
+    stopped,
     getsPage: () => (document = {}),
     /** A script that goes on. */
     runs: new AbortController().signal,
@@ -201,7 +201,7 @@ void describe('what is called off', () => {
   });
 
   void test('the end of a script: what it does, and a page that is only on its way', async () => {
-    const { browser, requests, asked, unsent, page, getsPage } = setUp();
+    const { browser, requests, stopped, unsent, page, getsPage } = setUp();
     const calls = new CalledOff(browser, requests);
     const script = new AbortController();
     const ended = new Error('ended');
@@ -214,7 +214,7 @@ void describe('what is called off', () => {
     const onItsWay = calls.during(script.signal, page, 'loads', () => never);
     script.abort(ended);
     for (const one of [...going, comes, onItsWay]) await assert.rejects(one, ended);
-    assert.deepEqual([asked, unsent], [['Page.stopLoading'], [tab]]);
+    assert.deepEqual([stopped, unsent], [[tab], [tab]]);
   });
 
   void test('a question that is for the person: what reads the page, after a while, and not what waits', async (t) => {

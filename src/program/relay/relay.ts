@@ -53,6 +53,8 @@ export class Relay implements ConnectOverCDPTransport {
   readonly #channel: Channel;
   readonly #hello: Hello;
   readonly #report: (event: TabEvent) => void;
+  /** What has to be done in the page of an agent's tab as long as it is there. */
+  beforeClosing: (tab: TabId) => Promise<unknown> | undefined = () => undefined;
   readonly #input: Input;
   readonly #drawn: Drawn;
   readonly #front: Front;
@@ -136,12 +138,18 @@ export class Relay implements ConnectOverCDPTransport {
     return line.pastWarning(address);
   }
 
-  prints(until: Promise<unknown>): void {
+  prints(until: Promise<unknown> | undefined): void {
     this.#input.prints(until);
   }
   callOffInput(tab: TabId): void {
     const line = this.#lines.get(tab);
     if (line) this.#input.callOff(line);
+  }
+  /** What has not come into the tab yet never does. */
+  async stopLoading(tab: TabId): Promise<void> {
+    this.#visits.callOff(tab);
+    const line = this.#lines.get(tab);
+    await line?.whenConnected(() => line.cdp('Page.stopLoading'));
   }
   inputSent(tab: TabId): number {
     const line = this.#lines.get(tab);
@@ -181,6 +189,7 @@ export class Relay implements ConnectOverCDPTransport {
       report: this.#report,
       askAgain: (tab) => this.questions.again(tab),
       asks: (tab) => this.questions.comes(tab),
+      notAfter: (line, method, params) => this.#input.notAfter(line, method, params),
       emit: (session, method, params) => this.#emit(session, method, params),
       languages: () => (this.#languages ??= this.#askLanguages()),
       numbers: this.numbers,
@@ -224,10 +233,18 @@ export class Relay implements ConnectOverCDPTransport {
 
   /**
    * A page of an agent does not have to agree, and closing never asks the person. One of the person's does: what is typed
-   * there is not ours to give up. Closing it twice is once.
+   * there is not ours to give up. Closing it twice is once, and one that is gone is closed: the browser can say that before
+   * it replies.
    */
   closeTab(tab: TabId): Promise<void> {
-    const closing = this.#closing.get(tab) ?? this.#close(tab).finally(() => this.#closing.delete(tab));
+    const isGone = (error: unknown): void => {
+      if (!(error instanceof TabGone)) throw error;
+    };
+    const closing =
+      this.#closing.get(tab) ??
+      this.#close(tab)
+        .catch(isGone)
+        .finally(() => this.#closing.delete(tab));
     this.#closing.set(tab, closing);
     return closing;
   }
@@ -240,7 +257,11 @@ export class Relay implements ConnectOverCDPTransport {
       return;
     }
     this.questions.leaving(tab);
-    if (line) await this.#empty(line);
+    if (line) {
+      const isReady = line.whenConnected(async () => this.beforeClosing(tab));
+      await within(2_000, isReady);
+      await this.#empty(line);
+    }
     await this.#channel.ask('close', { tab });
   }
 
