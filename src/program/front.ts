@@ -44,17 +44,23 @@ export class Front {
 
   async create(): Promise<TabId> {
     const watching = this.used();
+    let creating: NodeJS.Timeout | undefined;
     this.#making++;
     try {
       if (watching && this.#vivaldi) {
         // Vivaldi can be wrong about who is in front. So the system's word has to be there first.
         await watching.ready;
-        if (await this.#wouldShow(watching.away)) watching.giveBack();
+        if (await this.#wouldShow(watching.away)) {
+          watching.giveBack();
+          // The helper watches for three seconds. Vivaldi brought the window up again seven seconds into making a tab.
+          creating = setInterval(() => watching.giveBack(), 1_000).unref();
+        }
       }
       // The page of the tab can open a window right away, and that comes to the front in Chrome too.
       const [{ tab }] = await Promise.all([this.#channel.ask('create', {}), watching?.ready]);
       return tab;
     } finally {
+      clearInterval(creating);
       this.#making--;
     }
   }

@@ -154,8 +154,11 @@ export function handsOfHelper(): { readonly hands: Hands; stop(): void } {
         const watcher = new Helper();
         try {
           await watcher.ask('watch');
+          const start = Date.now();
           await work();
-          return watcher.more.map((line) => JSON.parse(line) as { at: number; app: string });
+          const seen = watcher.more.map((line) => JSON.parse(line) as { at: number; app: string });
+          for (const { app, at } of seen) note('hands', `in front: ${app}`, start + Math.round(at));
+          return seen;
         } finally {
           watcher.stop();
         }

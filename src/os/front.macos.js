@@ -18,7 +18,8 @@ const isDock = (app) => ObjC.unwrap(app.bundleIdentifier) === 'com.apple.dock';
 function run([browser]) {
   const workspace = $.NSWorkspace.sharedWorkspace;
   let had = null;
-  let its = null;
+  // A window can cover the other app before the browser has ever had the keyboard.
+  let its = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(browser).firstObject;
   let isInFront = ObjC.unwrap(workspace.frontmostApplication.bundleIdentifier) === browser;
   let said = false;
   let wanted = isInFront;
