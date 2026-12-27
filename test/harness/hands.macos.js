@@ -53,7 +53,11 @@ const CODES = Object.fromEntries(
 const SHIFT = 0x20000;
 const HID = 0;
 const pause = (ms) => $.NSThread.sleepForTimeInterval(ms / 1000);
-const post = (event) => $.CGEventPost(HID, event);
+/** With the keys that are held. Else macOS takes them from what it knows by now, and Shift can still be among them. */
+function post(event, flags = 0) {
+  $.CGEventSetFlags(event, flags);
+  $.CGEventPost(HID, event);
+}
 
 let at = $.CGPointMake(0, 0);
 /** A move is another event then, and without it the page hears that the button is up. */
@@ -65,9 +69,7 @@ function mouse(type, clicks) {
   post(event);
 }
 function key(code, down, shift) {
-  const event = $.CGEventCreateKeyboardEvent(null, code, down);
-  $.CGEventSetFlags(event, shift ? SHIFT : 0);
-  post(event);
+  post($.CGEventCreateKeyboardEvent(null, code, down), shift ? SHIFT : 0);
 }
 function press(name) {
   const [held, ...rest] = name.split(':');

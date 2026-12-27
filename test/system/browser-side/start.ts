@@ -13,8 +13,8 @@ import { Site } from '../../site/server.ts';
 
 export const KIND: BrowserKind = process.env['TABCTL_TEST_BROWSER'] === 'vivaldi' ? 'vivaldi' : 'chrome';
 export const VIVALDI = KIND === 'vivaldi';
-/** For each check. Only what is broken takes this long. A Windows inside a VM is several times slower than the VM. */
-export const LIMIT = { timeout: process.platform === 'win32' ? 60_000 : 20_000 };
+/** For each check. Only what is broken takes this long. The Windows and the macOS for tests are several times slower. */
+export const LIMIT = { timeout: process.platform === 'linux' ? 20_000 : 60_000 };
 
 export interface World {
   agent: Agent;

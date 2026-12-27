@@ -25,8 +25,10 @@ test('behind a window that fills the screen, a picture comes or says why not', L
   t.diagnostic(String(await here.inExtension(windows)));
   const second = await here.agent.open(here.site.url('still.html'));
   const picture = async (page: Page): Promise<number> => (await page.screenshot({ timeout: 15_000 })).length;
-  for (const page of [first, second, first])
-    // There Vivaldi draws nothing in a window that is covered completely. On macOS a strip beside the Dock is enough.
-    if (VIVALDI && process.platform !== 'darwin') await assert.rejects(picture(page), /gives no picture of this page/);
-    else assert.ok((await picture(page)) > 1_000);
+  for (const page of [first, second, first]) {
+    const got = await picture(page).catch(String);
+    // Vivaldi draws nothing in a window once it knows that it is covered completely.
+    if (VIVALDI && typeof got === 'string') assert.match(got, /gives no picture of this page/);
+    else assert.ok(Number(got) > 1_000, String(got));
+  }
 });

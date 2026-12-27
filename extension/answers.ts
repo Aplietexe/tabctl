@@ -51,6 +51,8 @@ const aborted = (what: string): No => ({
   hasStack: true,
 });
 const NO_TOKEN: No = { name: 'NetworkError', message: 'Error retrieving a token.' };
+/** To a page that wants only sound. On a Mac Chrome first says no to every page behind, in other words. */
+const ONLY_SOUND: No = { name: 'NotSupportedError', message: 'Not supported' };
 const WAYS: Readonly<Record<string, Way>> = {
   identity: { what: 'signin', no: NO_TOKEN },
   // Vivaldi has no window for it, and Chrome none in a tab behind. This is what they say then.
@@ -221,13 +223,15 @@ const SHARED_NAMES =
   /\.(avif|bmp|css|csv|ehtml|flac|gif|html?|ico|jfif|jpe?g|m4[av]|mp[34]|mpe?g|og[agmv]|opus|pdf|pjpe?g?|png|shtml?|svgz?|text|tiff?|txt|wav|web[amp]|xbm)$/i;
 const SHARED_TYPES =
   /^(application\/pdf|audio\/(flac|mp3|mpeg|ogg|wav|webm|x-m4a)|image\/(avif|bmp|gif|jpeg|png|svg\+xml|tiff|webp|x-icon|x-ms-bmp|x-xbitmap)|text\/(comma-separated-values|css|csv|html|plain)|video\/(mp4|mpeg|ogg|webm))$/;
+/** The picture of the screen. Without a word about it the page gets one. */
+const isLeftOut = (video: unknown): boolean => video !== undefined && video !== null && !video;
 /**
  * The mistakes that the browser finds after all others, or tells of only when the page goes on. By then it has read the
  * options, so each field is of the right kind.
  */
 const HAS_MISTAKE: Readonly<Record<string, (options: Options) => boolean>> = {
-  'MediaDevices.prototype.getDisplayMedia'({ video, monitorTypeSurfaces }) {
-    if (video !== undefined && video !== null && !video) return true;
+  'MediaDevices.prototype.getDisplayMedia'({ video, audio, monitorTypeSurfaces }) {
+    if (isLeftOut(video)) return !audio;
     const surface: unknown = (video as { displaySurface?: unknown } | null | undefined)?.displaySurface;
     const wanted = (surface as { ideal?: unknown } | undefined)?.ideal ?? surface;
     return monitorTypeSurfaces === 'exclude' && [wanted].flat().includes('monitor');
@@ -371,7 +375,8 @@ export async function answer(
   const isUsed = (way.click === 'last' || (way.click && !isKnown)) && (await useClick(at, world));
   if (!isKnown || (way.click === 'last' && !isUsed)) return isUsed ? refused : { words: [way.what] };
   const isLiked = await isRight(at, world, what, options, page.name);
-  const isRefused = isLiked && way.no !== undefined && (await page.refuse(way.no));
+  const no = way.what === 'screen' && isLeftOut(options['video']) ? ONLY_SOUND : way.no;
+  const isRefused = isLiked && no !== undefined && (await page.refuse(no));
   if (isUsed && (!isLiked || (isRefused && !way.uses))) await giveClick(at, world);
   if (isRefused && way.uses && !isUsed) await useClick(at, world);
   if (!isLiked) return NOTHING;

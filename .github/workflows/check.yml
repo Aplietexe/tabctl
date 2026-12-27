@@ -23,7 +23,9 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: '26.15.1' }
       - run: npm ci
-      - run: node scripts/ci/measure.ts
+      - run: scripts/ci/install-chrome.ps1
+      - run: scripts/ci/install-vivaldi.ps1
+      - run: scripts/ci/measure.ps1
   code:
     if: ${{ inputs.part != 'measure' && !inputs.only && contains(fromJSON('["", "all", "ubuntu-24.04"]'), inputs.os || '') }}
     runs-on: ubuntu-24.04
@@ -79,6 +81,13 @@ jobs:
       - name: Screens, a mouse and a keyboard
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool wmctrl x11-utils openbox poppler-utils libnss3-tools
+      # Else it is smaller than the window of a browser. No person has that.
+      - name: A larger screen on Windows
+        if: runner.os == 'Windows'
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; Get-DisplayResolution
+      - name: A larger screen on macOS
+        if: runner.os == 'macOS'
+        run: swift scripts/ci/larger-screen.swift
       # A machine can come with an old Chrome, and what a page can notice changes between versions.
       - name: The current Chrome on Linux
         if: matrix.browser == 'chrome' && runner.os == 'Linux'
@@ -115,3 +124,11 @@ jobs:
       - run: node test/system/${{ matrix.part }}.ts ${{ matrix.browser }} ${{ inputs.only }}
         # "installed" takes the usual folders of whoever runs it. Here they are nobody's.
         env: { TABCTL_THROWAWAY: '1' }
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          {
+            name: 'film-${{ matrix.os }}-${{ matrix.browser }}-${{ matrix.part }}',
+            path: '${{ runner.temp }}/film',
+            if-no-files-found: ignore,
+          }
