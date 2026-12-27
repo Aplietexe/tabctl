@@ -225,15 +225,43 @@ void describe('coming back to a tab', () => {
     assert.deepEqual(core.wants(3 * HOUR, b, 1, 9), [{ do: 'refuse', ask: 9, why }]);
   });
 
-  const closingAgain = () => {
+  const reopened = () => {
     const core = timedOut();
     core.wants(3 * HOUR, a, 1, 7);
     core.at(3 * HOUR, { on: 'created', for: purpose, tab: id(2) });
     core.connects(3 * HOUR, 2, 'about:blank');
-    core.at(3 * HOUR, { on: 'arrived', tab: id(2) }, { on: 'over', job: a });
+    core.at(3 * HOUR, { on: 'arrived', tab: id(2) });
+    return core;
+  };
+
+  const closingAgain = () => {
+    const core = reopened();
+    core.over(3 * HOUR, a);
     assert.deepEqual(core.time(5 * HOUR), [{ do: 'close', tab: 2 }]);
     return core;
   };
+
+  void test('the old name waits for the close even if the new tab cannot reconnect', () => {
+    const core = reopened();
+    const now = 3 * HOUR;
+    core.wants(now, a, 2, 8);
+    core.at(now, { on: 'cut', tab: id(2) }, { on: 'script closes', tab: id(2) });
+    assert.deepEqual(core.wants(now, a, 1, 9), []);
+    const failed = { on: 'not connected', tab: id(2), attempt: core.attempt, exists: true, why: 'gone' } as const;
+    assert.deepEqual(core.at(now, failed), []);
+    const why = { is: 'closed', tab: 1, by: 'script', address: lost.address };
+    assert.deepEqual(core.at(now, { on: 'removed', tab: id(2) }), [{ do: 'refuse', ask: 9, why }]);
+  });
+
+  void test('a script asking by the old name does not compete for the new tab when the close times out', () => {
+    const core = reopened();
+    const now = 3 * HOUR;
+    core.wants(now, a, 2, 8);
+    core.at(now, { on: 'script closes', tab: id(2) });
+    assert.deepEqual(core.wants(now, b, 1, 9), []);
+    const why = { ...lost, is: 'reopened', now: 2 };
+    assert.deepEqual(core.time(now + 10 * SECOND), [{ do: 'refuse', ask: 9, why }]);
+  });
 
   void test('the old name leads to the newest tab even while the second one is closing', () => {
     const core = closingAgain();

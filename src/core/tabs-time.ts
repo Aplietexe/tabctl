@@ -30,8 +30,8 @@ interface Plan {
 function* plansOf(id: TabId, tab: Tab, scripts: boolean): Generator<Plan> {
   const { user, link, closing } = tab;
   const job = jobOf(tab);
-  for (const { ask, job: other, since } of tab.waiting)
-    if (user.is === 'job' || user.is === 'promised')
+  for (const { ask, job: other, since, lost } of tab.waiting)
+    if (!lost && (user.is === 'job' || user.is === 'promised'))
       if (other !== job)
         yield {
           at: since + PATIENCE,

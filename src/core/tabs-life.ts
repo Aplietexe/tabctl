@@ -94,8 +94,12 @@ function refuseUser(turn: Turn, id: TabId, refusal: Refusal, why: string): void 
     return failed(turn, tab.user.for, why);
   }
   const job = jobOf(tab);
-  for (const one of tab.waiting) if (one.job === job) refuse(turn, one.ask, refusal);
-  change(turn, id, { waiting: tab.waiting.filter((one) => one.job !== job) });
+  const waiting = tab.waiting.filter((one) => {
+    if (one.lost || one.job !== job) return true;
+    refuse(turn, one.ask, refusal);
+    return false;
+  });
+  change(turn, id, { waiting });
   if (tab.user.is === 'promised') change(turn, id, { user: { is: 'nobody', since: turn.now } });
 }
 
