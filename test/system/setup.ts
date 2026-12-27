@@ -57,6 +57,8 @@ async function thereAndBack(): Promise<void> {
     'moved/config.toml': 'model = "other"\n',
   });
   const before = await filesOf(ana);
+  // Some machines let others read whatever is new in somebody's home folder.
+  await sudo('setfacl', '-d', '-m', 'u::rwx,g::rwx,o::rx', ana.home);
 
   const { text, code } = await step('setup from the archive', () => ana.does(unpack(first ?? '')));
   assert.equal(code, 0, text);

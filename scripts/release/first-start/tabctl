@@ -23,6 +23,8 @@ node=$home/node/$version/node
 
 if [ ! -x "$node" ]; then
   umask 077
+  # A folder can have rules of its own (ACLs) for what is new in it, and then the umask does not count.
+  mkdir -p -m 700 "$home"
   mkdir -p "$home/node"
   new=$(mktemp -d "$home/node/new-XXXXXX")
   trap 'rm -rf "$new"' EXIT
