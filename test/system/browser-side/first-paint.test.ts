@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
+import { forgetSize } from '../../../src/program/relay/inside.ts';
 import { LIMIT, oneWorld } from './start.ts';
 
 const here = oneWorld();
@@ -78,5 +79,18 @@ test('a click waits for the frame of another site that it goes to', options, asy
   await unpainted(load, async () => {
     await page.frameLocator('iframe').locator('#gift').check();
   });
+  await page.close();
+});
+
+test('the next script sees the original page size even before the browser can paint it', options, async () => {
+  const page = await here.agent.open(here.site.url('still.html'));
+  const size = (): Promise<unknown> => page.evaluate('[innerWidth, innerHeight]');
+  const before = await size();
+  await page.setViewportSize({ width: 390, height: 500 });
+  assert.deepEqual(await size(), [390, 500]);
+  await unpainted(
+    () => forgetSize(page),
+    async () => assert.deepEqual(await size(), before),
+  );
   await page.close();
 });

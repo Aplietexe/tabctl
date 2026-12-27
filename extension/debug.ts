@@ -85,10 +85,32 @@ async function wake(tab: number): Promise<void> {
 /** Tabs whose page has the size that a script chose. */
 const chosen = new Set<number>();
 /** The page of a tab behind others gets the size it would have by hand (sizes.ts). */
-async function giveSize(tab: number): Promise<void> {
+async function giveSize(tab: number, restoring = false): Promise<void> {
   if (chosen.has(tab) || (await isVivaldi())) return;
-  if (isAgents(tab) && (await isMac())) await showOnce(tab);
-  for (const [method, params] of await sizeOf(tab, isAgents(tab))) await send({ tabId: tab }, method, params);
+  const mac = isAgents(tab) && (await isMac());
+  if (mac) await showOnce(tab);
+  for (const [method, params] of await sizeOf(tab, isAgents(tab))) {
+    if (restoring && !mac && method === 'Emulation.setVisibleSize') await restoreView(tab, params);
+    else await send({ tabId: tab }, method, params);
+  }
+}
+
+/** After a script's override Chrome can report success a whole paint before the page has its own size again. */
+async function restoreView(tabId: number, size: object): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const resized = (source: chrome.debugger.DebuggerSession, method: string): void => {
+    if (source.tabId === tabId && !source.sessionId && method === 'Page.frameResized') resolve();
+  };
+  chrome.debugger.onEvent.addListener(resized);
+  // An unchanged view need never announce a resize.
+  const limit = setTimeout(resolve, 2_000);
+  try {
+    await send({ tabId }, 'Emulation.setVisibleSize', size);
+    await promise;
+  } finally {
+    clearTimeout(limit);
+    chrome.debugger.onEvent.removeListener(resized);
+  }
 }
 
 export async function attach(give: Ops['attach']['give']): Promise<Ops['attach']['get']> {
@@ -190,7 +212,7 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
   if (method === 'Emulation.setDeviceMetricsOverride') chosen.add(tab);
   if (method === 'Emulation.clearDeviceMetricsOverride') {
     chosen.delete(tab);
-    await giveSize(tab);
+    await giveSize(tab, true);
   }
   return answer;
 }
