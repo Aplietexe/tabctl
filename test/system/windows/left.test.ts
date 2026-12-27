@@ -34,6 +34,14 @@ const BEFORE = {
     await page.getByText('Clicked').waitFor();
     await here.windows.end(tab);
   },
+  'a script was told no': async (tab: TabId) => {
+    const page = await here.agent.browser.connect(tab, 'person');
+    await here.windows.begin(tab, 'person');
+    await page.evaluate(`start('passkey')`);
+    assert.match(String(await page.evaluate('heard.splice(0)')), /^NotAllowedError: /);
+    await here.fact(page, 'only a person');
+    await here.windows.end(tab);
+  },
 } as const;
 
 /** What the page and the person see of it. */
@@ -48,6 +56,7 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   const loaded = `chrome.tabs.query({ windowId: ${window}, url: '${url}', status: 'complete' }).then(([tab]) => tab?.id)`;
   const tab = (await until('the page is loaded', () => here.inExtension(loaded))) as TabId;
   await BEFORE[before](tab);
+  const told = here.factsOf(tab).length;
   const page = await until('it is there', () => here.agent.test.outside.session((target) => target.url === url));
   await page.send('Page.enable');
   const atFirst = new Set(windows());
@@ -61,6 +70,8 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
     // On a Mac the browser itself can stand still for a while when it opens a window of the system.
     sleep(process.platform === 'darwin' ? 5_000 : 500).then(() => 'it stands still'),
   ]);
+  // The one for a passkey takes the keyboard from the page. On Windows it is one of the system, and may open behind Vivaldi.
+  const hasFocus = what === 'passkey' && (await page.run('document.hasFocus()'));
   const opened = windows().filter((window) => !atFirst.has(window));
   // The browser does not close a tab that asks something. Whoever is connected to it last can answer.
   const answer = ['Page.handleJavaScriptDialog', { accept: true }] as const;
@@ -71,8 +82,8 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   // Vivaldi leaves them open when their tab is gone.
   for (const window of opened) if (windows().includes(window)) xdotool('windowclose', window);
   await until('its windows are gone', () => windows().every((window) => atFirst.has(window)));
-  assert.deepEqual(here.factsOf(tab), [], `${before}: no agent hears of it`);
-  return { heard, windows: opened.length };
+  assert.deepEqual(here.factsOf(tab).slice(told), [], `${before}: no agent hears of it`);
+  return { heard, windows: opened.length, hasFocus };
 }
 
 for (const what of [
@@ -93,6 +104,10 @@ for (const what of [
   test(`the person is asked: ${what}`, LIMIT, async () => {
     const byHand = await asked(what, 'no script');
     console.log('SEEN', what, JSON.stringify(byHand));
-    for (const before of ['a script reads', 'a script has left'] as const)
+    for (const before of [
+      'a script reads',
+      'a script has left',
+      ...(what === 'passkey' ? (['a script was told no'] as const) : []),
+    ] as const)
       assert.deepEqual(await asked(what, before), byHand, before);
   });
