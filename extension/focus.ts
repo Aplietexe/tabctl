@@ -4,7 +4,7 @@
 // one of their own windows stays there.
 import { isAgents } from './debug.ts';
 import { tell } from './port.ts';
-import { previewAfterWrite } from './prints.ts';
+import { previews } from './prints.ts';
 import { agentsWindow, isKnownVivaldi, isOurPage, tabInFront, windowInFront } from './windows.ts';
 
 const NONE = chrome.windows.WINDOW_ID_NONE;
@@ -40,7 +40,7 @@ export async function makingIn<T>(window: number, make: () => Promise<T>): Promi
 async function halfASecond(): Promise<void> {
   for (let i = 0; i < 10; i++) {
     await new Promise((next) => setTimeout(next, SOON_MS / 10));
-    await windowInFront();
+    await windowInFront().catch(() => undefined);
   }
 }
 /** Who comes there after that is the person. */
@@ -82,7 +82,7 @@ function giveBack(): void {
  * than the agents'.
  */
 async function findPerson(): Promise<void> {
-  const all = await chrome.windows.getAll({ windowTypes: ['normal'] });
+  const all = await chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => []);
   const theirs = all.find(({ id }) => id !== undefined && !agents.has(id))?.id;
   if (theirs === undefined || persons.length > 0) return;
   persons = [theirs];
@@ -94,7 +94,7 @@ async function sendBack(from?: number): Promise<void> {
   giveBack();
   for (const ms of AGAIN_MS) {
     await new Promise((next) => setTimeout(next, ms));
-    const now = await windowInFront();
+    const now = await windowInFront().catch(() => undefined);
     if (now !== undefined && !isPersonIn(now) && (now === from || isOurDoing(now))) giveBack();
   }
 }
@@ -134,7 +134,10 @@ function cameByPress(window: number): boolean {
 
 let looking: Promise<void> | undefined;
 async function look(): Promise<void> {
-  const [theirs, front] = await Promise.all([agentsWindow(), windowInFront()]);
+  const [theirs, front] = await Promise.all([
+    agentsWindow().catch(() => undefined),
+    windowInFront().catch(() => undefined),
+  ]);
   if (theirs !== undefined) agents.add(theirs);
   if (front !== undefined) persons = [front];
 }
@@ -153,25 +156,33 @@ const whenFocused: ((window: number, at: number) => void)[] = [];
  */
 export const onFocus = (listener: (window: number, at: number) => void): void => void whenFocused.push(listener);
 
+let turn = 0;
+let openPreviews: string[] = [];
+
 async function hasFocus(window: number, at: number): Promise<void> {
-  if (window === NONE) return;
+  const visit = ++turn;
   // At once if possible. A listener that comes after this one would ask the browser something first.
   if (looking) await looking;
-  // Record the visit before asking the browser. A window can turn out to be the agents' right after it got the focus.
+  // A preview takes focus before a rewritten frame can report its print. The person's own preview takes
+  // focus to NONE and stays there. Only a new one can account for the agents' window coming to the front.
+  if (isKnownVivaldi() && (window === NONE || (agents.has(window) && !isPersonIn(window) && !isOurDoing(window)))) {
+    const now = await previews().catch(() => undefined);
+    if (visit !== turn || (window !== NONE && !agents.has(window))) return;
+    if (now) {
+      const fresh = now.some((id) => !openPreviews.includes(id));
+      openPreviews = now;
+      if (fresh && window !== NONE) mayCome(window, 1_000);
+    }
+  }
+  if (window === NONE) return;
   const ours = isOurDoing(window) || cameByTab(window) || cameByPress(window);
   if (isPersonIn(window)) {
     if (!ours) isHere();
     returning = 0;
   } else if (ours) void sendBack(window);
   else {
-    const visit = [window, ...persons.filter((other) => other !== window)];
-    persons = visit;
+    persons = [window, ...persons.filter((other) => other !== window)];
     since = at;
-    if (agents.has(window) && isKnownVivaldi()) {
-      const printing = await previewAfterWrite(at);
-      if (persons !== visit) return;
-      if (printing) return markAgents(window, 1_000);
-    }
     isHere();
   }
 }
