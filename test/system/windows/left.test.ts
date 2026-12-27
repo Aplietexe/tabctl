@@ -58,7 +58,8 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   await sleep(1_200);
   const heard = await Promise.race([
     page.run('[...heard]').catch(() => 'nothing'),
-    sleep(500).then(() => 'it stands still'),
+    // On a Mac the browser itself can stand still for a while when it opens a window of the system.
+    sleep(process.platform === 'darwin' ? 5_000 : 500).then(() => 'it stands still'),
   ]);
   const opened = windows().filter((window) => !atFirst.has(window));
   // The browser does not close a tab that asks something. Whoever is connected to it last can answer.

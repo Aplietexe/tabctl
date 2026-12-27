@@ -19,6 +19,7 @@ public class Hands {
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint key, uint how);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
@@ -100,6 +101,9 @@ public class Hands {
     }
     // neither to the front nor behind others by this
     if (!SetWindowPos(window, IntPtr.Zero, 200, 50, 700, 500, 0x14)) throw new Exception("Windows does not move it");
+    // As it does for an app that the person starts. One that another program starts it now and then leaves behind.
+    SendMouse(1, 0, 0, 0);
+    SetForegroundWindow(window);
   }
   static string App(IntPtr window) {
     uint process;

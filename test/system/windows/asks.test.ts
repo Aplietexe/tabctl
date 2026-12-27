@@ -377,7 +377,8 @@ test('a tab of the person asks, while a script uses it and after that', LIMIT, a
   const name = here.name();
   const tab = await here.persons('form.html');
   const url = JSON.stringify(secure(`windows/wants.html?page=${name}`));
-  await here.inExtension(`chrome.tabs.update(${tab}, { url: ${url} })`);
+  // in front, because on a Mac Chrome says no by itself to a page behind
+  await here.inExtension(`chrome.tabs.update(${tab}, { active: true, url: ${url} })`);
   await here.site.wait(name, 'ready');
   const page = await browser.connect(tab, 'person');
   await go(page, 'passkey');

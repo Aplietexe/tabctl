@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
-import { type Session, until } from '../../harness/outside.ts';
+import { film, type Session, until } from '../../harness/outside.ts';
 import { cornerOfFront } from './observed.ts';
 import { LIMIT, oneWorld } from './start.ts';
 
@@ -96,23 +96,26 @@ test('it comes over a frame and leaves it: page and frame hear the same as by ha
       ['on beside it', () => hand.move(300, 200)],
     ];
     // Each step is heard by one of them at least. The mouse of a person comes later than its command, on a busy computer much.
-    const isQuiet = async (): Promise<void> => {
+    const isQuiet = async (step: string): Promise<void> => {
+      const since = Date.now();
       const counts = (): Promise<unknown[]> =>
         Promise.all([both.page, both.frame].map((side) => side.run('heard.length')));
       for (let before = '0,0', now = ''; now === '0,0' || now !== before;) {
         before = now;
-        await new Promise((next) => setTimeout(next, 150));
+        await sleep(150);
         now = String(await counts());
+        if (Date.now() - since > 10_000) film(step);
+        assert.ok(Date.now() - since < 10_000, `${name}, ${step}: heard ${now}`);
       }
     };
     await hand.move(390, 62);
-    await isQuiet();
+    await isQuiet('before');
     for (const side of [both.page, both.frame]) await heardIn(side);
     const all: string[] = [];
     const places = { 'the page': new Map<string, string>(), 'the frame': new Map<string, string>() };
     for (const [step, does] of steps) {
       await does();
-      await isQuiet();
+      await isQuiet(step);
       for (const [side, session] of [
         ['the page', both.page],
         ['the frame', both.frame],

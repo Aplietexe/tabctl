@@ -27,7 +27,10 @@ for (const more of ['', '&listens'])
     async () => {
       const hand = here.name();
       const tab = await here.persons('form.html');
-      await here.inExtension(`chrome.tabs.update(${tab}, { url: ${JSON.stringify(secure(hand, more))} })`);
+      // In front, as by hand: on a Mac Chrome lets no page behind ask for the screen.
+      await here.inExtension(
+        `chrome.tabs.update(${tab}, { active: true, url: ${JSON.stringify(secure(hand, more))} })`,
+      );
       await here.site.wait(hand, 'ready');
       const name = here.name();
       const page = await here.agent.open(secure(name, more));

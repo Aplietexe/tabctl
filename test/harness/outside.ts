@@ -96,7 +96,7 @@ export class Outside {
   close = (id: string): Promise<unknown> => this.#ask(`close/${id}`).catch(() => {});
 }
 
-function film(what: string): void {
+export function film(what: string): void {
   const { RUNNER_TEMP } = process.env;
   if (!RUNNER_TEMP || process.platform === 'linux') return;
   mkdirSync(path.join(RUNNER_TEMP, 'film'), { recursive: true });
