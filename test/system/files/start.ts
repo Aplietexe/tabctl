@@ -16,8 +16,7 @@ import { FileServer } from './server.ts';
 
 export const KIND: BrowserKind = process.env['TABCTL_TEST_BROWSER'] === 'vivaldi' ? 'vivaldi' : 'chrome';
 export const VIVALDI = KIND === 'vivaldi';
-/** For each check. Only what is broken takes this long. */
-/** The first one on a Mac of GitHub takes up to 40 s, because its browser starts for the first time. */
+/** For each check. Only what is broken takes this long. The first one on a Mac of GitHub takes up to 40 s. */
 export const LIMIT = { timeout: process.platform === 'linux' ? 30_000 : 60_000 };
 
 export interface TestScript extends Script {
