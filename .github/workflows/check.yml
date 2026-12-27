@@ -122,10 +122,9 @@ jobs:
           curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o "$RUNNER_TEMP/chrome.deb"
           sudo apt-get install -y -qq "$RUNNER_TEMP/chrome.deb"
           google-chrome --version
-      # macOS asks at the first start of an app from the internet, and nobody is there to say yes.
       - name: The current Chrome on macOS
         if: matrix.browser == 'chrome' && runner.os == 'macOS'
-        run: brew install --cask --force google-chrome && xattr -dr com.apple.quarantine '/Applications/Google Chrome.app'
+        run: scripts/ci/install-chrome-on-mac.sh
       - name: The current Chrome on Windows
         if: matrix.browser == 'chrome' && runner.os == 'Windows'
         run: scripts/ci/install-chrome.ps1
