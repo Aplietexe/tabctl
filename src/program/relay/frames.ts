@@ -21,8 +21,7 @@ interface Apart {
   readonly parent: Child;
 }
 
-/** How long to wait before checking for a session after a frame moves to another process. */
-const MOVES_MS = 1_000;
+const CHECK_PARENT_MS = 1_000;
 
 const NOTHING: Near = { document: '', url: '', failed: false };
 const near = (frame: JsonObject): Near => {
@@ -101,7 +100,7 @@ export class Frames {
     // If Target.setAutoAttach was late, the parent names its frames before it answers this.
     const timer = setTimeout(() => {
       void this.#line.cdp('Target.getTargetInfo', {}, child).then(goes, goes);
-    }, MOVES_MS).unref();
+    }, CHECK_PARENT_MS).unref();
     this.#moving.set(frame, { timer, parent: child });
   }
   #arrived(frame: string): void {

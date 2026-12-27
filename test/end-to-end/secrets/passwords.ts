@@ -198,11 +198,10 @@ export const passwords = set('passwords', {
         const isServers = what.startsWith('server');
         const start = isServers ? '' : `const PW = ${js(pw)};`;
         const r = await t.run(`${start} await page.goto(${js(t.page(path, { v: isServers ? pw : '' }))}); ${code}`);
-        // With delayed replies Playwright's error can lose the whole value after a second.
-        const expected =
-          IS_SLOW && what === 'server, in an error'
-            ? /it is[^]*\((hidden, 15 characters|held back: the page did not answer)\)/
-            : /it is[^]*\(hidden, 15 characters\)/;
+        const delayedError = IS_SLOW && what === 'server, in an error';
+        const expected = delayedError
+          ? /it is[^]*\((hidden, 15 characters|held back: the page did not answer)\)/
+          : /it is[^]*\(hidden, 15 characters\)/;
         t.has(r.rest, expected, `${what}: only its length`);
         t.hasNot(r.text, /Pw-/, `${what}: nothing of it`);
       });

@@ -22,11 +22,10 @@ export async function mayOpen(tab: number): Promise<void> {
 
 export async function mayMove(tabs: readonly number[]): Promise<void> {
   if (!isKnownVivaldi()) return;
-  // The tabs move together. Reserve that moment before waiting, or a stream of clicks can put it off forever.
-  let at = Date.now();
-  for (const tab of tabs) at = Math.max(at, (acted.get(tab) ?? 0) + APART_MS);
-  for (const tab of tabs) moved.set(tab, at);
-  const left = at - Date.now();
+  let moveAt = Date.now();
+  for (const tab of tabs) moveAt = Math.max(moveAt, (acted.get(tab) ?? 0) + APART_MS);
+  for (const tab of tabs) moved.set(tab, moveAt);
+  const left = moveAt - Date.now();
   if (left > 0) await new Promise((next) => setTimeout(next, left));
 }
 
