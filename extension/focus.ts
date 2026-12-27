@@ -4,6 +4,7 @@
 // one of their own windows stays there.
 import { isAgents } from './debug.ts';
 import { tell } from './port.ts';
+import { previewAfterWrite } from './prints.ts';
 import { agentsWindow, isKnownVivaldi, isOurPage, tabInFront, windowInFront } from './windows.ts';
 
 const NONE = chrome.windows.WINDOW_ID_NONE;
@@ -156,16 +157,21 @@ async function hasFocus(window: number, at: number): Promise<void> {
   if (window === NONE) return;
   // At once if possible. A listener that comes after this one would ask the browser something first.
   if (looking) await looking;
-  // Nothing waits from here on. A window can turn out to be the agents' right after it got the focus, and then it must not
-  // be written down as the one that the person is in.
+  // Record the visit before asking the browser. A window can turn out to be the agents' right after it got the focus.
   const ours = isOurDoing(window) || cameByTab(window) || cameByPress(window);
   if (isPersonIn(window)) {
     if (!ours) isHere();
     returning = 0;
   } else if (ours) void sendBack(window);
   else {
-    persons = [window, ...persons.filter((other) => other !== window)];
+    const visit = [window, ...persons.filter((other) => other !== window)];
+    persons = visit;
     since = at;
+    if (agents.has(window) && isKnownVivaldi()) {
+      const printing = await previewAfterWrite(at);
+      if (persons !== visit) return;
+      if (printing) return markAgents(window, 1_000);
+    }
     isHere();
   }
 }
