@@ -5,6 +5,7 @@
 // whether it likes the options: it gets a copy, in a script world of our own, in a call that cannot open a window either.
 // If it does not, the page's call goes on alone, and the browser refuses it in its own words.
 import type { Held } from './asks.ts';
+import { isPlainPasskey, type Place } from './passkeys.ts';
 import { type At, post, send } from './send.ts';
 
 export type Value = {
@@ -295,11 +296,45 @@ async function isRight(at: At, ours: number, what: string, options: Options, fil
   return words.every((one, i) => one === words[i - (i % 2)]) && !HAS_MISTAKE[what]?.(options);
 }
 
+/** To a page that asks for a passkey, or for a new one. */
+const NO_KEY: No = {
+  name: 'NotAllowedError',
+  message:
+    'The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.',
+};
+interface Frames {
+  readonly frame: { readonly url: string; readonly domainAndRegistry?: string };
+  readonly childFrames?: readonly Frames[];
+}
+async function placeOf(at: At, ours: number): Promise<Place> {
+  const may = (what: string): string =>
+    `document.featurePolicy?.allowsFeature('publickey-credentials-${what}') ?? true`;
+  const isAlone = '[...location.ancestorOrigins].every((one) => one === origin)';
+  const [{ value }, said] = await Promise.all([
+    evaluate(
+      at,
+      ours,
+      `({ origin, isAlone: ${isAlone}, mayGet: ${may('get')}, mayCreate: ${may('create')} })`,
+      BY_VALUE,
+    ),
+    send(at, 'Page.getFrameTree', {}),
+  ]);
+  const place = value as Omit<Place, 'domain'>;
+  const all = ({ frame, childFrames = [] }: Frames): Frames['frame'][] => [frame, ...childFrames.flatMap(all)];
+  // A frame that is empty, or whose text is in the page around it, belongs to that page's site.
+  const own = all((said as { frameTree: Frames }).frameTree).find(({ url }) => URL.parse(url)?.origin === place.origin);
+  return { ...place, domain: own?.domainAndRegistry ?? '' };
+}
+
 const passkeys = new Map<number, number>();
 /**
  * A key that the browser takes for one that is plugged in, and that never knows whose finger it is. So each call ends as
  * after Cancel, or in the browser's own words about what is wrong with it, and we need not look at what the page gave.
  * It has to be gone at once: a page can ask which keys there are.
+ *
+ * Only where nothing else can be done: once a call has met such a key, the browser opens no window for a passkey in this
+ * document any more, also not for the person (`disable_ui_` in content/browser/webauth/authenticator_common_impl.cc). Chrome
+ * then says no at once on a Mac, and nothing at all on Linux, until the page is loaded again.
  */
 async function denyPasskeys({ tabId = -1 }: At): Promise<(at: At, ours: Promise<number>) => Promise<void>> {
   passkeys.set(tabId, (passkeys.get(tabId) ?? 0) + 1);
@@ -345,7 +380,7 @@ const NOTHING: Answer = { words: [] };
  */
 export async function answer(
   at: At,
-  { path, isEmpty, options, odd }: Held,
+  { path, isEmpty, options, odd, isBusy }: Held,
   ours: () => Promise<number>,
   page: { readonly name: string; refuse(no: No): Promise<boolean> },
 ): Promise<Answer> {
@@ -354,16 +389,21 @@ export async function answer(
   const has = (field: string): boolean => Boolean(options?.[field]) || field in odd;
   if (path.endsWith('getUserMedia'))
     return { words: [has('video') && 'camera', has('audio') && 'microphone'].filter((word) => word !== false) };
+  const isKnown = options !== null && Object.keys(odd).length === 0;
   let what = path;
   if (path.startsWith('Credentials')) {
     // these two show something only beside a field of the page, or nothing
     if (isEmpty || options?.['mediation'] === 'conditional' || options?.['mediation'] === 'silent') return NOTHING;
-    if (!options || has('publicKey')) return { words: ['passkey', 'refused'], after: await denyPasskeys(at) };
+    if (!options || has('publicKey')) {
+      const words = ['passkey', 'refused'];
+      const kind = path.endsWith('get') ? 'get' : 'create';
+      const isPlain = isKnown && !isBusy && isPlainPasskey(kind, options, await placeOf(at, await ours()), page.name);
+      return isPlain && (await page.refuse(NO_KEY)) ? { words } : { words, after: await denyPasskeys(at) };
+    }
     if (!has('identity') && !has('digital')) return NOTHING;
     what = has('identity') ? 'identity' : 'digital';
   }
   const world = await ours();
-  const isKnown = options !== null && Object.keys(odd).length === 0;
   const way = WAYS[what];
   if (!way) {
     if (!isKnown || (await isRight(at, world, what, options, page.name))) await useClick(at, world);

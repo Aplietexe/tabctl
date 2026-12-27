@@ -10,6 +10,8 @@ export interface Held {
   readonly options: Readonly<Record<string, unknown>> | null;
   /** Fields that nobody can know unless code of the page runs, such as one with a getter. */
   readonly odd: Readonly<Record<string, true>>;
+  /** A passkey that the page has asked for beside a field still waits. The browser takes one such call at a time. */
+  readonly isBusy: boolean;
 }
 
 /** Chrome refuses a page behind by itself. What this does not reach is taken back (full-screen.ts). */
@@ -26,13 +28,15 @@ const FILES = 'id startIn types excludeAcceptAllOption';
  * all clicks from the page.
  */
 export const ASKS: Readonly<Record<string, Ask>> = {
-  'CredentialsContainer.prototype.get': { fields: 'publicKey mediation signal identity digital' },
+  'CredentialsContainer.prototype.get': {
+    fields: 'publicKey mediation signal identity digital federated otp password uiMode',
+  },
   'MediaDevices.prototype.getUserMedia': { fields: 'video audio' },
   'MediaDevices.prototype.getDisplayMedia': {
     fields:
       'video audio controller preferCurrentTab selfBrowserSurface surfaceSwitching systemAudio windowAudio monitorTypeSurfaces',
   },
-  'CredentialsContainer.prototype.create': { fields: 'publicKey mediation' },
+  'CredentialsContainer.prototype.create': { fields: 'publicKey mediation signal digital federated password' },
   'Navigator.prototype.share': { fields: 'files text title url', click: true },
   'Element.prototype.requestFullscreen': { fields: 'navigationUI', click: true },
   'Geolocation.prototype.getCurrentPosition': { click: true },
@@ -81,6 +85,8 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
     const { prototype: at } = ((globalThis as Record<string, unknown>)[of] ?? {}) as { prototype?: object };
     return at && getOwnPropertyDescriptor(at, field)?.get;
   };
+  const views = getPrototypeOf(Uint8Array.prototype) as object;
+  const viewed = ['byteLength', 'buffer'].map((field) => getOwnPropertyDescriptor(views, field)!.get!);
   /* oxlint-enable typescript/unbound-method */
   const isActive = getter('UserActivation', 'isActive')!;
   const isAborted = getter('AbortSignal', 'aborted')!;
@@ -89,6 +95,9 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
   const nameOf = getter('File', 'name')!;
   const kindOf = getter('FileSystemHandle', 'kind');
   const zoomOf = getter('CaptureController', 'zoomLevel');
+  const lengthOf = getter('ArrayBuffer', 'byteLength')!;
+  const isResizable = getter('ArrayBuffer', 'resizable');
+  const [viewLengthOf, bufferOf] = viewed as [() => unknown, () => unknown];
   const { userActivation } = navigator;
 
   /** Without what the page has given to all objects: the browser would ask that too. */
@@ -159,8 +168,8 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
   }
   const ODD = own({});
   /**
-   * Of texts, numbers, lists and simple objects, after nothing in it was a Proxy. Throws at anything else. A file becomes
-   * a text: see `fileOf` in answers.ts.
+   * Of texts, numbers, lists and simple objects, after nothing in it was a Proxy. Throws at anything else. A file and bytes
+   * become a text: see `fileOf` in answers.ts, and passkeys.ts.
    */
   const copy = (value: unknown): unknown => {
     if (typeof value === 'symbol' || typeof value === 'bigint' || typeof value === 'function') throw ODD;
@@ -170,6 +179,11 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
       const name = isOne(nameOf, value) ? `/${apply(nameOf, value, []) as string}` : '';
       return `${file} ${apply(sizeOf, value, []) as number} ${type.length} ${type}${name}`;
     }
+    const isView = isOne(viewLengthOf, value);
+    const bytes = isView ? apply(bufferOf, value, []) : value;
+    // The browser wants none that another thread can change, or that can grow.
+    if (isOne(lengthOf, bytes) && !(isResizable && apply(isResizable, bytes, [])))
+      return `${file} bytes ${apply(isView ? viewLengthOf : lengthOf, value, []) as number}`;
     const isList = isArray(value);
     const up = getPrototypeOf(value) as object | null;
     if (up !== null && up !== (isList ? list : prototype)) throw ODD;
@@ -220,8 +234,8 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
     }
   const forObjects = [defineProperty, getOwnPropertyDescriptor, getPrototypeOf, hasOwn, isExtensible, isArray, step];
   const others = [apply, deleteProperty, ownKeys, DOMException, captureStackTrace, isActive, isAborted];
-  for (const [i, tool] of [...forObjects, ...others, sizeOf, typeOf, nameOf, kindOf, zoomOf].entries())
-    if (tool) found[`tool ${i}`] = tool;
+  const forFiles = [sizeOf, typeOf, nameOf, kindOf, zoomOf, lengthOf, isResizable, viewLengthOf, bufferOf];
+  for (const [i, tool] of [...forObjects, ...others, ...forFiles].entries()) if (tool) found[`tool ${i}`] = tool;
 
   type Call = {
     readonly path: string;
@@ -231,6 +245,9 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
     hasProxy: boolean;
   };
   let call: Call | null = null;
+  /** Of each passkey asked for beside a field, with what the page can end it. Null: nothing. */
+  const beside: Record<number, object | null> = own({});
+  let count = 0;
   return {
     /**
      * Those that are here, in the same order, and what is used here. Whether they are the browser's own can be seen from
@@ -277,7 +294,13 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
           odd[field] = true;
         }
       }
-      return own({ path, isEmpty: !of, options: hasProxy ? null : options, odd });
+      let isBusy = false;
+      for (let i = 0; i < count; i++) isBusy ||= !beside[i] || !apply(isAborted, beside[i], []);
+      if (options['mediation'] === 'conditional' && path === 'CredentialsContainer.prototype.get') {
+        const signal: unknown = of && find(of, 'signal')?.value;
+        beside[count++] = isOne(isAborted, signal) ? (signal as object) : null;
+      }
+      return own({ path, isEmpty: !of, options: hasProxy ? null : options, odd, isBusy });
     },
     /**
      * Makes the browser's own function end with this error. It reads each field once, and gets the error from one. That

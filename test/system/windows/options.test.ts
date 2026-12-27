@@ -43,12 +43,19 @@ const CANCEL: Readonly<Record<string, { no: string | RegExp; keeps: boolean; nee
 };
 const NOTHING_GIVEN = { no: NO_CLICK, keeps: false };
 
-const url = (name: string): string =>
-  here.site.url(`windows/options.html?page=${name}`).replace('site.test', 'localhost');
-const pageOf = (name: string): Promise<Session> =>
+const url = (name: string, host = 'localhost'): string =>
+  here.site.url(`windows/options.html?page=${name}`).replace('site.test', host);
+const pageOf = (name: string, host?: string): Promise<Session> =>
   until('the page is there', () =>
-    here.agent.test.outside.session((target) => target.type === 'page' && target.url === url(name)),
+    here.agent.test.outside.session((target) => target.type === 'page' && target.url === url(name, host)),
   );
+/** Another one than where the tab began, because only some addresses may ask for all this. */
+async function openByHand(address: string): Promise<void> {
+  const tab = await here.persons('windows/options.html');
+  await here.inExtension(`chrome.tabs.update(${tab}, { active: true, url: '${address}' }).then(() => 0)`);
+  const isLoaded = `chrome.tabs.get(${tab}).then(({ status, url }) => status === 'complete' && url === '${address}')`;
+  await until('the page is loaded', async () => (await here.inExtension(isLoaded)) === true);
+}
 async function seen(page: Session, what: string, userGesture: boolean): Promise<Seen> {
   const expression = `run(${JSON.stringify(what)})`;
   const params = { expression, awaitPromise: true, returnByValue: true, userGesture };
@@ -63,11 +70,7 @@ async function seen(page: Session, what: string, userGesture: boolean): Promise<
 for (const click of [true, false])
   test(click ? 'after a click' : 'without a click', LIMIT, async () => {
     const [mine, agents] = [here.name(), here.name()];
-    // to another address, because only `localhost` may ask for all this
-    const tab = await here.persons('windows/options.html');
-    await here.inExtension(`chrome.tabs.update(${tab}, { active: true, url: '${url(mine)}' }).then(() => 0)`);
-    const isLoaded = `chrome.tabs.get(${tab}).then(({ status, url }) => status === 'complete' && url === '${url(mine)}')`;
-    await until('the page is loaded', async () => (await here.inExtension(isLoaded)) === true);
+    await openByHand(url(mine));
     const byHand = await pageOf(mine);
     const page = await here.agent.open(url(agents));
     // Both make the page ready for what it may ask. A page does not take this key for a click.
@@ -102,3 +105,40 @@ for (const click of [true, false])
     withAgent.close();
     await page.close();
   });
+
+test('a passkey of the site itself, of one above it, and of others', { timeout: 60_000 }, async () => {
+  const HOST = 'shop.a-b.localhost';
+  const [mine, agents] = [here.name(), here.name()];
+  await openByHand(url(mine, HOST));
+  const byHand = await pageOf(mine, HOST);
+  const page = await here.agent.open(url(agents, HOST));
+  await page.locator('button').click();
+  const withAgent = await pageOf(agents, HOST);
+  const ask = async (of: Session, rpId: string): Promise<string> => {
+    const credentials = `navigator.credentials.get({ publicKey: { challenge, rpId: '${rpId}' } })`;
+    await of.run(`void ${credentials}.catch(({ name, message }) => (globalThis.said = name + ': ' + message))`);
+    // It looks for up to 10 s whether another site shares its passkeys.
+    const said = await until('the browser says no', () => of.run('globalThis.said'), 20_000);
+    await of.run('void delete globalThis.said');
+    return String(said);
+  };
+  // A key of ours in its place would keep the person from using one in this page.
+  await here.inExtension(`(() => {
+    const { sendCommand } = chrome.debugger;
+    globalThis.keys = 0;
+    chrome.debugger.sendCommand = (at, method, params) => {
+      if (method === 'WebAuthn.enable') globalThis.keys++;
+      return sendCommand.call(chrome.debugger, at, method, params);
+    };
+  })()`);
+  for (const right of [HOST, 'a-b.localhost']) assert.match(await ask(withAgent, right), NOT_ALLOWED, right);
+  assert.equal(await here.inExtension('globalThis.keys'), 0);
+  for (const wrong of ['other.invalid', 'localhost']) {
+    const [plain, got] = await Promise.all([ask(byHand, wrong), ask(withAgent, wrong)]);
+    assert.match(plain, /^SecurityError: /, wrong);
+    assert.equal(got, plain, wrong);
+  }
+  byHand.close();
+  withAgent.close();
+  await page.close();
+});

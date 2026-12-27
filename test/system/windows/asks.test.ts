@@ -430,12 +430,13 @@ test('a tab of the person asks, while a script uses it and after that', LIMIT, a
   assert.deepEqual(await asked(page), ['passkey']);
   assert.deepEqual(await got(name), ['passkey', NOT_ALLOWED, true]);
   await browser.letGo(tab);
-  // Now the browser asks the person, as if there were no tabctl.
+  // Now the browser asks the person, as if there were no tabctl. Its window takes the keyboard from the page.
   const outside = await here.agent.test.outside.session(({ url }) => url.includes(name));
-  await outside.run(`void want('passkey'); setTimeout(() => say('later'), 300)`);
-  await here.site.wait(name, 'later');
-  const since = here.site.of(name, 'got').slice(1);
-  assert.deepEqual(since, [], `focus: ${String(await outside.run('document.hasFocus() + document.visibilityState'))}`);
+  const hasFocus = (): Promise<unknown> => outside.run('document.hasFocus()');
+  await until('the page has the keyboard', hasFocus);
+  await outside.run(`void want('passkey')`);
+  await until('the window of the browser is there', async () => !(await hasFocus()));
+  assert.equal(here.site.of(name, 'got').length, 1, 'it waits');
   outside.close();
   await browser.close(tab);
 });
