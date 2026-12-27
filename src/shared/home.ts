@@ -82,13 +82,13 @@ export async function replaceFile(file: string, data: string | Uint8Array, mode 
   }
 }
 
-/** Windows refuses to replace a file for as long as somebody reads it, which takes a moment at most. */
-export async function renameOver(from: string, to: string): Promise<void> {
-  for (let tries = 0; ; tries += 1) {
+/** Windows refuses to move or replace a file for as long as somebody reads it, which takes a moment at most. */
+export async function renameOver(from: string, to: string, ms = 1_000): Promise<void> {
+  for (const end = Date.now() + ms; ;) {
     try {
       return await rename(from, to);
     } catch (error) {
-      if (tries >= 40 || !['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error) ?? '')) throw error;
+      if (Date.now() > end || !['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error) ?? '')) throw error;
       await new Promise((later) => setTimeout(later, 25));
     }
   }

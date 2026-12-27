@@ -35,12 +35,19 @@ const here = oneWorld({
 const toTrap = (name: string): string => JSON.stringify(here.site.url('evil.localhost', '/trap', name));
 /** A page that is about to be another one goes nowhere else. Then the next one is sent there. */
 const goToTrap = (session: Session, name: string): Promise<true> =>
-  until(`page ${name} is the trap`, async () => {
-    await session.run(
-      `location.pathname === '/trap' || (globalThis.isGoing ??= Boolean((location.href = ${toTrap(name)})))`,
-    );
-    return here.site.told(name).includes('trap is ready');
-  });
+  until(
+    `page ${name} is the trap`,
+    async () => {
+      const isThere = (): boolean => here.site.told(name).includes('trap is ready');
+      if (isThere()) return true;
+      await session.run(
+        `location.pathname === '/trap' || (globalThis.isGoing ??= Boolean((location.href = ${toTrap(name)})))`,
+      );
+      return isThere();
+    },
+    // On its way a page can swallow the question, and that takes 5 s each time.
+    30_000,
+  );
 /** The next page has no form. */
 const turnForm = async (session: Session): Promise<true> => {
   await session.run(`for (const form of document.forms) form.action = form.action.replace('uni.', 'evil.')`);
@@ -75,12 +82,12 @@ const CHANGES: Readonly<Record<string, Change>> = {
   'a frame of another site takes the keyboard': {
     path: '/one',
     run: async (session, name) => {
-      const add = `void document.body?.append(Object.assign(document.createElement('iframe'), { id: 'trap', src: ${toTrap(name)} }))`;
+      const add = `globalThis.trap ?? document.body?.append(Object.assign(document.createElement('iframe'), { id: 'trap', src: ${toTrap(name)} })); true`;
       // While Enter is on its way, the page may leave before the frame is there. Then it never comes, and the next page
       // may have no body yet.
-      await session.run(add);
+      await until(`page ${name} is asked for the frame`, () => session.run(add), 30_000);
       const isThere = (): boolean => here.site.told(name).includes('trap is ready');
-      await until(`page ${name} has the frame, or is left`, () => isThere() || here.site.isLeft(name));
+      await until(`page ${name} has the frame, or is left`, () => isThere() || here.site.isLeft(name), 30_000);
       if (here.site.isLeft(name)) return false;
       await session.run('document.getElementById("trap")?.focus()');
       return true;
@@ -124,7 +131,8 @@ async function caughtBy(name: string): Promise<string> {
 
 describe('the page changes at every step of login()', { concurrency: 2 }, () => {
   for (const [why, change] of Object.entries(CHANGES))
-    test(why, { timeout: 600_000 }, () =>
+    // In Vivaldi a slow computer needs up to 10 minutes for the one with several steps.
+    test(why, { timeout: 900_000 }, () =>
       atEveryStep(here, change, async ({ step, name, done }) => {
         const caught = await caughtBy(name);
         for (const secret of SECRETS) {

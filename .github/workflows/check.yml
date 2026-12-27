@@ -97,7 +97,7 @@ jobs:
         # Each is a program in test/system.
         part: ${{ fromJSON((inputs.part || 'all') == 'all' && '["browser-side","files","login","windows","installed"]' || format('["{0}"]', inputs.part)) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - *checkout
       - *pins

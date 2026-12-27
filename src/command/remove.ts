@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { allKnown, browserName } from '../os/profiles.ts';
 import { endLeftover } from '../os/leftover.ts';
 import { system } from '../os/system.ts';
-import { home, inHome } from '../shared/home.ts';
+import { home, inHome, renameOver } from '../shared/home.ts';
 import { allAnnounced } from '../shared/reach.ts';
 import { unregister } from './browsers.ts';
 import { removeTool } from './harnesses.ts';
@@ -48,7 +48,8 @@ async function removeOnWindows(all: readonly string[]): Promise<void> {
   const away = await mkdtemp(path.join(tmpdir(), 'tabctl-removed-'));
   const programs = await readdir(inHome('node'), { recursive: true, withFileTypes: true }).catch(() => []);
   for (const [i, one] of programs.filter((entry) => entry.isFile()).entries())
-    await rename(path.join(one.parentPath, one.name), path.join(away, `${i}.exe`));
+    // A scanner for viruses reads a program that has just started, and Node is large.
+    await renameOver(path.join(one.parentPath, one.name), path.join(away, `${i}.exe`), 15_000);
   // Whatever else was open was so for a moment: its program has just been ended.
   for (const one of all) await rm(one, { recursive: true, force: true, maxRetries: 20 });
   const cmd = path.join(process.env['SystemRoot'] || 'C:\\Windows', 'System32', 'cmd.exe');
