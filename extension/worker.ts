@@ -43,6 +43,7 @@ async function api({ name, args }: Ops['api']['give']): Promise<Json> {
   return (await does.apply(owner, args)) ?? null;
 }
 
+const STILL_BUSY_MS = 1_000;
 async function closedParts({ tab, near, othersMs }: Ops['closedParts']['give']): Promise<boolean> {
   // No extension may look into an empty page that a script has filled. The debugger may.
   const all = closedIn({ tabId: tab, allFrames: true }).catch(() => true);
@@ -52,10 +53,17 @@ async function closedParts({ tab, near, othersMs }: Ops['closedParts']['give']):
   const frames = (await chrome.webNavigation.getAllFrames({ tabId: tab })) ?? [];
   const site = siteOf(near);
   const those = frames.filter(({ url }) => siteOf(url) === site || /^(about|blob|data):/.test(url));
-  const looks = those.map(({ frameId, url }) =>
-    closedIn({ tabId: tab, frameIds: [frameId] }).catch(() => url === near),
-  );
-  return (await Promise.all(looks)).includes(true);
+  const look = ({ frameId, url }: { readonly frameId: number; readonly url: string }): Promise<boolean> =>
+    closedIn({ tabId: tab, frameIds: [frameId] }).catch(() => url === near);
+  const own = Promise.all(those.filter(({ url }) => url === near).map(look));
+  const others = Promise.all(those.filter(({ url }) => url !== near).map(look));
+  if ((await own).includes(true)) return true;
+  // The thread is free, so any other in it answers now too. The viewer of a PDF has an empty frame that now and then never
+  // does.
+  return Promise.race([
+    others.then((found) => found.includes(true)),
+    new Promise<true>((give) => setTimeout(give, STILL_BUSY_MS, true)),
+  ]);
 }
 /** Frames of one site can share a thread. This takes some for one that are not, such as two under co.uk. */
 const siteOf = (url: string): string | undefined =>

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { PARTS, type Tell } from '../../../src/page/own-world/parts.ts';
 import type { TabEvent } from '../../../src/program/browser.ts';
 import { until } from '../../harness/outside.ts';
@@ -223,6 +224,30 @@ test('going back to a page that the browser kept, also one from before tabctl', 
   assert.equal(kept.length > 0, !VIVALDI, 'the browser kept the page');
   await browser.close(tab);
 });
+
+test(
+  'a frame that never answers the extension, as now and then the one inside a PDF: the page is read all the same',
+  LIMIT,
+  async () => {
+    const page = await here.agent.open(here.site.url('form.html'));
+    await page.evaluate(`document.body.append(document.createElement('iframe'))`);
+    const tab = here.agent.browser.tabOf(page);
+    await here.inExtension(`(async () => {
+    const { scripting, webNavigation } = chrome;
+    const [empty] = (await webNavigation.getAllFrames({ tabId: ${tab} })).filter(({ url }) => url === 'about:blank');
+    const run = (globalThis.run = scripting.executeScript);
+    scripting.executeScript = (what) =>
+      what.target.allFrames || what.target.frameIds?.includes(empty.frameId) ? new Promise(() => {}) : run.call(scripting, what);
+  })()`);
+    try {
+      const opened = here.agent.browser.openClosed(page.mainFrame(), 200).then(() => 'read');
+      assert.equal(await Promise.race([opened, sleep(10_000, 'waits for ever')]), 'read');
+    } finally {
+      await here.inExtension('void (chrome.scripting.executeScript = globalThis.run)');
+    }
+    await page.close();
+  },
+);
 
 test('an address where nobody answers', LIMIT, async () => {
   const page = await here.agent.open(here.site.url('form.html'));

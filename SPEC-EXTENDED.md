@@ -140,7 +140,7 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 ## 8. Reading a page
 
-- **When is it ready? Worked:** `open` waits until the length of the text has hardly changed for 0.5 s and no document, script or data request is open. Pages with under 40 characters get 3 s. Pages that never stop loading count as ready after 2 s with the same text, if they have more than 200 characters: "Loading…" is not a finished page. It ends at 10 s.
+- **When is it ready? Worked:** `open` waits until the length of the text has hardly changed for 0.5 s and no document, script or data request is open. Pages with under 40 characters get 3 s, but not a PDF, a picture or plain text, into which nothing more comes. Pages that never stop loading count as ready after 2 s with the same text, if they have more than 200 characters: "Loading…" is not a finished page. It ends at 10 s.
 - **Parts closed to scripts. Worked:** the browser hands them over, and they are opened only in Playwright's own script world.
 - **Hidden text. Worked:** texts of 25 characters or more that are transparent, tiny, clipped, off the page or in the colour of the background. A text that is also visible somewhere else does not count.
 - **Seen:** Playwright's view turns line breaks in a text box into spaces. The prototype puts them back.

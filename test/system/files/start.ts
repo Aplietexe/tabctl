@@ -17,7 +17,7 @@ import { FileServer } from './server.ts';
 export const KIND: BrowserKind = process.env['TABCTL_TEST_BROWSER'] === 'vivaldi' ? 'vivaldi' : 'chrome';
 export const VIVALDI = KIND === 'vivaldi';
 /** For each check. Only what is broken takes this long. The first one on a Mac of GitHub takes up to 40 s. */
-export const LIMIT = { timeout: process.platform === 'linux' ? 30_000 : 60_000 };
+export const LIMIT = { timeout: process.platform === 'linux' ? 30_000 : 120_000 };
 
 export interface TestScript extends Script {
   readonly facts: Fact[];
@@ -131,7 +131,10 @@ export function oneWorld(options: Options = {}): World {
 
 /** A click that starts a download, as scripts write it. */
 export async function download(page: Page, selector: string) {
-  const [made] = await Promise.all([page.waitForEvent('download', { timeout: 8_000 }), page.click(selector)]);
+  const [made] = await Promise.all([
+    page.waitForEvent('download', { timeout: LIMIT.timeout / 2 }),
+    page.click(selector),
+  ]);
   return made;
 }
 

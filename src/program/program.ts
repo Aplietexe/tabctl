@@ -247,7 +247,7 @@ export async function startProgram(around: Around): Promise<Program> {
       const left = doings.leaves(page);
       await calledOff.during(script.done, page, 'loads', () => page.goto(url, { waitUntil: 'commit' }));
       left();
-      await browser.until(script.done, () => settled(page, requests, script.done));
+      await browser.until(script.done, () => settled(browser, page, requests, script.done));
     },
     look: async (script, page, wanted) => {
       const clean = cleanFor(script);

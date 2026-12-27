@@ -171,6 +171,13 @@ export const look = set('look', {
       const file = r.files.find((f) => f.endsWith('.pdf'));
       t.is(!!file && existsSync(file) && hashOf(readFileSync(file)) === hashOf(PDF), 'the same bytes', r.text);
     }),
+    check('a PDF is ready at once: nothing more comes into it, however little text it has', async (t) => {
+      const r = await t.run(
+        `const took = []; for (let i = 0; i < 3; i++) { const began = Date.now(); await open(${js(t.page('/paper.pdf'))}); took.push(Date.now() - began); }
+         return Math.min(...took)`,
+      );
+      t.is(Number(r.rest.trim().split('\n')[0]) < 2500, 'one that has hardly any text is waited for 3 s', r.text);
+    }),
     check('what the server answered, and a large picture without words', async (t) => {
       const r = await t.run(`await page.goto(${js(t.page('/denied'))}); return look(page)`);
       t.has(r.text, /\b403\b/, 'the server answered 403');
