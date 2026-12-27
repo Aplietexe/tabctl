@@ -110,6 +110,7 @@ function browserWith(
     childOf: (id: string) => frames.map((one) => [one.id, sessionOf(one)] as const).find(([its]) => its === id)?.[1],
     isFrame: () => false,
     presses: () => {},
+    connected: true,
     inEveryFrame: async () => [],
     cdp,
     once: (method: string, params: JsonObject, child: Child) => cdp(method, params, child),

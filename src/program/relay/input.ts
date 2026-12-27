@@ -242,9 +242,10 @@ export class Input {
         const again = async (): Promise<boolean> => {
           step.refused();
           await before;
+          await line.whenConnected(async () => {});
           return goesAgain();
         };
-        if (step.isBehind() && !(await again())) return {};
+        if ((step.isBehind() || !line.connected) && !(await again())) return {};
         try {
           return (await line.once(method, given, to.child, again)) ?? {};
         } catch (error) {
