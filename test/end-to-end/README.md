@@ -6,9 +6,10 @@ They use the whole of tabctl as an agent does: through its connector, with the o
 node test/end-to-end/run.ts chrome                         # everything
 node test/end-to-end/run.ts vivaldi 'tab-names|look'       # some sets
 node test/end-to-end/run.ts chrome logins --only 'frame'   # some checks of a set
+node test/end-to-end/run.ts chrome look --times 5 --slow 1 # five times, as on a busy computer, each in another way
 ```
 
-Each set has a browser, a profile and a home folder of its own, so several run at once. What each agent was answered is left in `~/.tabctl-test/end-to-end`.
+Each set has a browser, a profile and a home folder of its own, so several run at once. What each agent was answered is left in `~/.tabctl-test/end-to-end`. What happened around a check that failed is in `test-results`.
 
 | Folder | What is tried |
 |---|---|

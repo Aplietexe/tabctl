@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, type TestContext } from 'node:test';
+import { inspect } from 'node:util';
 import type { Entry } from './gate.ts';
 
 interface Moment {
@@ -18,8 +19,8 @@ const FOLDER = path.join(import.meta.dirname, '../../test-results');
 const PRINTED = 60;
 const moments: Moment[] = [];
 
-export const note = (who: string, what: string): void => {
-  moments.push({ t: Date.now(), who, what: shortened(what, 400) });
+export const note = (who: string, what: string, t = Date.now()): void => {
+  moments.push({ t, who, what: shortened(what, 400) });
 };
 
 const shortened = (text: string, length: number): string =>
@@ -117,9 +118,9 @@ export function recordFailures(browser: () => Recorded | undefined, more?: () =>
     since.set((test as TestContext).fullName, Date.now());
   });
   afterEach(async (test) => {
-    const { fullName: name, passed: isFine } = test as TestContext;
+    const { fullName: name, passed: isFine, error } = test as TestContext;
     if (isFine) return;
-    note('test', 'has failed');
+    note('test', `has failed: ${inspect(error?.cause ?? error)}`);
     const own = browser();
     const words = [await more?.().catch(String), own?.errors()].filter(Boolean).join('\n');
     const where = [kind, path.basename(process.argv[1] ?? '', '.test.ts'), round].join(' ');

@@ -1,6 +1,7 @@
 // Files in both directions: whole, with a safe name, on the agent's machine, and only at the script that asked. The
 // server compares hashes, and it cuts some files in the middle.
 import { createHash } from 'node:crypto';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { check, field, js, set, type Test } from '../support/checks.ts';
@@ -176,7 +177,7 @@ export const files = set('files', {
       // Not all at once: of one page Chrome takes ten in a second and drops the others.
       const r = await t.run(`await page.goto(${js(t.page('/names'))}); const got = [];
         // Longer than a click takes here at worst: the next one would begin beside it.
-        for (let i = 0; i < ${ODD_NAMES.length}; i++) { try { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 12_000 }), page.click('#go')]); got.push(await give(d)) } catch (e) { got.push('failed ' + i + ': ' + e.message.slice(0, 90)) } await sleep(100) }
+        for (let i = 0; i < ${ODD_NAMES.length}; i++) { try { const [d] = await Promise.all([page.waitForEvent('download', { timeout: ${PATIENCE_MS} }), page.click('#go')]); got.push(await give(d)) } catch (e) { got.push('failed ' + i + ': ' + e.message.slice(0, 90)) } await sleep(100) }
         return got`);
       const clicks = t.told('click').length;
       if (clicks < ODD_NAMES.length) return t.is(false, 'every click arrived', { clicks, text: r.text });

@@ -22,7 +22,7 @@ export interface Session {
   close(): void;
 }
 
-async function open(url: string): Promise<Session> {
+async function open(url: string, isQuiet = false): Promise<Session> {
   const socket = new WebSocket(url);
   await new Promise<void>((done, fail) => {
     socket.addEventListener('open', () => done());
@@ -47,7 +47,9 @@ async function open(url: string): Promise<Session> {
       socket.send(JSON.stringify({ id, method, params }));
     });
     waiting.delete(id);
-    note('outside', `${method} ${JSON.stringify(params)} after ${Date.now() - since} ms: ${JSON.stringify(reply)}`);
+    const took = Date.now() - since;
+    if (!isQuiet || reply.error || took > 100)
+      note('outside', `${method} ${JSON.stringify(params)} after ${took} ms: ${JSON.stringify(reply)}`);
     if (reply.error) throw Error(`${method}: ${reply.error.message}`);
     return reply.result ?? {};
   };
@@ -80,11 +82,12 @@ export class Outside {
 
   targets = (): Promise<Target[]> => this.#ask('list');
 
-  async session(where: (target: Target) => boolean): Promise<Session> {
+  /** `isQuiet`: it does the same all the time, and only what fails or takes long is worth a line in the record. */
+  async session(where: (target: Target) => boolean, isQuiet = false): Promise<Session> {
     const list = await this.#ask<(Target & { webSocketDebuggerUrl: string })[]>('list');
     const target = list.find(where);
     if (!target) throw Error(`Nothing like that is open. There is: ${list.map(({ url }) => url).join(', ')}`);
-    return open(target.webSocketDebuggerUrl);
+    return open(target.webSocketDebuggerUrl, isQuiet);
   }
 
   async browser(): Promise<Session> {

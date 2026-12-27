@@ -2,6 +2,7 @@
 // and that script. No saved login goes there, nor into anything that comes from there, and the person is warned as
 // before.
 import { check, js, set, type Test } from '../support/checks.ts';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import { reply } from '../support/site/server.ts';
 import { until } from '../support/wait.ts';
@@ -248,7 +249,7 @@ export const pastWarnings = set('past-warnings', {
       const why = /certificate.*pastWarning/;
       // The answer waits only a moment for a page that the script did not wait for. Then the next one there says why.
       const late = !why.test(r.told) && /new tab: (\S+)\. It does not show \S+ so far/.exec(r.told)?.[1];
-      const next = `await page.waitForURL(/plain/, { timeout: 5_000 })`;
+      const next = `await page.waitForURL(/plain/, { timeout: ${PATIENCE_MS} })`;
       const told = late ? await t.run(next, { tab: late }) : r;
       t.has(told.told, why, 'why, and how to go on');
     }),
@@ -256,7 +257,7 @@ export const pastWarnings = set('past-warnings', {
       const plain = bad(t, '/plain');
       const running = t.run(
         `const p = await open(${js(plain)}, { pastWarning: true }); await p.evaluate(() => tell('open'));
-         await p.waitForFunction(() => window.goOn, null, { timeout: 30_000 }); await p.reload(); const again = await p.innerText('h1');
+         await p.waitForFunction(() => window.goOn, null, { timeout: ${PATIENCE_MS} }); await p.reload(); const again = await p.innerText('h1');
          const other = await p.goto(${js(plain.replace('127.0.0.1', 'localhost'))}).then(() => 'let in', (e) => 'refused');
          return { again, other }`,
       );

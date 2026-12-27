@@ -1,6 +1,7 @@
 // alert, confirm and prompt, also of new windows that ask as they open. Nobody looks at the tab, so none may wait for
 // an answer.
 import { check, js, set } from '../support/checks.ts';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { AFTER, FILLER, goesOn, page, press } from '../support/site/kit.ts';
 
 const NEW = (id: string, code: string) => `<button id="${id}" onclick="${code}">${id}</button>`;
@@ -42,7 +43,7 @@ export const questions = set('questions', {
     ...['link', 'window', 'sized', 'far', 'written', 'several'].map((way) =>
       check(`a new window that asks at once ("${way}") stops nobody, and the agent is told`, async (t) => {
         const r = await t.run(
-          `await page.goto(${js(t.page('/opens'))}); await page.click('#${way}'); await sleep(2500); await page.click('#after', { timeout: 5000 })`,
+          `await page.goto(${js(t.page('/opens'))}); await page.click('#${way}'); await sleep(2500); await page.click('#after', { timeout: ${PATIENCE_MS} })`,
         );
         await goesOn(t, r);
         // The page asks in the same step in which it opened the window. That has no tab in Vivaldi yet, which answers Cancel
@@ -65,7 +66,7 @@ export const questions = set('questions', {
         const all = await Promise.all(
           ways.map((way) =>
             t.run(
-              `await page.goto(${js(t.page('/opens'))}); await page.click('#${way}'); await sleep(4000); await page.click('#after', { timeout: 5000 }); return 'went on'`,
+              `await page.goto(${js(t.page('/opens'))}); await page.click('#${way}'); await sleep(4000); await page.click('#after', { timeout: ${PATIENCE_MS} }); return 'went on'`,
             ),
           ),
         );

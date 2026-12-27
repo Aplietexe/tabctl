@@ -285,8 +285,11 @@ test('wherever a frame lies, the mouse is where the browser itself would have it
       await move({ x: 5, y: 5 });
       await heardIn(both.page);
       const agents = clicked(await move(at));
-      const isOver = (await heardIn(both.page)).some(({ what }) => what.startsWith('mouseover frame'));
-      assert.equal(isOver, place !== 'over the whole window', `${place}: the page hears that it comes`);
+      const comes = async (): Promise<boolean> =>
+        (await heardIn(both.page)).some(({ what }) => what.startsWith('mouseover frame'));
+      // Its process hears of it at another time than that of the frame.
+      if (place === 'over the whole window') assert.equal(await comes(), false, place);
+      else await until(`${place}: the page hears that it comes`, comes);
       assert.ok(itself && agents, `${place}: ${JSON.stringify({ at, itself, agents })}`);
       const isTurned = /scale|rotate|zoom/.test(style);
       for (const axis of ['x', 'y'] as const)

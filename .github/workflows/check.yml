@@ -15,7 +15,11 @@ on:
       only: { description: 'with a part: only its files with such names, for example "person acting"', default: '' }
       name: { description: 'with a part: only checks with this in their names', default: '' }
       times: { description: 'with a part: how many times', default: '1' }
-      slow: { description: 'with a part: a number, for late messages and stopped processes as on a busy computer', default: '' }
+      slow:
+        {
+          description: 'with a part: a number, for late messages and stopped processes as on a busy computer',
+          default: '',
+        }
 permissions: { contents: read }
 jobs:
   code:
@@ -182,7 +186,8 @@ jobs:
       fail-fast: false
       matrix:
         browser: *kinds
-        share: [1/4, 2/4, 3/4, 4/4]
+        # Split only when there is enough for each.
+        share: ${{ fromJSON((inputs.only || inputs.name) && '["1/1"]' || '["1/4","2/4","3/4","4/4"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

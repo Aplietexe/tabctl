@@ -85,7 +85,7 @@ async function carryOut(bench: Bench, c: Check, folder: string): Promise<Outcome
   clearTimeout(late);
   const file = path.join(folder, c.name.replaceAll(/[^\w-]+/g, ' ').slice(0, 80));
   if (wrong.length > 0) {
-    note('test', `has failed: ${c.name}`);
+    note('test', `has failed: ${wrong.join('\n')}`);
     console.log(
       writeRecord(
         `${bench.kind} ${path.basename(path.dirname(folder))}`,

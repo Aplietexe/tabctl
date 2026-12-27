@@ -5,7 +5,7 @@ import type { Locator, Page } from 'playwright-core';
 import { ChannelEnded, TabGone } from '../../../src/program/channel.ts';
 import { takeOver } from '../../harness/agent.ts';
 import { until } from '../../harness/outside.ts';
-import { LIMIT, oneWorld } from './start.ts';
+import { LIMIT, oneWorld, SOON_MS } from './start.ts';
 
 const here = oneWorld();
 
@@ -183,7 +183,7 @@ test('another extension fills its frame again after it was emptied', LIMIT, asyn
     const began = Date.now();
     await page.locator('#count').click();
     // A command that nobody helps is given up after a second, and a click needs several.
-    assert.ok(Date.now() - began < 3_000, `a click took ${Date.now() - began} ms`);
+    assert.ok(Date.now() - began < SOON_MS, `a click took ${Date.now() - began} ms`);
   }
   await page.close();
 });

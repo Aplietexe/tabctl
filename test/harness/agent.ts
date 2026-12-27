@@ -15,7 +15,7 @@ export interface Agent {
   readonly events: TabEvent[];
   readonly log: Passed[];
   /** A new tab, as `open(url)` in a script. */
-  open(url: string): Promise<Page>;
+  open: (url: string) => Promise<Page>;
   /** Who answers questions. Null: nobody, until the test does. */
   answers: ((event: TabEvent & { on: 'question' }) => boolean | 'scripts') | null;
 }
@@ -64,7 +64,9 @@ export async function takeOver(test: TestBrowser): Promise<Agent> {
       if (own) agents.add(event.tab);
       browser.connect(event.tab, own ? 'agents' : 'person').catch(() => {});
     }
-    if (event.on === 'cut') browser.connect(event.tab, agents.has(event.tab) ? 'agents' : 'person').catch(() => {});
+    // As the core does for whoever has the tab. Playwright waits in silence, and nobody else would connect it again.
+    if (event.on === 'cut' || event.on === 'lost')
+      browser.connect(event.tab, agents.has(event.tab) ? 'agents' : 'person').catch(() => {});
     if (event.on === 'question') {
       const answer = agent.answers?.(event);
       if (answer === 'scripts') browser.offer(event.tab, event.question.id);

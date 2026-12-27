@@ -1,6 +1,7 @@
 // An agent works in a tab of the person. No window opens there meanwhile, nothing they typed is lost, and afterwards
 // the page has its own functions back and asks the person again.
 import type { ServerResponse } from 'node:http';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import type { Hit } from '../support/site/server.ts';
@@ -48,7 +49,7 @@ const noWindow = (id: string) =>
   check(`in a tab of the person: "${id}" opens no window while a script uses it, and the agent is told`, async (t) => {
     const m = await mine(t, '/own');
     const r = await t.run(
-      `await page.click('#${id}'); await sleep(1500); await page.click('#after', { timeout: 5000 }); return 'went on'`,
+      `await page.click('#${id}'); await sleep(1500); await page.click('#after', { timeout: ${PATIENCE_MS} }); return 'went on'`,
       { tab: m.tab },
     );
     t.has(r.rest, /went on/, 'the script goes on');

@@ -1,6 +1,7 @@
 // What only a person can do: share a screen, choose a USB device, use a passkey, pay, change the browser's settings.
 // The page is told no, the agent why, and nothing waits.
 import { check, js, set } from '../support/checks.ts';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 
 /** `gone`: this browser does not have it, as Bluetooth on Linux. Then there is nothing to tell. */
@@ -46,7 +47,7 @@ export const onlyAPerson = set('only-a-person', {
       check(`${id}: the page is told no at once, the agent why, and the tab goes on`, async (t) => {
         // These need a secure place; localhost counts as one.
         const r = await t.run(
-          `await page.goto(${js(t.otherSite('/only'))}); await page.click('#${id}'); await sleep(1500); await page.click('#after', { timeout: 5000 }); return 'went on'`,
+          `await page.goto(${js(t.otherSite('/only'))}); await page.click('#${id}'); await sleep(1500); await page.click('#after', { timeout: ${PATIENCE_MS} }); return 'went on'`,
         );
         t.has(r.rest, /went on/, 'the script goes on');
         t.is(await t.heard('after'), 'the tab works', r.text);

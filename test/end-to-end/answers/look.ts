@@ -1,6 +1,7 @@
 // look(): what it shows, and what it could leave out. A second reader walks the page through a connection of its own
 // and lists all that can be acted on.
 import { existsSync, readFileSync } from 'node:fs';
+import { IS_SLOW, PATIENCE_MS } from '../../harness/patience.ts';
 import { check, field, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import { reply } from '../support/site/server.ts';
@@ -176,7 +177,11 @@ export const look = set('look', {
         `const took = []; for (let i = 0; i < 3; i++) { const began = Date.now(); await open(${js(t.page('/paper.pdf'))}); took.push(Date.now() - began); }
          return Math.min(...took)`,
       );
-      t.is(Number(r.rest.trim().split('\n')[0]) < 2500, 'one that has hardly any text is waited for 3 s', r.text);
+      t.is(
+        Number(r.rest.trim().split('\n')[0]) < (IS_SLOW ? PATIENCE_MS : 2500),
+        'one that has hardly any text is waited for 3 s',
+        r.text,
+      );
     }),
     check('what the server answered, and a large picture without words', async (t) => {
       const r = await t.run(`await page.goto(${js(t.page('/denied'))}); return look(page)`);

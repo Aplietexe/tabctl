@@ -28,8 +28,24 @@ const says = (event: Seen): string =>
       .toSorted(([a], [b]) => (a < b ? -1 : 1)),
   );
 
+/**
+ * After a click or a key a page counts as used for 5 s. On a slow computer that can be over before the next event. Then
+ * `active` says how much time went by, and not who clicked.
+ */
+const USED_MS = 5_000;
+const USES = /^(mousedown|pointerdown|pointerup|keydown|touchend)$/;
+function asIfInTime(events: readonly Seen[]): Seen[] {
+  let used = Infinity;
+  return events.map((event) => {
+    const isOver = event['ever'] === true && Number(event['at']) - used > USED_MS;
+    if (USES.test(event.type) && event['key'] !== 'Escape') used = Number(event['at']);
+    return isOver ? { ...event, active: true } : event;
+  });
+}
+
 /** Events of the agent that say something which none of the person's says. */
-export function onlyOf(agent: readonly Seen[], hand: readonly Seen[]): string[] {
+export function onlyOf(own: readonly Seen[], hand: readonly Seen[]): string[] {
+  const agent = asIfInTime(own);
   const known = new Set(hand.map(says));
   const like = (event: Seen) => new Set(hand.filter(({ type }) => type === event.type).map(says));
   const strange = agent.filter((event) => !known.has(says(event)));

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
-import { drawings, LIMIT, oneWorld } from './start.ts';
+import { drawings, LIMIT, oneWorld, SOON_MS } from './start.ts';
 
 const here = oneWorld();
 
@@ -52,8 +52,8 @@ test('tabs clicked in turns hear every click, and soon', LIMIT, async (test) => 
     .slice(since)
     .filter(({ to, method }) => to === 'extension' && method === 'Page.captureScreenshot');
   test.diagnostic(`ms: ${times.join(' ')}; made to draw again: ${pictures.length}`);
-  assert.ok(Math.max(...times) < 3_000, times.join(' '));
   for (const page of pages) await page.close();
+  assert.ok(Math.max(...times) < SOON_MS, times.join(' '));
 });
 
 test('a page that nobody looks at draws on after it was used', LIMIT, async () => {

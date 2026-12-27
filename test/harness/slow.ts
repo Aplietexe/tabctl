@@ -2,6 +2,7 @@
 // makes messages late, one stops processes of the browser now and then, and one does both.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import { note } from './record.ts';
 
 /**
  * Between the browser and the program. Each direction keeps its order, but a message can overtake those of the other one, as
@@ -55,7 +56,9 @@ export function pauseProcesses(browser: number, seed: number): void {
     stopped = all[Math.floor(random() * all.length)] ?? browser;
     signal(stopped, 'SIGSTOP');
     // From 5 ms to 1 s, short ones more often.
-    const until = setTimeout(goOn, 5 * 200 ** random());
+    const ms = 5 * 200 ** random();
+    if (ms > 200) note('computer', `process ${stopped} (${kindOf(stopped)}) stands still for ${Math.round(ms)} ms`);
+    const until = setTimeout(goOn, ms);
     until.unref();
   };
   const goOn = (): void => {
@@ -65,6 +68,16 @@ export function pauseProcesses(browser: number, seed: number): void {
   };
   process.once('exit', goOn);
   goOn();
+}
+
+/** What a process of the browser is for. Its own one has no such word. */
+function kindOf(pid: number): string {
+  try {
+    const words = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+    return /extension-process/.test(words) ? 'extension' : (/--type=([\w-]+)/.exec(words)?.[1] ?? 'browser');
+  } catch {
+    return 'ended';
+  }
 }
 
 /** Nothing once it has ended. */

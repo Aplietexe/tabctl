@@ -1,6 +1,7 @@
 // Agents work in the background. Nothing comes to the front and the person's page keeps the focus, not even for a
 // moment. That page and another extension write down each time.
 import { check, js, set, type Test } from '../support/checks.ts';
+import { SOON_MS } from '../../harness/patience.ts';
 import { page } from '../support/site/kit.ts';
 import { until } from '../support/wait.ts';
 
@@ -134,7 +135,7 @@ export const behindAMaximisedWindow = set('behind-a-maximised-window', {
     check('a tab goes on taking clicks there, and gives a picture or says why it cannot', async (t) => {
       await maximise(t);
       const r = await t.run(`await page.goto(${js(t.page('/plain'))});
-        for (let i = 0; i < 5; i++) await page.click('#count', { timeout: 4000 });
+        for (let i = 0; i < 5; i++) await page.click('#count', { timeout: ${SOON_MS} });
         const picture = await page.screenshot().then((p) => p.length > 1000 ? 'came' : 'is empty', (e) => e.message);
         return 'clicks ' + await page.textContent('#out') + ', the picture ' + picture`);
       t.has(r.rest, /clicks 5, /, 'each click arrived once');
@@ -155,12 +156,12 @@ async function maximise(t: Test): Promise<void> {
 /** A page that never draws looks open, but every click in it waits until its time is up. */
 async function drawsAtOnce(t: Test): Promise<void> {
   const code = (n: number) => `const p = await open(${js(t.page('/plain', { n }))});
-    const start = Date.now(); await p.click('#count', { timeout: 4000 }); const took = Date.now() - start;
+    const start = Date.now(); await p.click('#count', { timeout: ${SOON_MS} }); const took = Date.now() - start;
     await p.close(); return 'took ' + took`;
   const wrong: string[] = [];
   for (let n = 1; n <= 12; n++) {
     const r = await t.run(code(n));
-    if (!/took \d{1,4}\b/.test(r.rest)) wrong.push(`tab ${n}: ${r.text.slice(0, 300)}`);
+    if (!/took \d+/.test(r.rest)) wrong.push(`tab ${n}: ${r.text.slice(0, 300)}`);
   }
   t.is(wrong.length === 0, `${wrong.length} of 12 could not be clicked`, wrong.join('\n'));
 }

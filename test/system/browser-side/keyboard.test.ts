@@ -8,6 +8,7 @@ import type { Frame, Locator, Page } from 'playwright-core';
 import { Channel } from '../../../src/program/channel.ts';
 import type { Op, Ops } from '../../../src/shared/channel.ts';
 import { type Session, until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { LIMIT, oneWorld, VIVALDI } from './start.ts';
 
 const here = oneWorld();
@@ -37,6 +38,9 @@ const HEARS = `heard = []; for (const type of ['keydown', 'keypress', 'keyup', '
 const heard = (page: Page): Promise<unknown> => page.evaluate('heard');
 const nameIn = (page: Page): Promise<string> => page.locator('#name').inputValue();
 
+/** Where messages are late it would be gone before every key. */
+const PAUSE = IS_SLOW ? 10 : 1;
+
 /** Two pages of agents, and the keyboard goes to the second one while `work` types in the first. */
 async function whileItGoesAway(
   file: string,
@@ -51,10 +55,10 @@ async function whileItGoesAway(
   await Promise.all([page, other].map((one) => one.evaluate(HEARS)));
   // A person's press ends that a page hears nothing. One that the page makes up does not.
   await other.evaluate(`void setInterval(() => document.dispatchEvent(new MouseEvent('mousedown')), 10)`);
-  const thief = await here.agent.test.outside.session(({ url }) => url.endsWith(`page=${names[1]}`));
+  const thief = await here.agent.test.outside.session(({ url }) => url.endsWith(`page=${names[1]}`), true);
   let on = true;
   const stealing = (async () => {
-    for (; on; await sleep(5 + Math.random() * 40)) await steals(thief);
+    for (; on; await sleep((5 + Math.random() * 40) * PAUSE)) await steals(thief);
   })();
   try {
     await work(page, other);
