@@ -279,6 +279,7 @@ async function openVivaldi(): Promise<void> {
   focus.markAgents(AGENTS);
   await pass(4_000);
   await comes(NONE);
+  await pass(300);
 }
 
 test('Vivaldi brings print preview to the front before the frame says it printed', async () => {
@@ -286,6 +287,8 @@ test('Vivaldi brings print preview to the front before the frame says it printed
   previews = Promise.resolve(preview);
   prints.hearsPrint('Page.documentOpened');
   await pass(2_000);
+  await comes(NONE);
+  await pass(5);
   await comes(AGENTS);
   assert.deepEqual([brought, here], [[LEFT], 0]);
 });
@@ -308,6 +311,7 @@ test('the person can switch windows while their own preview is open', async () =
   await openVivaldi();
   previews = Promise.resolve(preview);
   await comes(NONE);
+  await pass(300);
   prints.hearsPrint('Page.documentOpened');
   await comes(AGENTS);
   assert.deepEqual([brought, here], [[], 1]);
@@ -317,6 +321,7 @@ test('a new preview takes focus even when the person already has one open', asyn
   await openVivaldi();
   previews = Promise.resolve(preview);
   await comes(NONE);
+  await pass(300);
   previews = Promise.resolve([...preview, { id: 'b', url: 'chrome://print/' }]);
   await comes(AGENTS);
   assert.deepEqual([brought, here], [[LEFT], 0]);

@@ -166,6 +166,11 @@ async function hasFocus(window: number, at: number): Promise<void> {
   // A preview takes focus before a rewritten frame can report its print. The person's own preview takes
   // focus to NONE and stays there. Only a new one can account for the agents' window coming to the front.
   if (isKnownVivaldi() && (window === NONE || (agents.has(window) && !isPersonIn(window) && !isOurDoing(window)))) {
+    if (window === NONE) {
+      // A switch between windows goes through NONE, for up to 5 ms in Vivaldi.
+      await new Promise((next) => setTimeout(next, 100));
+      if (visit !== turn) return;
+    }
     const now = await previews().catch(() => undefined);
     if (visit !== turn || (window !== NONE && !agents.has(window))) return;
     if (now) {
