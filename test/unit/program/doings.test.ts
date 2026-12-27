@@ -56,9 +56,16 @@ class Tab extends EventEmitter {
     Object.assign(request, { failure: () => ({ errorText: error }) });
     this.emit(error === undefined ? 'requestfinished' : 'requestfailed', request);
   }
-  answers(request: Request, status: number, headers: Record<string, string> = {}, says = ''): void {
+  /** `says`: a promise is for a browser that takes long to hand it over. */
+  answers(
+    request: Request,
+    status: number,
+    headers: Record<string, string> = {},
+    says: string | Promise<string> = '',
+  ): void {
     const all = { 'content-type': 'text/plain', ...headers };
-    const response = { request: () => request, status: () => status, headers: () => all, text: async () => says };
+    const answer = { finished: async () => null, text: async () => says };
+    const response = { request: () => request, status: () => status, headers: () => all, ...answer };
     this.emit('response', response as unknown as Response);
   }
 }
@@ -334,6 +341,12 @@ test('of a tab that the script closed, what it had looked at is not told again',
 test('a refusal is told also from an address that took long before', async () => {
   await act(() => tab.answers(tab.sends('fetch', 'POST', '/poll'), 500, {}, 'Out of stock'));
   assert.match((await answer()).join(), /refused POST \/poll: 500 "Out of stock"/);
+});
+
+test('the reason of a refusal is told, also when the browser is slow to hand over an answer that has come', async () => {
+  const slow = new Promise<string>((say) => setTimeout(() => say('Out of stock'), 1_300));
+  await act(() => tab.answers(tab.sends('fetch', 'POST', '/order'), 403, {}, slow));
+  assert.match((await answer()).join(), /refused POST \/order: 403 "Out of stock"/);
 });
 
 test('a page that is left while it is still being read is not what the next one is compared with', async () => {

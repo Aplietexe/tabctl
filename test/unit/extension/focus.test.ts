@@ -11,11 +11,16 @@ const listeners = new Map<string, Listener[]>();
 /** The windows that the extension brought to the front. */
 const brought: unknown[] = [];
 let inFront: number | undefined;
+/** Windows that are open, besides the one in front. */
+let behind: readonly number[] = [];
 
 function answer(name: string, [first]: readonly unknown[]): unknown {
   if (name === 'runtime.getURL') return `chrome-extension://tabctl/${String(first)}`;
   if (name === 'windows.update') brought.push(first);
-  if (name === 'windows.getAll') return Promise.resolve(inFront === undefined ? [] : [{ id: inFront, focused: true }]);
+  if (name === 'windows.getAll') {
+    const all = [...behind, ...(inFront === undefined ? [] : [inFront])];
+    return Promise.resolve(all.map((id) => ({ id, focused: id === inFront })));
+  }
   return Promise.resolve(name === 'tabs.query' ? [] : undefined);
 }
 const api = (name = ''): unknown =>
@@ -113,6 +118,15 @@ test('also while the browser is asked where a press went', async () => {
   focus.markAgents(AGENTS + 4);
   await first;
   assert.deepEqual(brought, [LEFT]);
+});
+
+test('also when the person has not been in any of their windows: one of theirs comes to the front', async () => {
+  for (const window of [LEFT, RIGHT]) happens('windows.onRemoved', window);
+  behind = [AGENTS + 5, 9];
+  focus.markAgents(AGENTS + 5);
+  await comes(AGENTS + 5);
+  assert.deepEqual([brought, here], [[9], 0]);
+  behind = [];
 });
 
 test('the person can go to the window of the agents, once it has opened', async () => {

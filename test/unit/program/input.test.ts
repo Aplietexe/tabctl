@@ -25,7 +25,7 @@ interface Like {
   /** Chrome put the tab to sleep, and the person has not been there since. */
   readonly isAsleep?: () => boolean;
   /** How many events of the keyboard the page has heard, each time it is asked: a number is without those of Shift. */
-  readonly hears?: () => number | Heard | InFrame | null | Promise<number | InFrame>;
+  readonly hears?: () => number | Heard | InFrame | null | Promise<number | InFrame | null>;
   /** The same for the document of a frame in it that has the focus. */
   readonly frameHears?: () => number | null;
   /** The browser cuts its connection just when it shall get this. `press`: the one that brings the keyboard. */
@@ -175,7 +175,7 @@ function browser(vivaldi = true) {
   return { got, sent, typed, deaf, told, steps, input, tab, keepsMove };
 }
 
-void describe('input in Vivaldi', () => {
+void describe('input in Vivaldi', { concurrency: true }, () => {
   void test('nothing of another tab comes between a press and its release', async () => {
     const { got, tab } = browser();
     await Promise.all(['a', 'b', 'c', 'd'].map((name) => tab(name).click()));
@@ -317,7 +317,7 @@ void describe('input in Vivaldi', () => {
     assert.deepEqual(typed, ['b', 'a']);
   });
 
-  void test('a page that stays busy gets its key all the same, in a turn of its own', { timeout: 6_000 }, async () => {
+  void test('a page that stays busy gets its key all the same, in a turn of its own', { timeout: 10_000 }, async () => {
     const { typed, tab } = browser();
     const slow = tab('a', { hears: () => new Promise(() => {}) }).key();
     await tab('b').key();
@@ -366,6 +366,51 @@ void describe('input in Vivaldi', () => {
     for (let i = 0; i < 5; i++) await a.text('more');
     assert.ok(performance.now() - start < 100);
     assert.deepEqual(deaf, ['busy']);
+  });
+
+  void test('an agent types in its page that is stuck: that holds up the others only once', async () => {
+    const { typed, tab } = browser();
+    const slow = tab('stuck', { hears: () => new Promise<number>(() => {}) }).key();
+    const start = performance.now();
+    await tab('b').key();
+    assert.ok(performance.now() - start < 4_500);
+    assert.deepEqual(typed, ['b']);
+    await slow;
+  });
+
+  // Its keys and what it is told come to it on two ways, and once it goes on it takes the keys first.
+  void test('a page that is busy for a moment: no text goes out before it has said that it is deaf', async () => {
+    const { tab } = browser();
+    let isDeaf = false;
+    const becomesDeaf = new Promise<number>((say) =>
+      setTimeout(() => {
+        isDeaf = true;
+        say(0);
+      }, 1_300),
+    );
+    tab('b', { hears: () => becomesDeaf });
+    const wentOut: boolean[] = [];
+    await tab('a', {
+      hears: () => null,
+      isRefused: (what) => what === 'text' && wentOut.push(isDeaf) === 0,
+    }).text('one');
+    assert.deepEqual(wentOut, [true]);
+  });
+
+  void test('all answers are late: a page that hears again by then is told once more before the text goes out', async () => {
+    const { tab } = browser();
+    const late = new Promise((next) => setTimeout(next, 3_100));
+    let deafUntil = 0;
+    const isDeaf = async (): Promise<number> => {
+      deafUntil = performance.now() + 2_000;
+      await late;
+      return 0;
+    };
+    tab('b', { hears: isDeaf });
+    const wentOut: boolean[] = [];
+    const isRefused = (what: string): boolean => what === 'text' && wentOut.push(performance.now() < deafUntil) === 0;
+    await tab('a', { hears: () => late.then(() => null), isRefused }).text('one');
+    assert.deepEqual(wentOut, [true]);
   });
 
   void test('it was told to be deaf and does not answer, and then a click makes it hear: it is told again', async () => {
@@ -662,6 +707,45 @@ void describe('input in Vivaldi', () => {
     assert.deepEqual(got, ['b keyDown']);
     await pressing;
     assert.deepEqual(got, ['b keyDown', 'a Pressed']);
+  });
+
+  // After 3.5 s without an answer the key went out unseen, and counted as typed wherever it went.
+  void test('a page is slow to say what it has heard: a key that it does not get is typed again all the same', async () => {
+    const { typed, tab } = browser();
+    const free = new Promise((done) => setTimeout(done, 4_500));
+    // The first key goes elsewhere.
+    await tab('a', { hears: () => free.then(() => (typed.length < 2 ? 0 : 1)) }).key();
+    assert.equal(typed.length, 2);
+  });
+
+  void test('keys go elsewhere for long, and then the page is slow to answer: they are typed again until one is there', async () => {
+    const { tab } = browser();
+    const start = performance.now();
+    const passed = (): number => performance.now() - start;
+    let heard = 0;
+    const hears = async (): Promise<number> => {
+      const ms = passed() < 3_200 ? 3_200 - passed() : passed() > 6_000 && passed() < 7_500 ? 700 : 250;
+      await new Promise((next) => setTimeout(next, ms));
+      return heard;
+    };
+    const isRefused = (what: string): boolean => {
+      if (what === 'keyDown' && passed() > 7_500) heard++;
+      return false;
+    };
+    await tab('a', { hears, isRefused }).key();
+    assert.equal(heard, 1);
+  });
+
+  void test('each answer of a page comes too late: its key goes out all the same', async () => {
+    const { typed, tab } = browser();
+    let isFirst = true;
+    const hears = async (): Promise<number> => {
+      await new Promise((next) => setTimeout(next, isFirst ? 3_200 : 700));
+      isFirst = false;
+      return 0;
+    };
+    await tab('a', { hears }).key();
+    assert.deepEqual(typed, ['a']);
   });
 
   void test('a key waits for its connection: the others are told to be deaf only once it is there', async () => {

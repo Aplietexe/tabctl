@@ -42,10 +42,22 @@ const AGAIN_MS = [100, 200, 400, 800];
 let returning = 0;
 function giveBack(): void {
   const [window] = persons;
-  if (window === undefined) return;
+  if (window === undefined) return void findPerson();
   returning = Date.now() + 600;
   mayCome(window, 600);
   chrome.windows.update(window, { focused: true }).catch(() => {});
+}
+
+/**
+ * They were in none of their windows since this worker was started, or closed the one they were in. Any of theirs is better
+ * than the agents'.
+ */
+async function findPerson(): Promise<void> {
+  const all = await chrome.windows.getAll({ windowTypes: ['normal'] });
+  const theirs = all.find(({ id }) => id !== undefined && !agents.has(id))?.id;
+  if (theirs === undefined || persons.length > 0) return;
+  persons = [theirs];
+  giveBack();
 }
 
 /** At once, and again for as long as a window that came by itself is still in front. */

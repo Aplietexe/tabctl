@@ -15,6 +15,7 @@ const NEVER_LEFT =
   /ERR_(NAME_|DNS_|ADDRESS_|CONNECTION_REFUSED|CONNECTION_FAILED|CONNECTION_TIMED_OUT|INTERNET_DISCONNECTED|PROXY_|SSL_|CERT_|BLOCKED_BY_(CLIENT|ADMINISTRATOR|CSP)|UNSAFE_PORT|NETWORK_ACCESS_DENIED|ACCESS_DENIED)/;
 export const reached = (error: string): 'no' | 'maybe' => (NEVER_LEFT.test(error) ? 'no' : 'maybe');
 const WORDS = 1_000;
+const BUSY = 10_000;
 
 export type Outcome =
   | { readonly is: 'refused'; readonly request: Sent; readonly status: number; readonly says: string }
@@ -100,8 +101,13 @@ export const isOpen = ({ waiting, coming }: Open | Unfinished): boolean => waiti
 async function wordsOf(response: Response): Promise<string> {
   const { 'content-type': kind = 'text/plain' } = response.headers();
   if (!/text|json|xml/.test(kind)) return '';
-  // A page that does not read the answer to its end keeps the browser from giving it.
-  const text = (await within(WORDS, response.text())) ?? '';
+  // A page that does not read the answer to its end keeps the browser from giving it. Once it has come, it is only a
+  // busy computer that takes its time.
+  const isWhole = await within(
+    WORDS,
+    response.finished().then((error) => !error),
+  );
+  const text = (isWhole && (await within(BUSY, response.text()))) || '';
   return /html/.test(kind) ? withoutTags(text) : text;
 }
 

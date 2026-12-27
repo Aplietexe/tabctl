@@ -10,6 +10,7 @@ import type { JobId, ProfileId, TabId } from '../shared/names.ts';
 import { Secrets } from '../shared/secrets.ts';
 import type { Answer, Ask } from '../shared/wire.ts';
 import type { Browser } from './browser.ts';
+import { ChannelEnded } from './channel.ts';
 import { parsers } from './kept.ts';
 import type { Log } from './log.ts';
 import { read, shown } from './look.ts';
@@ -69,7 +70,10 @@ const NAVIGATION = 30_000;
 
 export async function startProgram(around: Around): Promise<Program> {
   const { browser, profile, version, key, log } = around;
-  const failed = (error: unknown): void => log.error('in the program', error);
+  // The browser can end at any moment, and with it whatever was asked of it.
+  const failed = (error: unknown): void => {
+    if (!(error instanceof ChannelEnded)) log.error('in the program', error);
+  };
   const { windows, files, login } = around.parts({
     browser,
     userOf: (tab) => tabs.userOf(tab),

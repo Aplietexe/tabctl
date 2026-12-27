@@ -19,15 +19,22 @@ const KEYBOARD_MS = 300;
  * whether the key came, and it does not go out again: it would be there twice.
  */
 const ANSWERS_MS = 3_000;
+/**
+ * Before a key goes out a page is asked again until it has said nothing for so long: without its answer nobody would
+ * notice if the key went elsewhere. Then it goes out all the same, and a page that is stuck takes it once it can. Also
+ * after a while in which each answer came too late.
+ */
+const [SILENT_AT_MOST_MS, TOO_LATE_AT_MOST_MS] = [6_000, 12_000];
 /** When other tabs had their turn while it was busy. In its next turn there has to be time left for the key. */
 const [ANSWERS_AGAIN_MS, FRAMES] = [500, 10];
 /** The next key of a text comes a few ms after the one before. Later, the page can have changed meanwhile. */
 const KNOWN_MS = 50;
 /**
- * Another tab that says nothing for so long is busy, and does not take the key now either. Where the way to the frame that
- * has the focus is long, or the computer is busy, all of it takes longer.
+ * For another tab to say that it is deaf. One that was busy takes keys before it takes what it is told, although that was
+ * there first: the text of one agent was then in the page of another. One that says nothing for so long is stuck, and
+ * holds up nobody again until it answers. Where the way to the frame that has the focus is long, all of it takes longer.
  */
-const SILENT_MS = 100;
+const SILENT_MS = 3_000;
 /** Short, because the person can go to such a page and type there. */
 const DEAF_MS = 2_000;
 /**
@@ -68,7 +75,7 @@ interface Deaf {
 interface Told {
   readonly at: World;
   readonly connection: string;
-  /** Undefined until it answers. It will be deaf before it takes a key, so nobody waits for it a second time. */
+  /** Undefined until it answers. */
   when: number | undefined;
 }
 
@@ -87,6 +94,8 @@ export class Keyboard {
   #has: Line | undefined;
   #heard: In | undefined;
   readonly #deaf = new WeakMap<Line, Deaf>();
+  /** Since when each question waits for its answer. */
+  readonly #asked = new WeakMap<Line, Set<{ readonly since: number }>>();
 
   constructor(channel: Channel, lines: () => Iterable<Line>) {
     this.#channel = channel;
@@ -157,8 +166,9 @@ export class Keyboard {
     const kind = what === 'shift' ? 'shift' : 'rest';
     let isShifted = false;
     let patience = ANSWERS_MS;
-    for (const wait of WAITS_MS) {
-      if (wait) await sleep(wait);
+    const blind = performance.now() + TOO_LATE_AT_MOST_MS;
+    for (let tried = 0; tried < WAITS_MS.length; tried++) {
+      if (WAITS_MS[tried]) await sleep(WAITS_MS[tried]);
       await turn.again();
       if (!line.connected) {
         await line.whenConnected(async () => {});
@@ -169,23 +179,34 @@ export class Keyboard {
       const known = isText ? undefined : this.#knownOf(line);
       const again = known ? SAID_ON_MS : SAID_MS;
       const isReady = Promise.all([this.prepare(line), this.deafen(line, isText ? 0 : again)]);
-      const before = known ?? (await within(patience, this.#hears(line, `0, ${isText}`)));
+      // Also when it is gone meanwhile. Only one that says nothing is asked again.
+      const learn = (): Promise<In | undefined> => this.#hears(line, `0, ${isText}`).catch(() => undefined);
+      const answer = known
+        ? { said: known }
+        : await within(
+            patience,
+            learn().then((said) => ({ said })),
+          );
+      const before = answer?.said;
       await isReady;
       // Its own page can take long to answer, and another tab can have come or been connected again meanwhile.
       if (!isLate()) await this.deafen(line, again);
       if (!isLate() && !(await may())) return {};
-      if (isLate()) {
+      const now = performance.now();
+      const isSilent = !answer && now < Math.min(blind, this.#silentSince(line) + SILENT_AT_MOST_MS);
+      if (isSilent) tried--;
+      if (isSilent || isLate()) {
         patience = ANSWERS_AGAIN_MS;
         continue;
       }
       const given = await act(isShifted);
-      const now = before && (await this.#heardSince(line, isText));
+      const after = before && (await this.#heardSince(line, isText));
       const isMine = this.#has === line;
-      if (isMine) this.#heard = now || undefined;
+      if (isMine) this.#heard = after || undefined;
       // If the focus went to another document, that one can have heard it, also when the focus is back by now.
-      const isKnown = now && before && isSame(now.at, before.at) && now.moved === before.moved;
-      if (!isKnown || now.heard[kind] !== before.heard[kind]) return given;
-      isShifted ||= now.heard.shift !== before.heard.shift;
+      const isKnown = after && before && isSame(after.at, before.at) && after.moved === before.moved;
+      if (!isKnown || after.heard[kind] !== before.heard[kind]) return given;
+      isShifted ||= after.heard.shift !== before.heard.shift;
       if (isMine) this.went(undefined);
     }
     throw new KeyLost();
@@ -218,7 +239,7 @@ export class Keyboard {
       told.map(async ({ at, connection, when = Date.now() }) => {
         const isTold = await within(
           KEYBOARD_MS,
-          ask(line, at, '0').then(() => true),
+          this.#ask(line, at, '0').then(() => true),
         );
         // It hears again by itself. A frame cannot be told over a new connection.
         if (!isTold && (!line.connected || connection !== line.connection))
@@ -235,7 +256,7 @@ export class Keyboard {
     const { first, commands } = line;
     const moved: number[] = [];
     const last = await toFocus(line, async (at) => {
-      const said = await ask(line, at, given);
+      const said = await this.#ask(line, at, given);
       // A frame of another site hears the same when Vivaldi takes the keyboard away.
       if (isObject(said) && at.session === first?.session) moved.push(Number(said['moved']));
       return said;
@@ -275,11 +296,16 @@ export class Keyboard {
       last = performance.now();
       const name = `${at.session} ${at.world}`;
       const before = deaf.told.get(name);
-      if (this.#deaf.get(line) !== deaf || (before && before.when === undefined)) return null;
+      if (this.#deaf.get(line) !== deaf) return null;
+      if (before && before.when === undefined) {
+        // By the time its answer comes it can hear again.
+        deaf.since = 0;
+        return null;
+      }
       const told: Told = { at, connection: line.connection, when: undefined };
       deaf.told.set(name, told);
       try {
-        return await ask(line, at, String(DEAF_MS));
+        return await this.#ask(line, at, String(DEAF_MS));
       } catch (error) {
         // Otherwise it never got there.
         if (!String(error).includes('Detached while handling')) deaf.told.delete(name);
@@ -291,7 +317,25 @@ export class Keyboard {
     });
     // It is not known whether it is, so it is told again the next time.
     const over = isDeaf.catch(() => void (deaf.since = 0));
-    return whileItGoesOn(over, () => last);
+    return whileItGoesOn(over, () => Math.min(last, this.#silentSince(line)));
+  }
+
+  #silentSince(line: Line): number {
+    return Math.min(...[...(this.#asked.get(line) ?? [])].map(({ since }) => since));
+  }
+
+  async #ask(line: Line, { session, world: contextId }: World, given: string): Promise<Json | undefined> {
+    const all = this.#asked.get(line) ?? new Set();
+    this.#asked.set(line, all);
+    const one = { since: performance.now() };
+    all.add(one);
+    try {
+      const expression = `globalThis.tabctlKeys?.(${given})`;
+      const said = await line.cdp('Runtime.evaluate', { contextId, expression, returnByValue: true }, session);
+      return objectIn(said, 'result')['value'];
+    } finally {
+      all.delete(one);
+    }
   }
 }
 
@@ -311,13 +355,8 @@ async function toFocus(
 
 async function whileItGoesOn(work: Promise<unknown>, last: () => number): Promise<void> {
   const isOver = work.then(() => true);
-  for (let left = SILENT_MS; left > 0; left = last() + SILENT_MS - performance.now())
-    if (await within(left, isOver)) return;
+  const left = (): number => last() + SILENT_MS - performance.now();
+  for (let ms = left(); ms > 0; ms = left()) if (await within(ms, isOver)) return;
 }
 
 const isSame = (one: World, other: World): boolean => one.world === other.world && one.session === other.session;
-async function ask(line: Line, { session, world: contextId }: World, given: string): Promise<Json | undefined> {
-  const expression = `globalThis.tabctlKeys?.(${given})`;
-  const said = await line.cdp('Runtime.evaluate', { contextId, expression, returnByValue: true }, session);
-  return objectIn(said, 'result')['value'];
-}
