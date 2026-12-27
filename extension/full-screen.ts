@@ -58,15 +58,18 @@ const settling = new Map<number, Promise<void>>();
  */
 export const settled = (tab: number): Promise<void> | undefined => settling.get(tab);
 
-async function settles(tab: number, { width, height }: chrome.tabs.Tab): Promise<void> {
+async function settles(tab: number, { width = 0, height = 0 }: chrome.tabs.Tab): Promise<void> {
   const began = Date.now();
   let hasGrown = false;
   for (; ; await new Promise((next) => setTimeout(next, 20))) {
     const now = await chrome.tabs.get(tab);
-    const isSame = now.width === width && now.height === height;
-    hasGrown ||= !isSame;
-    if (isSame && (hasGrown || Date.now() - began > GROWS_MS)) break;
-    if (Date.now() - began > SETTLES_MS) return;
+    if (hasGrown && now.width === width && now.height === height) break;
+    // The window may already have grown when we first asked. Then it comes back smaller.
+    const larger = (now.width ?? 0) > width || (now.height ?? 0) > height;
+    hasGrown ||= larger;
+    const elapsed = Date.now() - began;
+    if (!larger && elapsed > GROWS_MS) break;
+    if (elapsed > SETTLES_MS) return;
   }
   const func = (): Promise<void> =>
     new Promise((done) => void requestAnimationFrame(() => void requestAnimationFrame(() => done())));
