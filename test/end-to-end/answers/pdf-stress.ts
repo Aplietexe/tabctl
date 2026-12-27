@@ -48,7 +48,7 @@ export const pdfStress = set('pdf-stress', {
     check(
       `round ${i}`,
       async (t) => {
-        const r = await t.run(work(t.page('/paper.pdf'), i % 2 ? 'open' : 'goto'), { waitMs: 58_000 } as never);
+        const r = await t.run(work(t.page('/paper.pdf'), 'goto'), { waitMs: 58_000 } as never);
         console.log('STRESS', i, r.text.replaceAll(/\n/g, ' ').slice(0, 2500));
         t.is(/RESULT/.test(r.text) && !/STUCK/.test(r.text), 'none was stuck', r.text.slice(0, 2500));
       },

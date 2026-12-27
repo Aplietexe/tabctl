@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 // The connection to one tab, as Playwright knows it. The browser may cut it, or it may be let go because nobody uses the
 // tab: Playwright notices neither. Its next command connects again, and it is told what changed meanwhile.
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -69,6 +70,33 @@ const CUT = /Detached while handling|Debugger is not attached|Cannot access a ch
 const CUT_AGAIN_MS = 10_000;
 /** Commands that change nothing, so they can be sent again when the connection broke before their reply. */
 const HARMLESS = /^(DOM\.(describe|resolve)Node|Page\.(getFrameTree|createIsolatedWorld|getLayoutMetrics))$/;
+
+const notes: { tab: number; text: string }[] = [];
+const open = new Map<number, { tab: number; text: string; at: number }>();
+let numbers = 0;
+const note = (tab: number, text: string): void => {
+  notes.push({ tab, text: `${Date.now() % 1e6} ${text}` });
+  if (notes.length > 6000) notes.splice(0, 3000);
+};
+const traced = (tab: number, text: string, reply: Promise<unknown>): void => {
+  const n = ++numbers;
+  open.set(n, { tab, text, at: Date.now() });
+  note(tab, `> ${n} ${text}`);
+  const over = (how: string) => () => {
+    open.delete(n);
+    note(tab, `< ${n} ${how}`);
+  };
+  reply.then(over('ok'), over('failed'));
+};
+setInterval(() => {
+  for (const [n, { tab, text, at }] of open)
+    if (Date.now() - at > 5000 && !/screencast/i.test(text)) {
+      open.delete(n);
+      const seen = notes.filter((one) => one.tab === tab && !/creencast/.test(one.text));
+      const here = seen.findIndex((one) => one.text.includes(`> ${n} `));
+      appendFileSync('/tmp/tabctl-debug.log', `UNANSWERED ${n} ${text}\n${seen.slice(Math.max(0, here - 25), here + 45).map((one) => '   ' + one.text).join('\n')}\n`);
+    }
+}, 1000).unref();
 
 export class Line {
   readonly tab: TabId;
@@ -176,6 +204,7 @@ export class Line {
       method,
       params,
     });
+    traced(this.tab, `${child ?? '-'} ${method} ${JSON.stringify(params).slice(0, 160)}`, reply);
     // The browser says so here before its event comes, and until then all that is sent would go nowhere, or too soon.
     reply.catch((error: unknown) => {
       if (this.#life === life && CUT.test(String(error))) this.cut();
@@ -398,6 +427,7 @@ export class Line {
     if (this.#life.is === 'resting') return;
     if (this.#life.is === 'returning' && this.#life.later) return void this.#life.later.push(heard);
     const { method, params, child } = heard;
+    note(this.tab, `EVENT ${child ?? '-'} ${method} ${JSON.stringify(params).slice(0, 200)}`);
     // ours: Playwright learns of worlds from worlds.ts
     if (method.startsWith('Runtime.executionContext')) return;
     if (method === 'Fetch.requestPaused' && this.#fetched.hear(params, child)) return;
