@@ -2,10 +2,11 @@
 // cases the page goes on and can see nothing of it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { FrameLocator, Page } from 'playwright-core';
 import type { ForPerson, Permission } from '../../../src/shared/facts/window.ts';
 import { until } from '../../harness/outside.ts';
-import { LIMIT, windowsWorld } from './start.ts';
+import { LIMIT, VIVALDI, windowsWorld } from './start.ts';
 
 const here = windowsWorld();
 /** What browsers count as secure without a certificate. The second one is another site. */
@@ -430,12 +431,18 @@ test('a tab of the person asks, while a script uses it and after that', LIMIT, a
   assert.deepEqual(await asked(page), ['passkey']);
   assert.deepEqual(await got(name), ['passkey', NOT_ALLOWED, true]);
   await browser.letGo(tab);
-  // Now the browser asks the person, as if there were no tabctl. Its window takes the keyboard from the page.
+  // Now the browser asks the person, as if there were no tabctl. They are in this window, and what opens takes the keyboard
+  // from the page.
+  await here.inExtension(
+    `chrome.tabs.get(${tab}).then(({ windowId }) => chrome.windows.update(windowId, { focused: true })).then(() => 0)`,
+  );
   const outside = await here.agent.test.outside.session(({ url }) => url.includes(name));
   const hasFocus = (): Promise<unknown> => outside.run('document.hasFocus()');
   await until('the page has the keyboard', hasFocus);
   await outside.run(`void want('passkey')`);
-  await until('the window of the browser is there', async () => !(await hasFocus()));
+  // On Windows it is a window of the system, and it opens behind Vivaldi.
+  if (VIVALDI && process.platform === 'win32') await sleep(1_000);
+  else await until('the window of the browser is there', async () => !(await hasFocus()));
   assert.equal(here.site.of(name, 'got').length, 1, 'it waits');
   outside.close();
   await browser.close(tab);
