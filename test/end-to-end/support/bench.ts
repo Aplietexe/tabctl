@@ -1,5 +1,5 @@
 // Everything one set needs, and only for it: a screen, a home folder, a test site, a browser with tabctl, agents.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Agent, type Said } from './agent.ts';
 import { attach, type Cdp } from './cdp.ts';
@@ -245,7 +245,9 @@ export class Bench {
   }
   /** How far the program's clock is ahead, in seconds. Its timers run ahead too, as if that time had passed. */
   setClock(seconds: number): void {
-    writeFileSync(this.#clockFile, `+${seconds}s\n`);
+    // In one step: the program looks at it all the time, and ends when it is empty.
+    writeFileSync(`${this.#clockFile}.new`, `+${seconds}s\n`);
+    renameSync(`${this.#clockFile}.new`, this.#clockFile);
   }
 
   /** The made-up 1Password vault. */

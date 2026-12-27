@@ -167,17 +167,20 @@ export async function comesToFront(app: string, start: () => Promise<void>): Pro
   }
 }
 
-/** Puts an app of the person in front of the browser. `inside`: a place in its window. */
-export async function openAnotherApp(): Promise<{ inside(): Promise<[number, number]>; close(): Promise<void> }> {
+/** Puts an app of the person in front of the browser. `place`: that of its window, and its size. */
+export async function openAnotherApp(): Promise<{
+  place(): Promise<readonly [number, number, number, number]>;
+  close(): Promise<void>;
+}> {
   if (process.platform === 'darwin') {
     // macOS refuses while the one of the time before is still ending
     await until('the calculator opens', () => spawnSync('/usr/bin/open', ['-a', 'Calculator']).status === 0);
     return {
-      inside: async () => {
+      place: async () => {
         const helper = new Helper();
-        const [x = 0, y = 0] = (await helper.ask('inside')).split(' ').map(Number);
+        const [x = 0, y = 0, width = 0, height = 0] = (await helper.ask('place')).split(' ').map(Number);
         helper.stop();
-        return [x, y];
+        return [x, y, width, height];
       },
       close: async () => void execFileSync('/usr/bin/pkill', ['-x', 'Calculator']),
     };
@@ -187,9 +190,10 @@ export async function openAnotherApp(): Promise<{ inside(): Promise<[number, num
   const before = await helper.ask('lock', 0);
   const app = spawn('notepad.exe', { stdio: 'ignore' });
   await new Promise((done, fail) => app.once('spawn', () => done(null)).once('error', fail));
-  await helper.ask('place', app.pid ?? 0);
+  const place = [200, 50, 700, 500] as const;
+  await helper.ask('place', app.pid ?? 0, ...place);
   return {
-    inside: async () => [500, 300],
+    place: async () => place,
     close: async () => {
       app.kill();
       await helper.ask('lock', before);

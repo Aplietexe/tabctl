@@ -44,19 +44,10 @@ for (const [moment, inFront] of Object.entries(MOMENTS))
             // between two windows there is none for a moment
             return now !== browsers && now !== '0' && !now.includes('behind') && now;
           });
-          let step = 0;
-          // The time before, the other app was somewhere else.
-          const since = seen(site, 'hand').length;
-          const free = await until('the mouse is over the page, where the other app does not cover it', async () => {
-            const across = 15 + 70 * Math.floor(step / 25);
-            await hands.move(x + across, y + 15 + 20 * (step++ % 25));
-            // Moves arrive late, also those from before the other app came.
-            const heard = seen(site, 'hand').slice(since);
-            return heard.findLast((event) => event.type === 'mousemove' && event['x'] === across);
-          });
-          // Where this event itself was: what a page says of its place right after the start can be wrong.
-          const [left = 0, top = 0] = free['fromScreen'] as number[];
-          await hands.move(left + Number(free['x']), top + Number(free['y']));
+          // Where the other app does not cover the page: beside it, or below.
+          const [left, top, width, height] = await app.place();
+          const isBeside = x + 15 < left || x + 15 >= left + width;
+          await hands.move(x + 15, isBeside || y + 15 < top ? y + 15 : top + height + 15);
           const name = here.name();
           // Far away from the mouse: on Windows it can stay over the person's window of Vivaldi when they are in another app.
           const place = "'width=300,height=200,left=' + (screen.availWidth - 320)";

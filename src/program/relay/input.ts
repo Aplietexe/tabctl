@@ -143,6 +143,8 @@ export class Input {
   readonly #awake = new WeakSet<Line>();
   readonly #pressed = new Map<Line, { readonly letGo: () => void; readonly over: Promise<void> }>();
   readonly #coming = new WeakMap<Line, Coming>();
+  /** In which connection the extension last had its stops in the page. They go with it. */
+  readonly #stopped = new WeakMap<Line, string>();
   readonly #held = new Set<Promise<unknown>>();
   /** Where the mouse is, and in which document it went there. */
   readonly #over = new WeakMap<Line, { readonly way: Way; readonly world: number | undefined }>();
@@ -183,12 +185,19 @@ export class Input {
     );
   }
 
+  /** The extension has its stops in the page (extension/stops.ts). What a page asks for before that opens a window. */
+  async #hasStops(line: Line): Promise<void> {
+    const { connection } = line;
+    await this.#outside.channel.ask('ready', { tab: line.tab }).catch(() => {});
+    this.#stopped.set(line, connection);
+  }
+
   /**
-   * The one place where input waits for its page. The extension must have its stops in it (extension/stops.ts), and the
-   * page must have begun to draw: until then browsers throw presses and keys away and report that all went well.
+   * Before input has its turn, it waits here for the stops, and until the page has begun to draw: until then browsers
+   * throw presses and keys away and report that all went well.
    */
   async #takesInput(line: Line, params: JsonObject): Promise<void> {
-    const stops = this.#outside.channel.ask('ready', { tab: line.tab }).catch(() => {});
+    const stops = this.#hasStops(line);
     if (!this.#outside.vivaldi && line.owner === 'person' && !this.#awake.has(line)) await this.#mustBeAwake(line);
     await Promise.all([stops, line.firstDrawing]);
     if (this.#outside.vivaldi && !ends(params)) await this.#goesOn(line);
@@ -238,14 +247,19 @@ export class Input {
         if (params['type'] === 'mousePressed') this.#keyboard.went(line.owner === 'agents' ? line : undefined);
         return true;
       };
+      const isStopped = (): boolean => line.connected && this.#stopped.get(line) === line.connection;
       const deliver = async (given: JsonObject, before: Promise<unknown>): Promise<JsonObject> => {
         const again = async (): Promise<boolean> => {
           step.refused();
           await before;
-          await line.whenConnected(async () => {});
-          return goesAgain();
+          do {
+            await line.whenConnected(async () => {});
+            await this.#hasStops(line);
+            if (!(await goesAgain())) return false;
+          } while (!isStopped());
+          return true;
         };
-        if ((step.isBehind() || !line.connected) && !(await again())) return {};
+        if ((step.isBehind() || !isStopped()) && !(await again())) return {};
         try {
           return (await line.once(method, given, to.child, again)) ?? {};
         } catch (error) {

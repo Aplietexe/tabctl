@@ -188,7 +188,11 @@ class Tab {
   /** A document in it could not say what it heard, or took more than half a second for it. That is a limit too. */
   isSilent = false;
   stuck = 0;
+  /** What came while the extension had no stops in the page: what the page asks for then opens a window of the browser. */
+  readonly early: string[] = [];
   #connection = 0;
+  /** The connection in which the extension has its stops. They go with it. */
+  #stopped = -1;
   #commands = 0;
   #cut = Promise.withResolvers<never>();
   #isBack = Promise.withResolvers<void>();
@@ -244,6 +248,14 @@ class Tab {
     if (!this.isConnected || this.isAttached) return;
     this.isConnected = false;
     this.#isBack = Promise.withResolvers();
+  }
+
+  /** The extension answers when its stops are there, and at once when it has no connection. */
+  async getsStops(): Promise<void> {
+    await this.#window.arrives();
+    const [connection, isAttached] = [this.#connection, this.isAttached];
+    await this.#window.later();
+    if (isAttached) this.#stopped = connection;
   }
 
   /** The focus by a script. */
@@ -312,6 +324,8 @@ class Tab {
     browser.hasIt = true;
     if (type === 'mousePressed') this.#window.give(this);
     const id = `${code ?? text} ${type ?? 'text'}`;
+    // Without a name it is a click beside the page, which only brings the keyboard.
+    if (this.#stopped !== connection && type !== 'mouseMoved' && (code ?? text)) this.early.push(id);
     const to = this.#window.keyboard ?? this;
     const isKey = /Key|Text/.test(method);
     // One that is let go counts as hidden, and hears no keys.
@@ -417,9 +431,9 @@ async function play(scripts: readonly Script[], happens: readonly Happens[], del
   for (const [i, { frames }] of scripts.entries()) window.tabs.push(new Tab(window, `tab ${i}`, frames));
   const channel = {
     ask: async (op: string, { tab, method, params }: { tab: string; method: string; params: JsonObject }) => {
-      if (op === 'cdp') return window.tabs.find(({ name }) => name === tab)!.line.cdp(method, params);
-      await window.arrives();
-      await window.later();
+      const its = window.tabs.find(({ name }) => name === tab)!;
+      if (op === 'cdp') return its.line.cdp(method, params);
+      await its.getsStops();
       return {};
     },
   };
@@ -517,7 +531,8 @@ function wrongs({ window, did }: Awaited<ReturnType<typeof play>>): string[] {
       if (failed === undefined && order !== `mousePressed ${doc},mouseReleased ${doc}`) says(`as ${order}`, one);
     }
   }
-  for (const { name, cuts } of window.tabs) {
+  for (const { name, cuts, early } of window.tabs) {
+    if (early.length > 0) wrong.push(`before the stops in ${name}: ${early.join()}`);
     const heard = window.heard.filter(({ tab }) => tab === name);
     const mine = did.filter(({ tab, failed }) => tab.name === name && failed === undefined).map(({ id }) => id);
     const begun = heard.filter(({ id }) => / (keyDown|text|mousePressed)$/.test(id));

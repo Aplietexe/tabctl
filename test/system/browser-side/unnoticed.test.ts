@@ -155,7 +155,7 @@ test('connecting, reading, a picture and letting go look like a glance at the ta
 
   const glanced = await here.persons('observe.html?page=glance');
   const [front] = (await browser.call('tabs', {})).filter(({ active, agents }) => active && !agents);
-  const byPerson = await during('glance', async () => {
+  const glance = async (): Promise<number> => {
     for (const [tab, now] of [
       [glanced, 'visible'],
       [front!.id, 'hidden'],
@@ -166,10 +166,17 @@ test('connecting, reading, a picture and letting go look like a glance at the ta
           seen(site, 'glance').some(({ type, visible }) => type === 'visibilitychange' && visible === now),
         );
     }
-    // Vivaldi tells the page of both only afterwards.
-    await until('the page has heard of it', () =>
-      ['visibilitychange', 'focus', 'blur'].every((what) => seen(site, 'glance').some(({ type }) => type === what)),
-    );
+    return Date.now();
+  };
+  const byPerson = await during('glance', async () => {
+    let last = await glance();
+    // Vivaldi tells the page of both only afterwards. If it was too short for it, not at all.
+    await until('the page has heard of it', async () => {
+      if (Date.now() - last > 2_000) last = await glance();
+      return ['visibilitychange', 'focus', 'blur'].every((what) =>
+        seen(site, 'glance').some(({ type }) => type === what),
+      );
+    });
   });
 
   const tab = await here.persons('observe.html?page=read');

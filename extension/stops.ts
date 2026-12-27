@@ -54,6 +54,7 @@ type Watched = {
   readonly parts: Map<string, Part>;
   on: boolean;
   mark: string | undefined;
+  /** Our script on its way into a part, and documents in which it has just begun. */
   readonly starting: Set<Promise<unknown>>;
   /** A click has to wait for it, */
   busy: Promise<unknown> | null;
@@ -65,15 +66,21 @@ const watched = new Map<number, Watched>();
 /** Another one at each start, and none that says whose it is: a page could give it to a script of its own. */
 const newName = (): string => `_${crypto.randomUUID().replaceAll('-', '')}`;
 
+function starts(tab: Watched, work: Promise<unknown>): Promise<unknown> {
+  tab.starting.add(work);
+  return work.finally(() => tab.starting.delete(work));
+}
+
 /** Has to go out before the page of the tab or frame goes on. The answer comes after the news of all its documents. */
-function turnOn(part: Part): Promise<unknown> {
+function turnOn(tab: Watched, part: Part): Promise<unknown> {
   const { at, name, source } = part;
   void post(at, 'Debugger.enable');
   // Passes over all but our own scripts. A page could measure how long its own `debugger` statements take.
   void post(at, 'Debugger.setBlackboxPatterns', { patterns: [`^(?!${source}$)`], skipAnonymous: true });
   // The first document of a window can share its names with the second, where this fails. It is there already then.
   const text = `${inEach(name)};\n//# sourceURL=${source}`;
-  return (part.script = post(at, 'Page.addScriptToEvaluateOnNewDocument', { source: text, runImmediately: true }));
+  part.script = post(at, 'Page.addScriptToEvaluateOnNewDocument', { source: text, runImmediately: true });
+  return starts(tab, part.script);
 }
 
 function newPage(): Page {
@@ -85,7 +92,7 @@ function newPage(): Page {
 function add(tab: Watched, at: At, root?: string): void {
   const part: Part = { at, name: newName(), source: newName(), script: null, root, page: newPage() };
   tab.parts.set(at.sessionId ?? '', part);
-  if (tab.on) void turnOn(part);
+  if (tab.on) void turnOn(tab, part);
 }
 
 /** `on`: a script acts there. Has to be called as soon as the tab is connected. */
@@ -109,7 +116,7 @@ export function use(tabId: number, on: boolean, mark?: string): void {
   tab.mark = mark ?? tab.mark;
   if (tab.on === on) return;
   tab.on = on;
-  if (on) return void after(tab, () => Promise.all([...tab.parts.values()].map(turnOn)));
+  if (on) return void after(tab, () => Promise.all([...tab.parts.values()].map((part) => turnOn(tab, part))));
   for (const { at, root, script } of tab.parts.values()) {
     void post(at, 'Debugger.disable');
     void script?.then((said) => post(at, 'Page.removeScriptToEvaluateOnNewDocument', said as object));
@@ -150,6 +157,8 @@ export function before(tabId: number, method: string, params: object): Promise<u
   if (!tab?.on || !(acts || GOES.has(method))) return null;
   if (acts && (tab.busy || tab.starting.size > 0 || ![...tab.parts.values()].every(isReady)))
     void after(tab, async () => {
+      // First the script, then the documents in which it has begun by then.
+      await Promise.all([...tab.parts.values()].map(({ script }) => script));
       for (const { page } of tab.parts.values()) page.parsed.resolve();
       await Promise.all(tab.starting);
       await Promise.all([...tab.parts.values()].map(finish));
@@ -334,10 +343,10 @@ export function hears(tabId: number, sessionId: string | undefined, method: stri
     } = params as { url: string; executionContextId: number; executionContextAuxData?: { frameId?: string } };
     if (url === part.source && frameId !== undefined) {
       // It fails when the document is gone.
-      const starting: Promise<unknown> = begin(part, frameId, world)
-        .catch(() => {})
-        .finally(() => tab.starting.delete(starting));
-      tab.starting.add(starting);
+      void starts(
+        tab,
+        begin(part, frameId, world).catch(() => {}),
+      );
     }
   }
   if (method === 'Debugger.paused' && part) {

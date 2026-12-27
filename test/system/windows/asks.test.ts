@@ -175,6 +175,42 @@ test('a password manager puts its frame into the page as it begins', LIMIT, asyn
   }
 });
 
+test('a click right after such a frame has come, on a slow computer', LIMIT, async () => {
+  const name = here.name();
+  const page = await open(name);
+  const [first, second] = await Promise.all(
+    ['#count', '#passkey'].map(async (button) => (await page.locator(button).boundingBox())!),
+  );
+  await page.evaluate(() => {
+    const password = Object.assign(document.createElement('input'), { type: 'password', hidden: true });
+    document.getElementById('count')!.addEventListener('click', () => {
+      document.body.append(password);
+      password.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      // The frame is there, and the connection gone, before the page has done with the click.
+      for (const end = Date.now() + 300; Date.now() < end;);
+    });
+  });
+  await here.inExtension(`(() => {
+    const { sendCommand } = chrome.debugger;
+    globalThis.sendAtOnce = sendCommand;
+    chrome.debugger.sendCommand = async (at, method, params) => {
+      // the one of the extension itself (stops.ts)
+      if (params?.source?.includes('sourceURL=_')) await new Promise((next) => setTimeout(next, 500));
+      return sendCommand.call(chrome.debugger, at, method, params);
+    };
+  })()`);
+  try {
+    // Nothing is asked of the page between the two.
+    await page.mouse.click(first!.x + 5, first!.y + 5);
+    await page.mouse.click(second!.x + 5, second!.y + 5);
+    assert.deepEqual(await asked(page), ['passkey']);
+    assert.deepEqual(await got(name), ['passkey', NOT_ALLOWED, true]);
+  } finally {
+    await here.inExtension('void (chrome.debugger.sendCommand = sendAtOnce)');
+  }
+  await page.close();
+});
+
 for (const [during, ms] of [
   ['Runtime.getProperties', 120],
   ['Debugger.setBreakpointOnFunctionCall', 120],

@@ -1,4 +1,5 @@
 // What observe.html wrote down, and what of it an agent may not say differently from a person.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { until } from '../../harness/outside.ts';
 import type { Site } from '../../site/server.ts';
 import type { World } from './start.ts';
@@ -51,22 +52,33 @@ export const withoutFlicker = (events: readonly Seen[]): Seen[] => {
   return events.filter((event) => !flicker.includes(event));
 };
 
-/** Where the page in front begins on the screen: a real mouse moves over it until the page hears of it. */
+/**
+ * Where the page in front begins on the screen: a real mouse moves over it until the page hears of it. Twice, because
+ * right after the start the window can still be on its way to its place.
+ */
 export async function cornerOfFront(here: World, page: string): Promise<{ x: number; y: number }> {
   const its = await here.agent.test.outside.session(({ type, url }) => type === 'page' && url.includes(`page=${page}`));
   // the window can be larger than the screen
   const place = `[screenX + outerWidth / 4, Math.min(screenY + outerHeight, screen.availTop + screen.availHeight) - 60]`;
-  const from = seen(here.site, page).length;
   let step = 0;
-  const moved = await until('the page in front hears the mouse', async () => {
-    // Asked each time: right after the start the window can still be on its way to its place.
-    const [left = 0, low = 0] = (await its.run(place)) as number[];
-    // low and on the left: there is no other frame
-    await here.agent.test.display.hands.move(left + (step++ % 9), low);
-    return seen(here.site, page)
-      .slice(from)
-      .find(({ type }) => type === 'mousemove');
+  const corner = async (): Promise<readonly number[]> => {
+    const from = seen(here.site, page).length;
+    const moved = await until('the page in front hears the mouse', async () => {
+      const [left = 0, low = 0] = (await its.run(place)) as number[];
+      // low and on the left: there is no other frame
+      await here.agent.test.display.hands.move(left + (step++ % 9), low);
+      return seen(here.site, page)
+        .slice(from)
+        .findLast(({ type }) => type === 'mousemove');
+    });
+    return moved['fromScreen'] as number[];
+  };
+  let last = await corner();
+  const [x = 0, y = 0] = await until('the page stays where it is', async () => {
+    await sleep(200);
+    const before = last;
+    last = await corner();
+    return String(last) === String(before) && last;
   }).finally(() => its.close());
-  const [x = 0, y = 0] = moved['fromScreen'] as number[];
   return { x, y };
 }

@@ -52,7 +52,8 @@ test(
         },
         'a window that a page opens while the person selects something in their app': async () => {
           const page = await agent.open(site.url('still.html'));
-          await hands.move(...(await app.inside()));
+          const [left, top, width, height] = await app.place();
+          await hands.move(left + width / 2, top + height / 2);
           await hands.hold(async () => {
             const name = here.name();
             const url = JSON.stringify(site.url(`still.html?page=${name}`));

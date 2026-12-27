@@ -25,12 +25,12 @@ test('our own script world is there before the page, which cannot see it or spea
     // The blank page before it has our world too, and no address.
     const said = () => told(since, 'said').filter(({ more }) => Array.isArray(more) && more[0] !== '');
     await until('page and frame have told', () => said().length >= 2);
+    // The frame is a process of its own, so either can be the first.
     assert.deepEqual(
-      said().map(({ what, more }) => [what, more]),
-      [
-        ['at the start', ['site.test', 0]],
-        ['at the start', ['other.test', 0]],
-      ],
+      said()
+        .map(({ what, more }) => `${what} ${String(more)}`)
+        .toSorted(),
+      ['at the start other.test,0', 'at the start site.test,0'],
     );
     // And again after the tab was let go.
     const { browser } = here.agent;

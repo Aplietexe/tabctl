@@ -124,10 +124,10 @@ const does = {
     const under = top?.kCGWindowOwnerPID === inFront().processIdentifier ? '' : `, behind ${top?.kCGWindowOwnerName}`;
     return `${app()}${under} ${top?.kCGWindowNumber}`;
   },
-  /** The middle of the window in front. */
-  inside() {
+  /** The place of the window in front, and its size. */
+  place() {
     const { X, Y, Width, Height } = windows().find((window) => window.kCGWindowLayer === 0).kCGWindowBounds;
-    return `${X + Width / 2} ${Y + Height / 2}`;
+    return [X, Y, Width, Height].join(' ');
   },
   windows: () => windows().length,
 };
