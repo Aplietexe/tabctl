@@ -31,9 +31,10 @@ const here = oneWorld({
     await new Promise((done) => setTimeout(done, 600));
     return html('Welcome', '<p>3 new messages</p>');
   },
-  // Longer than it takes to connect the page again and look at it.
+  // Longer than it takes to connect the page again and look at it. Shorter than login() waits for an answer on whose way it
+  // saw nothing.
   '/slower-in': async () => {
-    await new Promise((done) => setTimeout(done, 3_000));
+    await new Promise((done) => setTimeout(done, 2_000));
     return 'Welcome';
   },
   '/in': () => html('Welcome', '<p>3 new messages</p>'),
@@ -154,7 +155,7 @@ test('two Enters arrive one right after the other: the form is sent once', LIMIT
   await aMoment();
   assert.equal(here.site.sent(name).length, 1, done.text);
   assert.deepEqual(here.site.told(name), ['Enter']);
-  assert.equal(done.error, undefined);
+  assert.equal(done.error, undefined, done.text);
   await page.close();
 });
 
@@ -168,7 +169,7 @@ test('Enter takes very long: login() waits for it and presses no second one', LI
   const done = await here.login(page, { vault: inMemory(here) });
   assert.equal(presses, 1);
   assert.equal(here.site.sent(name).length, 1, done.text);
-  assert.equal(done.error, undefined);
+  assert.equal(done.error, undefined, done.text);
   await page.close();
 });
 
@@ -204,7 +205,7 @@ test('other tabs keep Enter back until the page is another one: it does not go o
   await Promise.all(theirs);
   await aMoment();
   assert.deepEqual(here.site.told(next), [], done.text);
-  if (!VIVALDI) assert.equal(done.error, undefined);
+  if (!VIVALDI) assert.equal(done.error, undefined, done.text);
   holdLetter = async () => {};
   for (const { session } of others) session.close();
   for (const one of [page, ...others.map(({ other }) => other)]) await one.close();
@@ -224,7 +225,7 @@ test(
     holdReply = async () => {};
     await aMoment();
     assert.equal(here.site.sent(name).length, 1, done.text);
-    assert.equal(done.error, undefined);
+    assert.equal(done.error, undefined, done.text);
     await page.close();
   },
 );

@@ -30,7 +30,7 @@ test('the connection is cut at every step of login()', { timeout: 240_000 }, () 
   atEveryStep(here, { path: '/shown', run: cut }, async ({ step, at, name, done }) => {
     const sent = here.site.sent(name).map(({ fields }) => fields);
     assert.deepEqual(sent, [{ user: ADA.user, password: ADA.password }], `step ${step}, ${at}: ${done.text}`);
-    assert.equal(done.error, undefined);
+    assert.equal(done.error, undefined, done.text);
   }),
 );
 
