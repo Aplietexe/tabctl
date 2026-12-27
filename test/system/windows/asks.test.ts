@@ -30,6 +30,9 @@ const settle = (setting: string, to: 'ask' | 'allow'): Promise<unknown> =>
     args: [{ primaryPattern: secure('*'), setting: to }],
   });
 
+const isAllowed = (page: Page): Promise<boolean> =>
+  page.evaluate(async () => (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted');
+
 /** Else the browser says no by itself, without a question: `User denied Geolocation`. */
 const PLACE = {
   ...LIMIT,
@@ -57,6 +60,8 @@ for (const [want, permission] of [
     assert.deepEqual(here.site.of(name, 'got'), [], 'it waits');
     // As the agent is told to do it: allow it, then load the page again.
     await settle(permission, 'allow');
+    // On Windows a browser learns only some time after its start whether Windows lets it know the place.
+    if (permission === 'location') await until('the browser allows it', () => isAllowed(page), 50_000);
     await page.reload();
     if (permission === 'location') await page.context().setGeolocation({ latitude: 1, longitude: 2 });
     await go(page, want);
@@ -160,6 +165,10 @@ test('a passkey that the browser offers beside a field is the page’s own affai
 test('a password manager puts its frame into the page as it begins', LIMIT, async () => {
   for (let round = 0; round < 5; round++) {
     const page = await open(here.name(), '&frame&late');
+    // For its frame the browser ends the connection. What a page asks for between that and the next one is not held, so
+    // this clicks after it.
+    const tab = here.tabOf(page);
+    await until('the frame is there', () => here.agent.events.some((event) => event.on === 'cut' && event.tab === tab));
     await go(page, 'passkey');
     assert.deepEqual(await asked(page), ['passkey']);
     await page.close();
