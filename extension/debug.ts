@@ -102,15 +102,21 @@ export async function attach(give: Ops['attach']['give']): Promise<Ops['attach']
   } finally {
     coming.delete(tab);
   }
-  if (!light) {
-    hold(tab, as);
-    if (!before || before === 'light') stops.watch(tab, isUsed(tab));
-    stops.use(tab, isUsed(tab), mark);
-    if (!before) await giveSize(tab);
-    if (!before) await unmark(tab, (expression) => send({ tabId: tab }, 'Runtime.evaluate', { expression }));
-    void (as === 'nothing' ? rest(tab) : guard(tab));
-  } else if (!before) hold(tab, 'light');
-  return { target: await targetOf(tab) };
+  try {
+    if (!light) {
+      hold(tab, as);
+      if (!before || before === 'light') stops.watch(tab, isUsed(tab));
+      stops.use(tab, isUsed(tab), mark);
+      if (!before) await giveSize(tab);
+      if (!before) await unmark(tab, (expression) => send({ tabId: tab }, 'Runtime.evaluate', { expression }));
+      void (as === 'nothing' ? rest(tab) : guard(tab));
+    } else if (!before) hold(tab, 'light');
+    return { target: await targetOf(tab) };
+  } catch (error) {
+    // The browser can tell that a connection ended before it answers that it was made. The next try has to make it anew.
+    if (String(error).includes('Debugger is not attached')) letGo(tab);
+    throw error;
+  }
 }
 
 async function targetOf(tab: number): Promise<string> {
