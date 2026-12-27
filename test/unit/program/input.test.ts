@@ -548,8 +548,11 @@ void describe('input in Vivaldi', () => {
       let asked = 0;
       let isFree = Promise.resolve();
       const a = tab('a', { passes: () => (asked++, isFree) });
+      const start = performance.now();
       for (let i = 0; i < 20; i++) await a.letter();
-      assert.ok(asked <= 3, `asked ${asked} times`);
+      const took = performance.now() - start;
+      // what a page said holds for a tenth of a second
+      assert.ok(asked <= 1 + Math.ceil(took / 100), `asked ${asked} times in ${took} ms`);
       const { promise, resolve } = Promise.withResolvers<void>();
       isFree = promise;
       input.prints(Promise.resolve());

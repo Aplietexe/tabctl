@@ -67,6 +67,7 @@ const openByTask = (program: string, flags: string) => {
   const name = inQuotes(`tabctl-open-${process.pid}`);
   return powershell(`
     $ErrorActionPreference = 'Stop'
+    trap { $_.Exception.Message; exit }
     $service = New-Object -ComObject Schedule.Service
     $service.Connect()
     $task = $service.NewTask(0)
@@ -141,7 +142,7 @@ export const windows: System = {
     const line = flags.map((flag) => flag.replace(/=(.*)$/s, '="$1"')).join(' ');
     const done = await openByTask(program, line);
     if (done === 'nobody') throw new Error('nobody is signed in at the desktop of this Windows');
-    if (done !== 'opened') throw new Error(`Windows did not open ${browser}`);
+    if (done !== 'opened') throw new Error(`Windows did not open ${browser}: ${done || 'it did not answer'}`);
   },
   began(pid) {
     const before = justAsked.get(pid);

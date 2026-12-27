@@ -13,7 +13,7 @@ interface Ran {
   readonly lost: readonly string[];
   /** What came out where the browser listens. */
   readonly channel: string;
-  readonly signal: string | null;
+  readonly isKilled: boolean;
   readonly blocked: boolean;
 }
 
@@ -30,12 +30,14 @@ async function run(...scripts: (Order | string)[]): Promise<Ran> {
     let errors = '';
     child.stdout.on('data', (text) => (channel += String(text)));
     child.stderr.on('data', (text) => (errors += String(text)));
-    const signal = await new Promise<string | null>((done) => child.once('close', (_, by) => done(by)));
+    const killed = await new Promise<boolean>((done) => child.once('close', (_, by) => done(by !== null)));
     const blocked = existsSync(asked.blocked);
-    if (signal) return { outcomes: [], lost: [], channel, signal, blocked };
+    // Windows does not say how a process ended.
+    const isKilled = killed || (process.platform === 'win32' && !existsSync(asked.to));
+    if (isKilled) return { outcomes: [], lost: [], channel, isKilled, blocked };
     assert.ok(existsSync(asked.to), errors);
     const { outcomes, lost } = JSON.parse(readFileSync(asked.to, 'utf8')) as Pick<Ran, 'outcomes' | 'lost'>;
-    return { outcomes, lost, channel, signal, blocked };
+    return { outcomes, lost, channel, isKilled, blocked };
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -60,13 +62,13 @@ void suite('scripts that share a process', { concurrency: 3 }, () => {
   });
 
   void test('a script that never pauses is ended at its line, and the others go on', async () => {
-    const { outcomes, signal } = await run(
+    const { outcomes, isKilled } = await run(
       "log('begins');\nlet n = 0;\nfor (;;) n += 1;",
       "for (let i = 0; i < 12; i++) await sleep(100);\nreturn 'the other'",
       'setTimeout(() => {\n  while (true);\n}, 100);\nawait sleep(60_000)',
       'await null;\nconst grow = (n) => {\n  for (;;) JSON.stringify(n);\n};\ngrow(1)',
     );
-    assert.equal(signal, null);
+    assert.equal(isKilled, false);
     assert.deepEqual(
       outcomes.map(({ how, line, gave }) => [how, line ?? gave]),
       [
@@ -80,8 +82,8 @@ void suite('scripts that share a process', { concurrency: 3 }, () => {
   });
 
   void test('a command that holds everything ends the program, and the next one finds that out', async () => {
-    const { signal, blocked } = await run("require('node:child_process').execSync('sleep 20')");
-    assert.deepEqual([signal, blocked], ['SIGKILL', true]);
+    const { isKilled, blocked } = await run("require('node:child_process').execSync('sleep 20')");
+    assert.deepEqual([isKilled, blocked], [true, true]);
     const short = await run("require('node:child_process').execSync('sleep 0.2'); return 'done'");
     assert.deepEqual([short.outcomes[0]?.gave, short.blocked], ['done', false]);
   });
