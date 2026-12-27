@@ -139,6 +139,18 @@ test('a page: it does not load, and the tab goes on', LINUX, async () => {
   await told(page, start);
   assert.equal(page.url(), here.site.url('form.html?page=before'), 'where it was');
   await later(() => page.goto(here.site.url('form.html?page=another').replace('site.test', 'localhost')));
+  // A frame can load just before the person switches to the agents' window.
+  await later(async () => {
+    await page.setContent('<iframe src="form.html"></iframe>');
+    const visit = (who: 'person' | 'agents') =>
+      here.inExtension(
+        `chrome.windows.getAll().then(([person, agents]) => chrome.windows.update(${who}.id, { focused: true }))`,
+      );
+    await visit('agents');
+    await new Promise((over) => setTimeout(over, 200));
+    assert.match(look().front, /^Agents' window/);
+    await visit('person');
+  });
   await closes(page);
 });
 
