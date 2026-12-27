@@ -613,6 +613,18 @@ const RARE: [Script[], Happens[], number[]][] = [
     [{ by: 0, op: 0, ms: 7, tab: 2, is: 'cut', takes: 5 }],
     [0, 0, 0, 0, 5, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0],
   ],
+  // A key that went out before the extension had its stops in the page: the connection was cut again while it had its turn.
+  [
+    [
+      { frames: [], ops: [{ does: 'key' }, { does: 'key' }] },
+      { frames: [], ops: [{ does: 'key' }] },
+    ],
+    [
+      { by: 0, op: 0, ms: 18, tab: 0, is: 'cut', takes: 5 },
+      { by: 0, op: 0, ms: 0, tab: 0, is: 'cut', takes: 5 },
+    ],
+    [0, 0, 0, 0, 0, 0, 5, 0, 5, 0],
+  ],
   // A letter before its Shift.
   [
     [
