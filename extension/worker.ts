@@ -41,7 +41,10 @@ async function api({ name, args }: Ops['api']['give']): Promise<Json> {
   for (const step of path) owner = (owner as Record<string, unknown> | undefined)?.[step];
   const does = (owner as Record<string, unknown> | undefined)?.[last];
   if (typeof does !== 'function') throw Error(`The browser has no chrome.${name} for this extension.`);
-  if (name === 'tabs.move') await moves.mayMove(Number(args[0]));
+  if (name === 'tabs.move') {
+    const tabs = Array.isArray(args[0]) ? args[0] : [args[0]];
+    await moves.mayMove(tabs.filter((id) => typeof id === 'number'));
+  }
   return (await does.apply(owner, args)) ?? null;
 }
 

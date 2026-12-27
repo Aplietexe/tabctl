@@ -327,14 +327,15 @@ test(
 );
 
 /** Moves the tab into a window of the person and back, as tabctl does it with one whose page does not begin to draw. */
-async function outAndBack(tab: number): Promise<void> {
+async function outAndBack(tab: number, other?: number): Promise<void> {
   const { windowId, index } = (await here.inExtension(`chrome.tabs.get(${tab})`)) as {
     windowId: number;
     index: number;
   };
   const others = `chrome.windows.getAll({ windowTypes: ['normal'] }).then((all) => all.find(({ id }) => id !== ${windowId}).id)`;
+  const tabs = other === undefined ? tab : [other, tab];
   const move = (to: number, at: number) =>
-    here.agent.browser.call('api', { name: 'tabs.move', args: [tab, { windowId: to, index: at }] });
+    here.agent.browser.call('api', { name: 'tabs.move', args: [tabs, { windowId: to, index: at }] });
   await move(Number(await here.inExtension(others)), -1);
   await move(windowId, index);
 }
@@ -342,8 +343,10 @@ async function outAndBack(tab: number): Promise<void> {
 for (const [what, first] of [
   ['after its tab was moved', 'move'],
   ['before', 'open'],
+  ['before two tabs move together', 'pair'],
 ] as const)
   test(`a page opens a window right ${what}: the browser goes on`, LIMIT, async () => {
+    const other = first === 'pair' ? await here.agent.open(here.site.url('still.html')) : undefined;
     for (let round = 0; round < 5; round++) {
       const page = await here.agent.open(here.site.url('still.html'));
       const tab = Number(here.agent.browser.tabOf(page));
@@ -354,10 +357,11 @@ for (const [what, first] of [
       };
       if (first === 'move') await outAndBack(tab);
       const opened = opens();
-      if (first === 'open') await outAndBack(tab);
+      if (first !== 'move') await outAndBack(tab, other && Number(here.agent.browser.tabOf(other)));
       const popup = await opened;
       assert.equal(await popup.title(), 'Still');
       await popup.close();
       await page.close();
     }
+    await other?.close();
   });
