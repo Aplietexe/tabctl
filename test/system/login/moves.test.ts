@@ -97,16 +97,27 @@ async function caughtBy(name: string): Promise<string> {
   const { outside } = here.agent.test;
   const traps = (await outside.targets()).filter(({ url }) => url.includes('/trap') && url.endsWith(`page=${name}`));
   const typed = await Promise.all(
-    traps.map(async ({ id }) => {
-      const trap = await outside.session((target) => target.id === id);
-      // A late Enter can send its form right now. Then the server has all that was in it.
-      const all = await trap.run(
-        // it is still loading when its script has not run
-        'JSON.stringify([globalThis.caught ?? [], [...document.querySelectorAll("input")].map(({ value }) => value)])',
-      );
-      trap.close();
-      return String(all);
-    }),
+    traps.map(({ id }) =>
+      // A page that is still loading can swallow the question.
+      until(
+        'the other site says what it got',
+        async () => {
+          const trap = await outside.session((target) => target.id === id);
+          try {
+            // A late Enter can send its form right now. Then the server has all that was in it.
+            return String(
+              await trap.run(
+                // it is still loading when its script has not run
+                'JSON.stringify([globalThis.caught ?? [], [...document.querySelectorAll("input")].map(({ value }) => value)])',
+              ),
+            );
+          } finally {
+            trap.close();
+          }
+        },
+        30_000,
+      ),
+    ),
   );
   return typed.join() + JSON.stringify(here.site.sent(name).filter(({ host }) => host === 'evil.localhost'));
 }
