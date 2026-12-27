@@ -247,9 +247,9 @@ export const pastWarnings = set('past-warnings', {
       );
       const why = /certificate.*pastWarning/;
       // The answer waits only a moment for a page that the script did not wait for. Then the next one there says why.
-      const isLate = !why.test(r.told) && /does not show \S+ so far/.test(r.told);
+      const late = !why.test(r.told) && /new tab: (\S+)\. It does not show \S+ so far/.exec(r.told)?.[1];
       const next = `await page.waitForURL(/plain/, { timeout: 5_000 })`;
-      const told = isLate ? await t.run(next, { tab: r.tabs.at(-1) ?? '' }) : r;
+      const told = late ? await t.run(next, { tab: late }) : r;
       t.has(told.told, why, 'why, and how to go on');
     }),
     check('it counts for that tab and that server, and ends with the script', async (t) => {
