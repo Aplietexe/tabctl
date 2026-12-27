@@ -1,6 +1,7 @@
 // print(), in every way a page can call it. Nothing reaches a printer, and the agent gets a PDF of that moment. Its
 // words and pictures are read by a program that has nothing to do with the browser.
 import { execFileSync } from 'node:child_process';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import type { Said } from '../support/agent.ts';
 import { check, field, js, set } from '../support/checks.ts';
 import { wordsOf } from '../support/pdf.ts';
@@ -56,7 +57,14 @@ export const printing = set('printing', {
       ] as const
     ).map(([path, id, words, what]) =>
       check(`${what}: the agent gets it as a PDF`, async (t) => {
-        const r = await t.run(press(t, path, id));
+        const code =
+          path === '/window-print'
+            ? `await page.goto(${js(t.page(path))});
+               const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('#${id}')]);
+               if (!popup.isClosed()) await popup.waitForEvent('close', { timeout: ${PATIENCE_MS} });
+               await page.click('#after', { timeout: ${PATIENCE_MS} })`
+            : press(t, path, id);
+        const r = await t.run(code);
         const [file, ...more] = pdfs(r);
         t.is(!!file, 'a PDF', r.text);
         t.is(!more.length, 'one for one print', r.text);
