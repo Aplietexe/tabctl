@@ -117,13 +117,13 @@ export class Prints {
   async #close(tab: TabId, top: World, isOver: (ms: number) => Promise<boolean>): Promise<void> {
     const { browser } = this.#around;
     const move = `globalThis.tabctlMoves ? tabctlMoves() : history.replaceState(history.state, '')`;
-    const { currentIndex, entries } = await command(browser, tab, null, 'Page.getNavigationHistory');
-    const entry = (entries as { id: number }[])[Number(currentIndex)]!;
     for (const end = Date.now() + PATIENCE; Date.now() < end;) {
+      const { currentIndex, entries } = await command(browser, tab, null, 'Page.getNavigationHistory');
+      const entry = (entries as { id: number }[])[Number(currentIndex)];
       await inside(browser, tab, top, move).catch(() => {});
       // The try before may have closed it only now, and the page's next window was not copied yet.
       if (await isOver(0)) return;
-      await command(browser, tab, null, 'Page.navigateToHistoryEntry', { entryId: entry.id });
+      if (entry) await command(browser, tab, null, 'Page.navigateToHistoryEntry', { entryId: entry.id });
       for (const again = Date.now() + 400; Date.now() < again;) if (await isOver(50)) return;
     }
   }
