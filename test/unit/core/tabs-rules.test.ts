@@ -225,19 +225,41 @@ void describe('coming back to a tab', () => {
     assert.deepEqual(core.wants(3 * HOUR, b, 1, 9), [{ do: 'refuse', ask: 9, why }]);
   });
 
-  void test('later askers are sent to the newest one', () => {
+  const closingAgain = () => {
     const core = timedOut();
     core.wants(3 * HOUR, a, 1, 7);
     core.at(3 * HOUR, { on: 'created', for: purpose, tab: id(2) });
     core.connects(3 * HOUR, 2, 'about:blank');
     core.at(3 * HOUR, { on: 'arrived', tab: id(2) }, { on: 'over', job: a });
-    core.at(5 * HOUR, { on: 'time' }, { on: 'removed', tab: id(2) });
+    assert.deepEqual(core.time(5 * HOUR), [{ do: 'close', tab: 2 }]);
+    return core;
+  };
+
+  void test('the old name leads to the newest tab even while the second one is closing', () => {
+    const core = closingAgain();
+    assert.deepEqual(core.wants(5 * HOUR, b, 1, 8), []);
     const again = { is: 'lost', tab: id(2) } as const;
-    assert.deepEqual(core.wants(6 * HOUR, b, 1, 8), [{ do: 'create', for: again }]);
+    assert.deepEqual(core.at(5 * HOUR, { on: 'removed', tab: id(2) }), [{ do: 'create', for: again }]);
+    assert.deepEqual(core.wants(6 * HOUR, b, 1, 9), []);
     core.at(6 * HOUR, { on: 'created', for: again, tab: id(3) });
     core.connects(6 * HOUR, 3, 'about:blank');
     const why = { ...lost, is: 'reopened', now: 3 };
-    assert.deepEqual(core.at(6 * HOUR, { on: 'arrived', tab: id(3) }), [{ do: 'refuse', ask: 8, why }]);
+    const replies = [8, 9].map((ask) => ({ do: 'refuse', ask, why }));
+    assert.deepEqual(core.at(6 * HOUR, { on: 'arrived', tab: id(3) }), replies);
+  });
+
+  void test('if the second tab stays, a script using the first name still cannot run in it', () => {
+    const core = closingAgain();
+    assert.deepEqual(core.wants(5 * HOUR, b, 1, 8), []);
+    const why = { ...lost, is: 'reopened', now: 2 };
+    assert.deepEqual(core.at(5 * HOUR, { on: 'not closed', tab: id(2) }), [{ do: 'refuse', ask: 8, why }]);
+  });
+
+  void test('if the script ends while the second tab closes, there is no third tab', () => {
+    const core = closingAgain();
+    core.wants(5 * HOUR, b, 1, 8);
+    assert.deepEqual(core.over(5 * HOUR, b), [{ do: 'refuse', ask: 8, why: { is: 'over' } }]);
+    assert.deepEqual(core.at(5 * HOUR, { on: 'removed', tab: id(2) }), []);
   });
 
   void test('if that fails they are told why, and the next one tries again', () => {
