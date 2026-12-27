@@ -60,8 +60,11 @@ const pictureOrNot = (page: Page): Promise<void> => picture(page).catch(() => no
 test('a tab that is opened now takes click after click, and is drawn as always', LIMIT, async () => {
   const page = await here.agent.open(here.site.url('form.html?page=now'));
   await click(page);
-  const count = await drawings(page);
-  assert.ok(count > 10, `${count} drawings in a second`);
+  // Right after the clicks a slow computer can still be busy with them.
+  let count = 0;
+  await until('it is drawn as always', async () => (count = await drawings(page)) > 10).catch(() =>
+    assert.fail(`${count} drawings in a second`),
+  );
   await (!VIVALDI ? picture : process.platform === 'darwin' ? pictureOrNot : noPicture)(page);
   await page.close();
 });

@@ -54,10 +54,13 @@ test(
         seen(site, window.name)
           .slice(from)
           .some(({ type, on }) => type === what && (what === 'focus' || on === 'text'));
+      const before = await hands.front();
       await hands.click();
       if (process.platform === 'darwin') {
-        // A click on a window that is not in front only brings it there.
-        await until('the window has the click', () => heard('click') || heard('focus'));
+        // A click on a window that is not in front only brings it there. The page hears nothing of that while the field for
+        // the address has the focus.
+        const isInFront = async (): Promise<boolean> => heard('focus') || (await hands.front()) !== before;
+        await until('the window has the click', async () => heard('click') || (await isInFront()));
         if (!heard('click')) await hands.click();
       }
       await until('the field has the click', () => heard('click'));

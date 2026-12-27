@@ -19,7 +19,12 @@ let trace = null;
 function T(what) {
   if (!trace) {
     const to = `/Users/runner/work/_temp/film/front-${$.NSProcessInfo.processInfo.processIdentifier}.txt`;
-    $.NSFileManager.defaultManager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError('/Users/runner/work/_temp/film', true, $(), null);
+    $.NSFileManager.defaultManager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(
+      '/Users/runner/work/_temp/film',
+      true,
+      $(),
+      null,
+    );
     $.NSFileManager.defaultManager.createFileAtPathContentsAttributes(to, $(), $());
     trace = $.NSFileHandle.fileHandleForWritingAtPath(to);
   }
@@ -79,7 +84,8 @@ function run([browser]) {
     const was = isInFront;
     seeWhereTo(time);
     isInFront = ObjC.unwrap(app.bundleIdentifier) === browser;
-    if (T.last !== app.processIdentifier) T(`front ${(T.last = app.processIdentifier)} ${ObjC.unwrap(app.bundleIdentifier)} goal ${goal}`);
+    if (T.last !== app.processIdentifier)
+      T(`front ${(T.last = app.processIdentifier)} ${ObjC.unwrap(app.bundleIdentifier)} goal ${goal}`);
     if (time - T.time > 60) T(`slept ${time - T.time}`);
     T.time = time;
     const isOnTheWay = time - goes < SOON;
@@ -104,7 +110,8 @@ function run([browser]) {
       T(`gives back ${had.activateWithOptions(2)}`);
       gave = time;
     }
-    if (!isInFront && goal === 'browser' && gave <= goes && time - gave < LATE) T(`returns ${its.activateWithOptions(2)}`);
+    if (!isInFront && goal === 'browser' && gave <= goes && time - gave < LATE)
+      T(`returns ${its.activateWithOptions(2)}`);
   }
   function unwanted() {
     T(`unwanted, wanted ${wanted} in front ${isInFront}`);
