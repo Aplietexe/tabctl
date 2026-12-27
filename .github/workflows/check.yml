@@ -10,7 +10,7 @@ on:
     inputs:
       os: { description: 'ubuntu-24.04, windows-2025, macos-26 or all', default: all }
       browser: { description: 'chrome, vivaldi or all', default: all }
-      part: { description: 'browser-side, files, login, windows, installed or all', default: all }
+      part: { description: 'browser-side, files, login, windows, installed, end-to-end or all', default: all }
       only: { description: 'with a part: only its files with such names, for example "person acting"', default: '' }
 permissions: { contents: read }
 jobs:
@@ -57,10 +57,13 @@ jobs:
       matrix:
         os: *systems
         browser: ${{ fromJSON((inputs.browser || 'all') == 'all' && '["chrome","vivaldi"]' || format('["{0}"]', inputs.browser)) }}
-        # Each is a program in test/system.
-        part: ${{ fromJSON((inputs.part || 'all') == 'all' && '["browser-side","files","login","windows","installed"]' || format('["{0}"]', inputs.part)) }}
+        # Each is a program in test/system. The last one is test/end-to-end, for which one machine of Linux is enough.
+        part: ${{ fromJSON((inputs.part || 'all') == 'all' && '["browser-side","files","login","windows","installed","end-to-end"]' || format('["{0}"]', inputs.part)) }}
+        exclude:
+          - { os: windows-2025, part: end-to-end }
+          - { os: macos-26, part: end-to-end }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.part == 'end-to-end' && 40 || 20 }}
     steps:
       - *checkout
       - *pins
@@ -68,7 +71,7 @@ jobs:
       - *packages
       - name: Screens, a mouse and a keyboard
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool wmctrl x11-utils openbox poppler-utils libnss3-tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool wmctrl x11-utils openbox faketime poppler-utils libnss3-tools
       # Else it is smaller than the window of a browser. No person has that.
       - name: A larger screen on Windows
         if: runner.os == 'Windows'
@@ -109,6 +112,6 @@ jobs:
       - name: The harnesses
         if: matrix.part == 'installed'
         run: npm install --global @anthropic-ai/claude-code @openai/codex
-      - run: node test/system/${{ matrix.part }}.ts ${{ matrix.browser }} ${{ inputs.only }}
+      - run: node test/${{ matrix.part == 'end-to-end' && 'end-to-end/run' || format('system/{0}', matrix.part) }}.ts ${{ matrix.browser }} ${{ inputs.only }}
         # "installed" takes the usual folders of whoever runs it. Here they are nobody's.
         env: { TABCTL_THROWAWAY: '1' }
