@@ -1,8 +1,10 @@
 // Pages that want to fill the screen. Nobody looks at them, and what the person looks at has to stay where it is.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
+import { SLOWER } from '../../harness/patience.ts';
 import { LIMIT, VIVALDI, windowsWorld } from './start.ts';
 
 const here = windowsWorld();
@@ -84,6 +86,8 @@ for (const framed of [false, true])
 async function inFront(path: string): Promise<Page> {
   const page = await here.agent.open(here.site.url(path));
   await here.inExtension(`chrome.tabs.update(${here.tabOf(page)}, { active: true }).then(() => 0)`);
+  // Whoever goes to a tab themselves does not press anything in it sooner.
+  await sleep(500 * SLOWER);
   return page;
 }
 

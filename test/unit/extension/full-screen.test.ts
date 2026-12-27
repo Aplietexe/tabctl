@@ -8,12 +8,16 @@ let activated: Listener = () => {};
 let size = { width: 1231, height: 780 };
 let hasScreen = false;
 let drawings: (() => void)[] = [];
+let changes: (() => void)[] = [];
 Object.assign(globalThis, {
   document: {
     get fullscreenElement() {
       return hasScreen ? {} : null;
     },
     exitFullscreen: async () => void (hasScreen = false),
+    addEventListener: (_: 'fullscreenchange', done: () => void) => void changes.push(done),
+    removeEventListener: (_: 'fullscreenchange', done: () => void) =>
+      void (changes = changes.filter((one) => one !== done)),
   },
   requestAnimationFrame: (done: () => void) => void drawings.push(done),
 });
@@ -21,7 +25,10 @@ Object.assign(globalThis, {
 async function answer(name: string, [first]: readonly unknown[]): Promise<unknown> {
   if (name === 'tabs.get') return { id: 1, status: 'complete', discarded: false, ...size };
   if (name === 'windows.getAll') return [{ id: 1, vivExtData: '' }];
-  if (name === 'scripting.executeScript') return [{ result: await (first as { func?: () => unknown }).func?.() }];
+  if (name === 'scripting.executeScript') {
+    const { func, args = [] } = first as { func?: (...given: unknown[]) => unknown; args?: unknown[] };
+    return [{ result: await func?.(...args) }];
+  }
   if (name === 'debugger.sendCommand') return { targetInfo: { targetId: 'target' }, result: {} };
   return /query|getAll/.test(name) ? [] : {};
 }
@@ -68,6 +75,7 @@ beforeEach(async () => {
   mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   size = NORMAL;
   drawings = [];
+  changes = [];
 });
 
 test('the window grows and shrinks in steps after the page has lost the screen: a click waits for all of it', async () => {
@@ -120,6 +128,18 @@ test('a tab comes to the front and its page never had the screen: a click goes o
   const isThrough = await click();
   await pass(20);
   assert.equal(isThrough(), true);
+});
+
+test('the browser tells of the tab before its page has the screen: it has to leave all the same', async () => {
+  activated({ tabId: 1, windowId: 1 });
+  await pass(40);
+  hasScreen = true;
+  for (const change of changes.splice(0)) change();
+  await pass(20);
+  assert.equal(hasScreen, false);
+  const isThrough = await click();
+  await pass(60);
+  assert.equal(isThrough(), false, 'and a click waits as in any other case');
 });
 
 test('the browser tells of it twice: the second time ends no wait', async () => {

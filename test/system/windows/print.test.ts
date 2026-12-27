@@ -15,6 +15,8 @@ const here = windowsWorld();
 const replies: string[] = [];
 const ask = Reflect.get(Channel.prototype, 'ask');
 let mayClose: Promise<void> = Promise.resolve();
+/** The next PDF is one that the browser never finishes. */
+let isNever = false;
 Channel.prototype.ask = async function <O extends Op>(
   this: Channel,
   op: O,
@@ -22,6 +24,10 @@ Channel.prototype.ask = async function <O extends Op>(
 ): Promise<Ops[O]['get']> {
   // with this tabctl begins to close a print window
   if (JSON.stringify(give).includes('tabctlMoves')) await mayClose;
+  if (isNever && 'method' in give && give.method === 'Page.printToPDF') {
+    isNever = false;
+    await new Promise(() => {});
+  }
   const reply = (await ask.call(this, op, give)) as Ops[O]['get'];
   replies.push(JSON.stringify(reply) ?? '');
   return reply;
@@ -204,6 +210,16 @@ test('a window that a page opened prints twice at once, and goes on', LIMIT, asy
     await page.close();
   }
   await opener.close();
+});
+
+test('a PDF that the browser never finishes is made in another tab', LIMIT, async () => {
+  const page = await open(here.name());
+  isNever = true;
+  await go(page, 'simple');
+  const [printed] = await here.fact(page, 'printed');
+  assert.match(wordsOf(printed!), /Order 4711/);
+  assert.equal(isNever, false);
+  await page.close();
 });
 
 test('the end of a script waits for its PDF', LIMIT, async () => {
