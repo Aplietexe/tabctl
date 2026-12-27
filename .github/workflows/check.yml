@@ -10,7 +10,7 @@ on:
     inputs:
       os: { description: 'ubuntu-24.04, windows-2025, macos-26 or all', default: all }
       browser: { description: 'chrome, vivaldi or all', default: all }
-      part: { description: 'browser-side, files, login, windows, installed, end-to-end or all', default: all }
+      part: { description: 'browser-side, files, login, windows, installed, end-to-end, people or all', default: all }
       only: { description: 'with a part: only its files with such names, for example "person acting"', default: '' }
 permissions: { contents: read }
 jobs:
@@ -49,9 +49,43 @@ jobs:
       - run: npm test
       - if: ${{ !cancelled() }}
         run: npm run test:machines
+  # What makes users and disks, connects machines or cuts their power. The users stand for machines, so Linux is enough.
+  people:
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
+      && contains(fromJSON('["", "all", "ubuntu-24.04"]'), inputs.os || '')
+      && contains(fromJSON('["", "all", "people"]'), inputs.part || '') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        program:
+          - words
+          - setup
+          - machines
+          - power
+          - updates chrome --at-once 2 --part 1/2
+          - updates chrome --at-once 2 --part 2/2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *pins
+      - *node
+      - *packages
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool wmctrl x11-utils openbox faketime xfsprogs btrfs-progs openssh-server
+      - run: |
+          curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o "$RUNNER_TEMP/chrome.deb"
+          sudo apt-get install -y -qq "$RUNNER_TEMP/chrome.deb"
+      - name: What the users find on their machines
+        run: |
+          sudo ln -sf "$(command -v node)" /usr/local/bin/node
+          sudo env "PATH=$PATH" npm install --global --prefix /usr/local @anthropic-ai/claude-code @openai/codex
+          sudo ln -s /opt/microsoft/powershell/7 /opt/pwsh
+      - run: set -- ${{ matrix.program }}; node "test/system/$1.ts" "${@:2}"
+        env: { TABCTL_THROWAWAY: '1' }
   browsers:
     # A release calls this for its tag.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && inputs.part != 'people' }}
     strategy:
       fail-fast: false
       matrix:
