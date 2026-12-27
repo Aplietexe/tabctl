@@ -7,10 +7,10 @@ import { note } from './record.ts';
 /**
  * Between the browser and the program. Each direction keeps its order, but a message can overtake those of the other one, as
  * when one of the two sides gets no time. Each number makes other kinds of messages late. Were they all late alike,
- * everything would just take longer. `kind`: of the message. Gives how long to hold this one, in ms. `most`: a check of
- * something that gives up after a while would otherwise only find that it does.
+ * everything would just take longer. `kind`: of the message. Gives how long to hold this one, in ms. `most`: longer than
+ * anything here waits that decides something by the clock, but a check of what gives up after a while needs it shorter.
  */
-export function slowness(seed: number, most = 6_000): (kind: string, now: number) => number {
+export function slowness(seed: number, most = 2_500): (kind: string, now: number) => number {
   if (seed % 3 === 2) return () => 0;
   const random = randomFrom(seed);
   const usual = [0, 5, 30, 100][Math.floor(random() * 4)] ?? 0;

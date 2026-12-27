@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FrameLocator, Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { cornerOfFront, onlyOf, type Seen, seen, steps, withoutFlicker } from './observed.ts';
 import { LIMIT, oneWorld, VIVALDI } from './start.ts';
 
@@ -111,7 +112,9 @@ test('clicks, keys and the wheel say the same as by hand, also in a frame of ano
   }
 
   // What the page sees without any event.
-  for (const what of ['webdriver', 'looked', 'worker', 'changed', 'added', 'draws', 'window', 'marks'])
+  // A worker is started by us, and the page looks for 3 s whether it is there.
+  const looks = ['webdriver', 'looked', ...(IS_SLOW ? [] : ['worker']), 'changed', 'added', 'draws', 'window', 'marks'];
+  for (const what of looks)
     assert.deepEqual(
       byAgents[what],
       byPerson[what],

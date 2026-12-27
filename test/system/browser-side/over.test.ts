@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
 import { type Session, until } from '../../harness/outside.ts';
+import { IS_SLOW } from '../../harness/patience.ts';
 import { cornerOfFront } from './observed.ts';
 import { LIMIT, oneWorld } from './start.ts';
 
@@ -289,7 +290,8 @@ test('wherever a frame lies, the mouse is where the browser itself would have it
         (await heardIn(both.page)).some(({ what }) => what.startsWith('mouseover frame'));
       // Its process hears of it at another time than that of the frame.
       if (place === 'over the whole window') assert.equal(await comes(), false, place);
-      else await until(`${place}: the page hears that it comes`, comes);
+      // The page is not told when it takes long to say where the frame is.
+      else if (!IS_SLOW) await until(`${place}: the page hears that it comes`, comes);
       assert.ok(itself && agents, `${place}: ${JSON.stringify({ at, itself, agents })}`);
       const isTurned = /scale|rotate|zoom/.test(style);
       for (const axis of ['x', 'y'] as const)

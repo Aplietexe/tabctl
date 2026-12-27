@@ -108,7 +108,8 @@ function connect(input: Readable, output: Writable): void {
       for (const text of frames.push(piece))
         pass({ t: Date.now(), gate: process.pid, to, message: JSON.parse(text) } as Entry, () => on.write(frame(text)));
     });
-    from.on('end', () => process.exit(0));
+    // What was sent before arrives, however late it is.
+    from.on('end', () => void lines[to].then(() => process.exit(0)));
     from.on('error', () => process.exit(1));
   }
 }

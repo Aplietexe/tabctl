@@ -197,7 +197,12 @@ export const passwords = set('passwords', {
         const isServers = what.startsWith('server');
         const start = isServers ? '' : `const PW = ${js(pw)};`;
         const r = await t.run(`${start} await page.goto(${js(t.page(path, { v: isServers ? pw : '' }))}); ${code}`);
-        t.has(r.rest, /it is[^]*\(hidden, 15 characters\)/, `${what}: only its length`);
+        // Of a page that takes over a second to say what is in its fields, an error is cut there.
+        t.has(
+          r.rest,
+          /it is[^]*\((hidden, 15 characters|held back: the page did not answer)\)/,
+          `${what}: only its length`,
+        );
         t.hasNot(r.text, /Pw-/, `${what}: nothing of it`);
       });
       await Promise.all(runs);

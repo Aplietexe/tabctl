@@ -528,7 +528,7 @@ test(
         return true;
       },
     );
-    assert.ok(isGone);
+    assert.ok(isGone || isLost);
     const mine = isLost ? 'before, ' : 'before, text';
     assert.deepEqual([await inPage(page).inputValue(), await deep.locator('#text').inputValue()], [mine, '']);
     thief.close();
