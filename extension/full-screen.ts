@@ -27,6 +27,31 @@ async function leave(tab: number): Promise<boolean> {
   return left?.result === true;
 }
 
+/** The page can lose the screen before its window begins to grow. If it still has not by then, it never will. */
+const GROWS_MS = 500;
+const SETTLES_MS = 3_000;
+const settling = new Map<number, Promise<void>>();
+/**
+ * For a click or a key. A page that had the screen gets its size back in steps, up to a quarter of a second later on a
+ * busy computer. The browser throws away what is clicked before the page has drawn in it, and reports that all went well.
+ */
+export const settled = (tab: number): Promise<void> | undefined => settling.get(tab);
+
+async function settles(tab: number, { width, height }: chrome.tabs.Tab): Promise<void> {
+  const began = Date.now();
+  let hasGrown = false;
+  for (; ; await new Promise((next) => setTimeout(next, 20))) {
+    const now = await chrome.tabs.get(tab);
+    const isSame = now.width === width && now.height === height;
+    hasGrown ||= !isSame;
+    if (isSame && (hasGrown || Date.now() - began > GROWS_MS)) break;
+    if (Date.now() - began > SETTLES_MS) return;
+  }
+  const func = (): Promise<void> =>
+    new Promise((done) => void requestAnimationFrame(() => void requestAnimationFrame(() => done())));
+  await chrome.scripting.executeScript({ target: { tabId: tab }, func, injectImmediately: true });
+}
+
 const justNow = (): number => Date.now() - 100;
 /** The browser tells of the tab and of its window, one right after the other. The first one does it. */
 const leaving = new Set<number>();
@@ -35,13 +60,23 @@ const leaving = new Set<number>();
 async function check(tab: number, window: number, before: number | undefined, since: number): Promise<void> {
   if (!isUsed(tab) || !(await covers(window)) || leaving.has(tab)) return;
   leaving.add(tab);
+  const earlier = settling.get(tab);
+  const { promise: isAsBefore, resolve: isOver } = Promise.withResolvers<void>();
+  settling.set(tab, isAsBefore);
+  void isAsBefore.then(() => settling.get(tab) === isAsBefore && settling.delete(tab));
+  setTimeout(isOver, SETTLES_MS);
+  let hasLeft = false;
   try {
-    if (!(await leave(tab))) return;
+    const was = await chrome.tabs.get(tab);
+    hasLeft = await leave(tab);
+    if (!hasLeft) return;
+    void settles(tab, was).then(isOver, isOver);
     if (before !== undefined) await chrome.tabs.update(before, { active: true });
     if (window === (await agentsWindow())) await takeBack(since);
     tell({ on: 'asks', tab: tab as TabId, what: 'full screen', refused: true });
   } finally {
     leaving.delete(tab);
+    if (!hasLeft) isOver(earlier);
   }
 }
 

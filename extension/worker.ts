@@ -95,7 +95,10 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
   close: ({ tab }) => none(chrome.tabs.remove(tab)),
   attach: debug.attach,
   detach: ({ tab }) => none(debug.detach(tab)),
-  ready: ({ tab }) => none(debug.ready(tab)),
+  ready: async ({ tab }) => {
+    await fullScreen.settled(tab);
+    return none(debug.ready(tab));
+  },
   cdp: async (give) => ((await focus.pressing(give.tab, give.params, () => debug.command(give))) ?? {}) as JsonObject,
   api,
   closedParts,
