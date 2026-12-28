@@ -53,22 +53,29 @@ async function opening() {
 }
 
 test('of a window that is connected Playwright hears nothing of requests before it knows the page', async () => {
-  const { relay, say, settled, connected } = await opening();
+  const { relay, say, settled, connected, reported } = await opening();
   const told: unknown[] = [];
   relay.onmessage = (message) => {
     if ('method' in message && String(message.method).startsWith('Network.')) told.push(message.method);
   };
-  await connected();
   const sends = (event: number, requestId: string) =>
     say({ event, is: { on: 'cdp', tab: WINDOW, method: 'Network.requestWillBeSent', params: { requestId } } });
+  const ends = (event: number) =>
+    say({ event, is: { on: 'came', tab: WINDOW, method: 'POST', url: 'https://a.example/save', at: 1 } });
   sends(2, 'early');
+  ends(3);
+  await connected();
   await settled();
   assert.deepEqual(told, []);
+  assert.deepEqual(reported, ['popup']);
   relay.known(WINDOW);
   assert.deepEqual(told, ['Network.requestWillBeSent']);
-  sends(3, 'later');
+  assert.deepEqual(reported, ['popup', 'came']);
+  sends(4, 'later');
+  ends(5);
   await settled();
   assert.equal(told.length, 2);
+  assert.deepEqual(reported, ['popup', 'came', 'came']);
 });
 
 test('the browser warns of the page of a window while that is still being connected: the tab is sent back all the same', async () => {

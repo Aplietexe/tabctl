@@ -222,7 +222,10 @@ export class Relay implements ConnectOverCDPTransport {
   }
 
   known(tab: TabId): void {
-    for (const heard of this.#requests.known(tab)) this.#lines.get(tab)?.hear(heard);
+    for (const heard of this.#requests.known(tab)) {
+      if ('on' in heard) this.#report(heard);
+      else this.#lines.get(tab)?.hear(heard);
+    }
   }
 
   /** A tab that Playwright never got to see. It starts from the beginning the next time. */
@@ -281,6 +284,7 @@ export class Relay implements ConnectOverCDPTransport {
 
   #hear(event: BrowserEvent): void {
     if (event.on === 'cdp') return this.#heard(event);
+    if (event.on === 'came' && this.#requests.hear(event.tab, event)) return;
     if (event.on === 'front') return;
     if (event.on === 'detached') {
       this.#lines.get(event.tab)?.cut();
