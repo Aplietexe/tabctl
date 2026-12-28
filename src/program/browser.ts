@@ -199,8 +199,8 @@ export interface Browser {
   cdp(tab: TabId, method: string, params?: JsonObject): Promise<JsonObject>;
   /** What the browser says in answer to such commands, also of tabs that Playwright does not know. */
   onCdp(listener: (event: BrowserEvent & { readonly on: 'cdp' }) => void): () => void;
-  /** Our own script world in the page itself. Undefined until it was found. */
-  ownWorld(tab: TabId): World | undefined;
+  /** An isolated world in the page, or in the frame of the given session. Undefined until it was found. */
+  ownWorld(tab: TabId, session?: string): World | undefined;
 
   /**
    * What a script does in a tab of the person: see relay/use.ts. When Playwright acts for it, the browser sees that by
@@ -387,7 +387,12 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     downloadStarted: (tab, download) => relay.downloadStarted(tab, download),
     downloadEnded: (guid, complete) => relay.downloadEnded(guid, complete),
     onCdp: (listener) => channel.onEvent((event) => event.on === 'cdp' && listener(event)),
-    ownWorld: (tab) => relay.line(tab)?.top,
+    ownWorld: (tab, session) => {
+      const line = relay.line(tab);
+      if (session === undefined) return line?.top;
+      const world = line?.ownWorld(session);
+      return world === undefined ? undefined : { session, world };
+    },
     use: async (tab, does) => {
       await relay.line(tab)?.use.now(does);
     },

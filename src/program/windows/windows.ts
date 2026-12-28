@@ -50,7 +50,8 @@ export function openWindows(around: Around, { saved }: Pick<Files, 'saved'>): Wi
       pickers.delete(event.tab);
     }
   });
-  browser.onCdp(({ tab, method, params }) => {
+  browser.onCdp(({ tab, session, method, params }) => {
+    if (method === 'Page.windowOpen' && params['url'] === 'about:blank') prints.opening(tab, session);
     if (method !== 'Page.fileChooserOpened') return;
     // It fails when the tab closes.
     void pickers

@@ -42,6 +42,16 @@ export class Prints {
     return this.#work.get(tab);
   }
 
+  /** A page can write and print a new window before we connect to it. Its opener stands still until the preview closes. */
+  opening(tab: TabId, session?: string): void {
+    const { browser } = this.#around;
+    if (!browser.hello.vivaldi || browser.does(tab) !== 'acts') return;
+    const from = browser.ownWorld(tab, session);
+    if (!from) return;
+    const goesOn = this.#goesOn(tab, from);
+    browser.prints(this.#hasWindow(goesOn, 3_000).then((shown) => (shown ? soon(PATIENCE, goesOn) : undefined)));
+  }
+
   /**
    * Our world in a document of this tab says that it prints, or that it came so late that the page may print already. All
    * frames that are printed say so, some of them only when they are asked. `at`: when, by the clock of this computer.
@@ -95,8 +105,8 @@ export class Prints {
   }
 
   /** False when the page goes on by itself: the person prints from the browser's menu, or a script makes a PDF. */
-  async #hasWindow(goesOn: Promise<true>): Promise<boolean> {
-    for (const end = Date.now() + PATIENCE; Date.now() < end;) {
+  async #hasWindow(goesOn: Promise<true>, patience = PATIENCE): Promise<boolean> {
+    for (const end = Date.now() + patience; Date.now() < end;) {
       const targets = await this.#around.browser.call('api', { name: 'debugger.getTargets', args: [] });
       if (Array.isArray(targets) && targets.some(isPrintWindow)) return true;
       if (await soon(50, goesOn)) return false;
