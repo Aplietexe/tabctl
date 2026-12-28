@@ -15,7 +15,8 @@ export async function seedTabs(b: Bench) {
         : undefined;
     });
     async function group(name: string, list: number[]) {
-      const group = Number(await w.browser('chrome.tabs.group({tabIds:' + JSON.stringify(list) + '})'));
+      const options = { tabIds: list, createProperties: { windowId: win } };
+      const group = Number(await w.browser(`chrome.tabs.group(${JSON.stringify(options)})`));
       groups.push([group, name]);
     }
     if (second) {
