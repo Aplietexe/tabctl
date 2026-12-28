@@ -277,9 +277,12 @@ for (const kind of ['agent', 'person', 'pastWarning', 'pastWarning on another ho
     await page.route(url, (route) => route.abort());
     const late = await machine.host.when({ to: 'program', tab, method: 'Network.requestWillBeSent' }, { does: 'hold' });
     const paused = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
     const off = browser.onCdp(({ tab: id, method, params }) => {
       if (id !== tab || method !== 'Fetch.requestPaused') return;
-      if ((params['request'] as { url: string }).url === url) paused.resolve();
+      const address = (params['request'] as { url: string }).url;
+      if (address === url) paused.resolve();
+      if (address === next) second.resolve();
     });
     t.after(off);
     const result = outside.run(`fetch(${JSON.stringify(path)}, { method: 'POST' }).then(r => r.status)`);
@@ -294,12 +297,15 @@ for (const kind of ['agent', 'person', 'pastWarning', 'pastWarning on another ho
         t.after(() => drain.release());
         const removed = page.unrouteAll();
         await drain.caught;
-        const announced = page.waitForRequest(url);
+        const during = page.evaluate((where) => fetch(where).then((r) => r.status), next);
+        await second.promise;
+        const announced = page.waitForRequest(next);
         late.release();
         await announced;
         await page.route(next, (route) => route.fulfill({ status: 209 }));
         drain.release();
         await removed;
+        assert.equal(await during, 200);
       } else await page.unrouteAll();
     } finally {
       late.release();

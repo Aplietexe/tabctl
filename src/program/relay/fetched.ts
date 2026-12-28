@@ -17,7 +17,7 @@ interface Host {
 }
 interface Routes {
   readonly params: JsonObject;
-  readonly pending: Map<string, { readonly network: string; readonly local: Asked | null }>;
+  readonly pending: Map<string, { readonly owner: Routes; readonly network: string; readonly local: Asked | null }>;
 }
 
 export class Fetched {
@@ -37,7 +37,6 @@ export class Fetched {
       return this.#say(child);
     }
     const disabling = method === 'Fetch.disable';
-    const held = disabling && pending ? [...pending] : [];
     // Chrome can announce a cancellation after the page got AbortError. Playwright may continue the request
     // before disabling interception. Drain those events before the program itself could send anything.
     if (pending?.size && this.#hosts.size && (method === 'Fetch.continueRequest' || disabling)) {
@@ -47,8 +46,9 @@ export class Fetched {
     if (disabling) {
       const replaced = this.#theirs.get(child) !== routes;
       // Playwright can stop routing before Network announces the request.
-      for (const [requestId, paused] of replaced ? held : (pending ?? [])) {
-        if (!pending?.delete(requestId)) continue;
+      for (const [requestId, paused] of pending ?? []) {
+        if (replaced && paused.owner !== routes) continue;
+        pending?.delete(requestId);
         void this.#continue(child, { requestId }, paused.local).catch(() => {});
       }
       if (replaced) return {};
@@ -111,7 +111,7 @@ export class Fetched {
     const requestId = textIn(params, 'requestId');
     const routes = this.#theirs.get(child);
     if (routes) {
-      routes.pending.set(requestId, { network: textIn(params, 'networkId'), local });
+      routes.pending.set(requestId, { owner: routes, network: textIn(params, 'networkId'), local });
       return false;
     }
     // the tab can be gone already
