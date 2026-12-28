@@ -422,16 +422,20 @@ void describe('after the program ended', () => {
     assert.equal(next.state.open.get(id(52))?.secret, true);
   });
 
-  void test('the browser restores a secret popup of which only the site was saved', () => {
+  const privatePage = 'https://site/private';
+  const restartWithPopup = () => {
     const core = before();
-    const address = 'https://site/private';
-    core.at(1, { on: 'popup', tab: id(3), opener: id(2), address });
-    const next = new Core(write(core.state), [], SECOND).begins(a);
+    core.at(1, { on: 'popup', tab: id(3), opener: id(2), address: privatePage });
+    return new Core(write(core.state), [], SECOND).begins(a);
+  };
+
+  void test('the browser restores a secret popup of which only the site was saved', () => {
+    const next = restartWithPopup();
     next.at(
       SECOND,
-      { on: 'appeared', ...agents(50, address), agents: false },
+      { on: 'appeared', ...agents(50, privatePage), agents: false },
       { on: 'appeared', ...agents(51, 'https://site/1') },
-      { on: 'appeared', ...agents(53, address) },
+      { on: 'appeared', ...agents(53, privatePage) },
     );
     assert.equal(next.state.open.has(id(50)), false);
     assert.equal(next.state.open.get(id(51))?.secret, false);
@@ -439,6 +443,14 @@ void describe('after the program ended', () => {
     assert.ok(!write(next.state).includes('private'));
     const why = { is: 'reopened', tab: 3, now: 53, because: 'restart', idle: 2 * HOUR, address: 'https://site/' };
     assert.deepEqual(next.wants(SECOND, a, 3, 7), [{ do: 'refuse', ask: 7, why }]);
+  });
+
+  void test('reopening the site does not make the restored private page a spare copy', () => {
+    const next = restartWithPopup();
+    assert.deepEqual(next.wants(SECOND, a, 3, 7), [{ do: 'create', for: { is: 'lost', tab: 3 } }]);
+    next.at(SECOND, { on: 'appeared', ...agents(53, privatePage) });
+    assert.deepEqual(next.time(11 * SECOND), []);
+    assert.deepEqual(next.time(SECOND + 2 * HOUR), [{ do: 'close', tab: 53 }]);
   });
 
   void test('a tab of the person that no script has used yet is marked secret: it stays so', () => {

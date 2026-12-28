@@ -134,7 +134,9 @@ export function appeared(turn: Turn, { tab: id, address, agents }: Event<'appear
   const found = lostJustNow(turn, id, address) ?? (site && site !== address && lostJustNow(turn, id, site, true));
   if (!found) return;
   const { tab: old, gone, how } = found;
-  adopt(turn, id, { address: gone.address, idle: how.idle, secret: how.secret }, how.next.is !== 'none');
+  // Reopening just the site does not replace a page that the browser brought back at a different address.
+  const copy = how.next.is !== 'none' && gone.address === address;
+  adopt(turn, id, { address: gone.address, idle: how.idle, secret: how.secret }, copy);
   // One copy for each: the next tab like it is something else.
   const next = theCopyCame(how.next, id);
   (turn.again.has(old) ? turn.again : turn.gone).set(old, { ...gone, how: { ...how, next } });
