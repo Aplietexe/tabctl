@@ -375,7 +375,9 @@ test('what lies over a frame gets the click, and so does a frame in the frame', 
     heard.map(({ what }) => what).filter((what) => /^(pointerdown|pointerup|click) /.test(what)),
     ['pointerdown button', 'pointerup button', 'click button'],
   );
-  assert.ok((await heardIn(both.frame)).some(({ what }) => what === 'mousemove inner'));
+  await until('the outer frame hears the mouse enter the inner one', async () =>
+    (await heardIn(both.frame)).some(({ what }) => what === 'mousemove inner'),
+  );
   inmost.close();
   both.close();
   await page.close();
