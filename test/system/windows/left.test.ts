@@ -61,6 +61,9 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   const told = here.factsOf(tab).length;
   const page = await until('it is there', () => here.agent.test.outside.session((target) => target.url === url));
   await page.send('Page.enable');
+  await until('the person can click in the page', () =>
+    page.run("document.visibilityState === 'visible' && document.hasFocus()"),
+  );
   const atFirst = new Set(windows());
   // The browser itself hears of this click later than the page. So it is told of one that is a moment older.
   await page.send('Runtime.evaluate', { expression: '0', userGesture: true });
