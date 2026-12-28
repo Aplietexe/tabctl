@@ -449,11 +449,13 @@ void describe('after the program ended', () => {
       { on: 'appeared', ...agents(51, 'https://site/1') },
       { on: 'appeared', ...agents(53, privatePage) },
       { on: 'appeared', ...agents(54, 'https://site/other-private') },
+      { on: 'appeared', ...agents(55, 'https://site/') },
     );
     assert.equal(next.state.open.has(id(50)), false);
     assert.equal(next.state.open.get(id(51))?.secret, false);
     assert.equal(next.state.open.get(id(53))?.secret, true);
     assert.equal(next.state.open.get(id(54))?.secret, true);
+    assert.equal(next.state.open.get(id(55))?.secret, true);
     const saved = write(next.state);
     assert.doesNotMatch(saved, /private/);
     const updated = new Core(saved, [agents(53, privatePage)], 2 * SECOND);

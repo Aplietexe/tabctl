@@ -131,7 +131,7 @@ export function appeared(turn: Turn, { tab: id, address, agents }: Event<'appear
   if (address === BLANK) return adopt(turn, id, NEW, true);
   // A popup of a secret page can have just its site on file. Prefer an exact match and keep only what was saved.
   const site = siteOf(address);
-  const found = lostJustNow(turn, id, address) ?? (site && site !== address && lostJustNow(turn, id, site, true));
+  const found = lostJustNow(turn, id, address) ?? (site && lostJustNow(turn, id, site, true));
   if (!found) return;
   const { tab: old, gone, how } = found;
   // Several pages can fit one saved site. Keep the others private too, without changing where the old name leads.
@@ -157,8 +157,8 @@ function adopt(turn: Turn, id: TabId, its: Pick<Tab, 'address' | 'idle' | 'secre
   const since = leftover && idle !== 'never' ? turn.now + LEFTOVER - idle : turn.now;
   // A script can have it already, by the number that the person or `tabs()` gave.
   const had = turn.open.get(id);
-  const address = restoredAddress(its, had && whereItIs(had));
   const secret = had?.secret || its.secret;
+  const address = restoredAddress({ ...its, secret }, had && whereItIs(had));
   const user = { is: 'nobody', since } as const;
   turn.open.set(id, { ...blank, user, ...had, of: 'agents', address, meanwhile: undefined, idle, secret });
 }
