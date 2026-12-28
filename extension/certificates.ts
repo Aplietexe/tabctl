@@ -4,16 +4,58 @@
 import type { TabId } from '../src/shared/names.ts';
 import { isUsed } from './debug.ts';
 import { tell } from './port.ts';
-import { send } from './send.ts';
+import { type At, send } from './send.ts';
 import { takeBack } from './focus.ts';
 import { isKnownVivaldi } from './windows.ts';
 
 /** Enough for a connection to the other end of the world. If not, the server sees one request more. */
 const PATIENCE = 1_000;
 const ASKS = 'net::ERR_SSL_CLIENT_AUTH_CERT_NEEDED';
+const HEADERS_FIRST = null;
 
-/** By tab and the browser's number of the request. Null: it has left, and that it began is still to be told. */
-const waiting = new Map<string, ReturnType<typeof setTimeout> | null>();
+type Paused = (refused: boolean) => void;
+type Load = {
+  readonly tab: Tab;
+  readonly id: string;
+  readonly origin: string;
+  session: string | undefined;
+  announced: boolean;
+  route?: string;
+  timer?: ReturnType<typeof setTimeout>;
+};
+type Queue = { first: Load; readonly others: Map<Load, Paused> };
+type Refusal = { readonly origin: string; readonly told: Set<Tab> };
+type Tab = {
+  readonly id: TabId;
+  readonly waiting: Map<string, Load | null>;
+  ending?: Refusal;
+};
+const tabs = new Map<number, Tab>();
+/** The browser shares a certificate choice across tabs and frames, also while its window closes. */
+const connecting = new Map<string, Queue | Refusal>();
+
+function ended(tab: Tab): void {
+  const refusal = tab.ending;
+  if (refusal && connecting.get(refusal.origin) === refusal) connecting.delete(refusal.origin);
+  delete tab.ending;
+}
+
+export function use(id: number): void {
+  const before = tabs.get(id);
+  if (before) {
+    ended(before);
+    for (const request of before.waiting.keys()) finish(before, request, 'try next');
+    tabs.delete(id);
+  }
+  if (isUsed(id)) tabs.set(id, { id: id as TabId, waiting: new Map() });
+}
+
+export function detached(id: number, session: string): void {
+  const tab = tabs.get(id);
+  if (!tab) return;
+  for (const load of tab.waiting.values()) if (load?.session === session) finish(tab, load.id, 'try next');
+}
+
 const ANSWERED = '';
 /** What a look at a server ended with. All that wait for the same one share it, and an answer is kept. */
 const looks = new Map<string, Promise<string>>();
@@ -50,10 +92,6 @@ function endOf(origin: string): Promise<string> {
   return look;
 }
 
-/**
- * What the page loads has to end before its frames do. When the browser's window for one of them closes, all others to this
- * server go on without a certificate, and the browser asks the person no more until it starts again.
- */
 async function stopInside(tab: number): Promise<void> {
   const target = { tabId: tab, allFrames: true };
   const stopped = chrome.scripting.executeScript({ target, func: () => stop(), injectImmediately: true });
@@ -74,62 +112,194 @@ export function listen(): void {
     });
 }
 
-const ending = new Set<number>();
-type Waits = { readonly tab: number; readonly url: string; readonly since: number; readonly still: () => boolean };
+function tellRefusal(tab: Tab): void {
+  tell({ on: 'asks', tab: tab.id, what: 'certificate', refused: true });
+}
 
-async function look({ tab, url, since, still }: Waits): Promise<void> {
-  const { origin } = new URL(url);
-  if ((await endOf(origin)) !== ASKS || !still() || ending.has(tab)) return;
-  ending.add(tab);
+function refuse(load: Load, answer: Paused, told: Set<Tab>): void {
+  forget(load);
+  answer(true);
+  if (told.has(load.tab)) return;
+  told.add(load.tab);
+  tellRefusal(load.tab);
+}
+
+async function look(now: Tab, origin: string, since: number, still: () => boolean): Promise<void> {
+  const tab = now.id;
+  if ((await endOf(origin)) !== ASKS || !still() || tabs.get(tab) !== now) return;
+  const queue = connecting.get(origin);
+  const refusal = { origin, told: new Set([now]) };
+  // A popup can ask on its own while another tab has the first intercepted request.
+  if (queue && 'first' in queue && queue.first.tab === now) {
+    connecting.delete(origin);
+    forget(queue.first);
+    for (const [other, paused] of queue.others) refuse(other, paused, refusal.told);
+  }
+  if (now.ending) return;
+  now.ending = refusal;
+  if (!connecting.has(origin)) connecting.set(origin, refusal);
   try {
     // A window that shows nothing yet has to show something, or Playwright never hands it to the script.
     const shows = (await chrome.tabs.get(tab)).url !== '';
+    if (tabs.get(tab) !== now) return;
     if (shows) {
       await stopInside(tab);
+      if (tabs.get(tab) !== now) return;
       await send({ tabId: tab }, 'Page.stopLoading');
     } else await send({ tabId: tab }, 'Page.navigate', { url: 'about:blank' });
+    if (tabs.get(tab) !== now) return;
     void takeBack(since);
     if (isKnownVivaldi()) withKeyboard.add(tab);
-    tell({ on: 'asks', tab: tab as TabId, what: 'certificate', refused: true });
+    tellRefusal(now);
   } finally {
-    ending.delete(tab);
+    ended(now);
   }
 }
 
 /** The first request of a window is out before the debugger is there. */
 export function opened(tab: number): void {
+  const now = tabs.get(tab);
+  if (!now) return;
   const since = Date.now();
   const late = async (): Promise<void> => {
     const { url, pendingUrl = '' } = await chrome.tabs.get(tab);
-    if (!url && pendingUrl.startsWith('https:')) await look({ tab, url: pendingUrl, since, still: () => true });
+    if (tabs.get(tab) === now && !url && pendingUrl.startsWith('https:'))
+      await look(now, new URL(pendingUrl).origin, since, () => true);
   };
   // the tab can be gone
   setTimeout(() => void late().catch(() => {}), PATIENCE);
 }
 
-const LEFT = /^Network\.(requestWillBeSentExtraInfo|responseReceived|loadingFinished|loadingFailed)$/;
+function watch(load: Load): void {
+  const { tab } = load;
+  const since = Date.now();
+  const still = (): boolean => tab.waiting.get(load.id) === load && load.timer === timer;
+  const timer = setTimeout(() => {
+    void look(tab, load.origin, since, still)
+      .catch(() => {})
+      .finally(() => still() && finish(tab, load.id, 'release all'));
+  }, PATIENCE);
+  load.timer = timer;
+}
 
-export function hears(tab: number, method: string, params: object = {}): void {
-  const { requestId, request } = params as { requestId?: string; request?: { url: string } };
-  const key = `${tab} ${requestId}`;
+/** Fetch and Network can tell of the same request in either order. A redirect keeps its network number. */
+function begin(tab: Tab, id: string, url: string, session: string | undefined): Load {
+  const { origin } = new URL(url);
+  const before = tab.waiting.get(id);
+  if (before?.origin === origin) return before;
+  if (before) finish(tab, id, 'try next');
+  const load: Load = { tab, id, origin, session, announced: false };
+  tab.waiting.set(id, load);
+  watch(load);
+  return load;
+}
+
+function stopTimer(load: Load): void {
+  clearTimeout(load.timer);
+  delete load.timer;
+}
+
+/** A script can answer a request itself. Only when it continues the request does the browser contact the site. */
+export function paused(id: number, at: At, params: object, ours: boolean): boolean {
+  const { requestId, networkId, request } = params as {
+    requestId: string;
+    networkId?: string;
+    request: { url: string };
+  };
+  const tab = tabs.get(id);
+  const load =
+    tab && networkId && request.url.startsWith('https:') ? begin(tab, networkId, request.url, at.sessionId) : undefined;
+  if (load) load.session = at.sessionId;
+  if (ours) void proceed(at, { requestId }, load).catch(() => {});
+  else if (load) {
+    stopTimer(load);
+    load.route = requestId;
+  }
+  return ours;
+}
+
+export function continuing(at: At, params: object): Promise<object | undefined> {
+  const { requestId, url } = params as { requestId: string; url?: string };
+  const tab = tabs.get(at.tabId ?? -1);
+  if (tab) {
+    for (const load of tab.waiting.values()) {
+      if (!load || load.route !== requestId || load.session !== at.sessionId) continue;
+      delete load.route;
+      const next = url?.startsWith('https:') ? begin(tab, load.id, url, at.sessionId) : load;
+      return proceed(at, params, next);
+    }
+  }
+  return send(at, 'Fetch.continueRequest', params);
+}
+
+function proceed(at: At, params: object, load?: Load): Promise<object | undefined> {
+  const go = () => send(at, 'Fetch.continueRequest', params);
+  if (!load) return go();
+  const { requestId } = params as { requestId: string };
+  return new Promise((resolve) => {
+    const answer: Paused = (stop) =>
+      resolve(stop ? send(at, 'Fetch.failRequest', { requestId, errorReason: 'Aborted' }) : go());
+    const queue = connecting.get(load.origin);
+    if (queue && 'told' in queue) return refuse(load, answer, queue.told);
+    if (queue && queue.first !== load) {
+      stopTimer(load);
+      queue.others.set(load, answer);
+      return;
+    }
+    if (!queue) connecting.set(load.origin, { first: load, others: new Map() });
+    if (!load.timer) watch(load);
+    answer(false);
+  });
+}
+
+function forget(load: Load): void {
+  clearTimeout(load.timer);
+  load.tab.waiting.delete(load.id);
+}
+
+function finish(tab: Tab, id: string, how: 'release all' | 'try next'): void {
+  const load = tab.waiting.get(id);
+  if (!load) return void tab.waiting.delete(id);
+  forget(load);
+  const queue = connecting.get(load.origin);
+  if (!queue || 'told' in queue) return;
+  if (queue.first !== load) {
+    const held = queue.others.get(load);
+    queue.others.delete(load);
+    held?.(false);
+    return;
+  }
+  const next = how === 'try next' && queue.others.entries().next().value;
+  if (next) {
+    const [first, paused] = next;
+    queue.others.delete(first);
+    queue.first = first;
+    watch(first);
+    return paused(false);
+  }
+  connecting.delete(load.origin);
+  for (const [other, paused] of queue.others) {
+    watch(other);
+    paused(false);
+  }
+}
+
+const LEFT =
+  /^Network\.(requestWillBeSentExtraInfo|requestServedFromCache|responseReceived|loadingFinished|loadingFailed)$/;
+
+export function hears(tab: number, session: string | undefined, method: string, params: object = {}): void {
+  const now = tabs.get(tab);
+  if (!now) return;
+  const { requestId: id, request } = params as { requestId?: string; request?: { url: string } };
+  if (!id) return;
   if (method === 'Network.requestWillBeSent') {
-    const before = waiting.get(key);
-    if (before) clearTimeout(before);
-    waiting.delete(key);
     const { url = '' } = request ?? {};
-    if (before === null || !url.startsWith('https:')) return;
-    const since = Date.now();
-    const timer = setTimeout(() => {
-      const still = (): boolean => waiting.get(key) === timer;
-      void look({ tab, url, since, still })
-        .catch(() => {})
-        .finally(() => still() && waiting.delete(key));
-    }, PATIENCE);
-    waiting.set(key, timer);
+    if (now.waiting.get(id) === HEADERS_FIRST || !url.startsWith('https:')) finish(now, id, 'try next');
+    else begin(now, id, url, session).announced = true;
   } else if (LEFT.test(method)) {
-    const timer = waiting.get(key);
-    if (timer) clearTimeout(timer);
-    if (timer || !method.endsWith('ExtraInfo')) waiting.delete(key);
-    else waiting.set(key, null);
+    const sent = method.endsWith('ExtraInfo');
+    const early = sent && !now.waiting.get(id)?.announced;
+    finish(now, id, sent ? 'release all' : 'try next');
+    if (early) now.waiting.set(id, HEADERS_FIRST);
   }
 }

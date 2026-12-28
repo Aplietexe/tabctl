@@ -25,10 +25,29 @@ export const stillAsks = (tab: number, heardThrough: number): boolean => (askedA
 const listeners: ((used: readonly number[]) => void)[] = [];
 export const onUsed = (listener: (used: readonly number[]) => void): void => void listeners.push(listener);
 function hold(tab: number, as: Hold | null): void {
+  const before = isUsed(tab);
   if (as) held.set(tab, as);
   else if (!held.delete(tab)) return;
+  if (!as) certificateSessions.delete(tab);
+  else if (!certificateSessions.has(tab)) certificateSessions.set(tab, new Set(['']));
+  if (isUsed(tab) !== before) {
+    certificates.use(tab);
+    for (const session of certificateSessions.get(tab) ?? []) intercept(tab, session);
+  }
   const used = [...held.keys()].filter(isUsed);
   for (const listener of listeners) listener(used);
+}
+
+const certificateSessions = new Map<number, Set<string>>();
+function restoreInterception(tab: number, session: string): void {
+  certificateSessions.get(tab)?.add(session);
+  if (isUsed(tab)) intercept(tab, session);
+}
+
+function intercept(tabId: number, sessionId: string): void {
+  const at = sessionId ? { tabId, sessionId } : { tabId };
+  if (isUsed(tabId)) void post(at, 'Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
+  else void post(at, 'Fetch.disable');
 }
 
 /** An agent acts in the tab. Nothing in its page may open a window. */
@@ -210,9 +229,16 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
   if (first) await first;
   if ('userGesture' in params && params['userGesture'] === true) await mayOpen(tab);
   if (isUsed(tab)) closesPrint(method, params);
-  const goes = (): Promise<object | undefined> =>
-    send(session ? { tabId: tab, sessionId: session } : { tabId: tab }, method, params, give.heardThrough);
-  const answer = await (method === 'Page.printToPDF' ? prints(tab, goes) : goes());
+  const at = session ? { tabId: tab, sessionId: session } : { tabId: tab };
+  if (method === 'Fetch.continueRequest') return certificates.continuing(at, params);
+  const goes = (): Promise<object | undefined> => send(at, method, params, give.heardThrough);
+  const reply = method === 'Page.printToPDF' ? prints(tab, goes) : goes();
+  if (method === 'Fetch.enable') {
+    const sessions = certificateSessions.get(tab);
+    if (sessions?.delete(session ?? '')) void reply.catch(() => sessions.add(session ?? ''));
+  }
+  if (method === 'Fetch.disable') restoreInterception(tab, session ?? '');
+  const answer = await reply;
   if (method === 'Emulation.setDeviceMetricsOverride') chosen.add(tab);
   if (method === 'Emulation.clearDeviceMetricsOverride') {
     chosen.delete(tab);
@@ -274,12 +300,22 @@ export function listen(adopted: (tab: number) => void): void {
   certificates.listen();
   chrome.debugger.onEvent.addListener((source, method, params) => {
     if (source.tabId === undefined) return;
-    const { targetInfo } = (params ?? {}) as { targetInfo?: { type: string } };
+    const { targetInfo, sessionId } = (params ?? {}) as { targetInfo?: { type: string }; sessionId?: string };
     if (targetInfo?.type === 'iframe' || (source.sessionId && method === 'Page.frameNavigated'))
       framed.set(source.tabId, Date.now());
+    if (sessionId && method === 'Target.attachedToTarget' && targetInfo?.type === 'iframe')
+      restoreInterception(source.tabId, sessionId);
+    if (sessionId && method === 'Target.detachedFromTarget') {
+      certificateSessions.get(source.tabId)?.delete(sessionId);
+      certificates.detached(source.tabId, sessionId);
+    }
     if (stops.hears(source.tabId, source.sessionId, method, params)) return;
     if (isUsed(source.tabId)) {
-      certificates.hears(source.tabId, method, params);
+      if (method === 'Fetch.requestPaused') {
+        const ours = certificateSessions.get(source.tabId)?.has(source.sessionId ?? '') ?? false;
+        if (certificates.paused(source.tabId, source, params ?? {}, ours)) return;
+      }
+      certificates.hears(source.tabId, source.sessionId, method, params);
       hearsPrint(method, params);
     }
     if (method === 'Network.requestWillBeSent') requests.hears(source.tabId, params ?? {});
