@@ -7,6 +7,8 @@ import { cpSync, existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { makeRelease } from '../../scripts/release/release.ts';
+import type { Config } from '../../src/shared/config.ts';
+import type { Orders } from '../unit/machines/cutter.ts';
 import { forget, newPerson, onlyOnThrowawayMachines, run, sudo } from './person.ts';
 import type { Person } from './person.ts';
 
@@ -103,32 +105,28 @@ for (const name of names.slice(1)) {
   say(`60 MB to ${name} and back in ${((Date.now() - before) / 1000).toFixed(1)} s`);
 }
 
-/** Cuts every connection to `far` when a file of `who` is about half there. Gives back how much of it was there then. */
-async function cutInTheMiddle(who: string): Promise<number> {
-  const script = `
-    touch /tmp/before-cut
-    size() { find /home/${who}/.tabctl/files -type f -newer /tmp/before-cut -printf '%s\\n' | sort -n | tail -1; }
-    for i in $(seq 3000); do
-      now=$(size)
-      if [ "\${now:-0}" -gt 10000000 ]; then pkill -KILL -u far -f '^sshd' && size; exit; fi
-      sleep 0.005
-    done`;
-  const { text } = await run('sudo', ['-n', 'bash', '-s'], script);
-  return Number(text);
-}
+const near = the('near');
+const config = JSON.parse(await good(near, 'cat .tabctl/config.json')) as Config;
+const ssh = config.machines['far'];
+assert.ok(ssh);
+const cutter = path.join(folder, 'repository/test/unit/machines/cutter.ts');
+const far = [`${near.home}/.tabctl/node/node`, cutter, `${near.home}/cut.json`, ...ssh];
+const changed = { ...config, machines: { ...config.machines, far } };
+await good(near, `cat > .tabctl/config.json <<'END'\n${JSON.stringify(changed)}\nEND`);
 
-for (const [way, who] of [
-  ['there', 'far'],
-  ['back', 'near'],
+for (const [way, step] of [
+  ['there', 'chunk'],
+  ['back', 'read'],
 ] as const) {
   const count = await ran('far');
-  const cutting = cutInTheMiddle(who);
+  const match = { do: step, at: 32 * 1024 * 1024 };
+  const orders = { cut: 'before the answer', match, times: 1 } satisfies Omit<Orders, 'arrived'>;
+  await good(near, `echo '${JSON.stringify(orders)}' > cut.json`);
   const { text, code } = await copy('far');
-  const size = await cutting;
-  assert.ok(size > 0 && size < 60_000_000, `${size} bytes were there when it was cut`);
+  assert.deepEqual(JSON.parse(await good(near, 'cat cut.json')), { ...orders, times: 0 });
   assert.equal(code, 0, text);
   assert.equal(await ran('far'), count + 1);
-  say(`cut on the way ${way} after ${Math.round(size / 1e6)} MB: the file is whole, and the script ran once`);
+  say(`cut on the way ${way} at byte ${match.at}: the file is whole, and the script ran once`);
 }
 
 sshd.kill();
