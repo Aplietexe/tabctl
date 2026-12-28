@@ -216,7 +216,8 @@ export const interactions = set('interactions', {
         const r =
           await t.run(`await page.goto(${js(t.page('/copy'))}); await page.click('#text', { clickCount: 3 }); await page.keyboard.press('ControlOrMeta+c');
         await page.click('#to'); await page.keyboard.press('ControlOrMeta+v'); await sleep(400); await page.click('#copy'); await sleep(400);
-        await page.click('#to'); await page.keyboard.press('ControlOrMeta+v'); await sleep(400); return 'did it'`);
+        await page.click('#to'); await page.keyboard.press('ControlOrMeta+v'); return 'did it'`);
+        t.is(await t.heard('did', 3), 'the two pastes and the copy reached the site', r.text);
         const all = did(t).map((x) => String(x).trim());
         t.is(all.includes('pasted Carry this text'), 'the text of the page', { all, text: r.text });
         t.is(all.includes('copied') && all.includes('pasted copied by the page'), 'what its button copied', {
