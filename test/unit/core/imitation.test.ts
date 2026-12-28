@@ -101,6 +101,26 @@ void describe('a log of the channel', () => {
     for (const heard of [167, 169]) assert.match(answer(heard).join('\n'), /reply 2.*no question was open/);
   });
 
+  void test('a person can answer one question between letting go of the tab and connecting again', () => {
+    const across = (when: 'early' | 'late' | 'twice' | 'failed' | 'elsewhere') =>
+      log(({ ask, reply, event, fail }) => {
+        ask(1, 'attach');
+        reply(1);
+        if (when === 'early') event(asks);
+        const where = { tab: when === 'elsewhere' ? 8 : tab };
+        ask(2, 'detach', where);
+        ask(3, 'attach', where);
+        if (when !== 'early') event(asks);
+        event(asks);
+        if (when === 'twice') event(asks);
+        if (when === 'failed') fail(2, 'not detached');
+        else reply(2);
+      });
+    assert.deepEqual(across('early'), []);
+    assert.deepEqual(across('late'), []);
+    for (const when of ['twice', 'failed', 'elsewhere'] as const) assert.match(across(when).join(), /another question/);
+  });
+
   const impossible: { readonly [what: string]: readonly [Parameters<typeof log>[0], RegExp] } = {
     'a command ran in a page that a question had stopped': [
       ({ ask, reply, event }) => {

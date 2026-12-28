@@ -146,6 +146,13 @@ const FOUND: Readonly<Record<string, readonly [Start, string]>> = {
      eleven seconds pass; two hours pass; eleven seconds pass; work; reply; the program is replaced;
      it brings back a tab 0 1`,
   ],
+  'another page on a private site comes back after the browser quits twice': [
+    [1, false, false],
+    `a page opens a window; a page opens a window 4 0; it marks a tab secret; the browser quits and starts again;
+     it brings back a tab 7 1; a page opens a window; the program is replaced; the person closes a tab;
+     the browser quits and starts again; it brings back a tab 0 1; the browser quits and starts again;
+     a script begins; it wants a tab`,
+  ],
   'a private window goes elsewhere just before restart without telling the program': [
     [1, false, false],
     `a page opens a window 0 5; event; it marks a tab secret; it opens a tab; a window is announced; work;
