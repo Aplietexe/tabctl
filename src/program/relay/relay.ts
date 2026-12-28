@@ -59,6 +59,7 @@ export class Relay implements ConnectOverCDPTransport {
   readonly #drawn: Drawn;
   readonly #front: Front;
   readonly #lines = new Map<TabId, Line>();
+  readonly #known = new WeakSet<Line>();
   readonly #opening = new Map<TabId, Promise<Line>>();
   readonly #closing = new Map<TabId, Promise<void>>();
   readonly #also = new Map<string, Line>();
@@ -222,10 +223,12 @@ export class Relay implements ConnectOverCDPTransport {
   }
 
   known(tab: TabId): void {
+    const line = this.#lines.get(tab);
+    if (line) this.#known.add(line);
     this.questions.known(tab);
     for (const heard of this.#requests.known(tab)) {
       if ('on' in heard) this.#report(heard);
-      else this.#lines.get(tab)?.hear(heard);
+      else line?.hear(heard);
     }
   }
 
@@ -295,9 +298,12 @@ export class Relay implements ConnectOverCDPTransport {
       this.trust.opened(event.tab, event.opener);
       this.questions.opened(event.tab);
       this.#early.opened(event.tab);
-      if (event.attached) this.#requests.opened(event.tab);
-      // Vivaldi's box closes only with its tab.
-      if (event.attached && !this.#hello.vivaldi) this.#boxes.opened(event.tab);
+      const line = this.#lines.get(event.tab);
+      if (line && this.#known.has(line)) this.questions.known(event.tab);
+      else if (event.attached) {
+        this.#requests.opened(event.tab);
+        if (!this.#hello.vivaldi) this.#boxes.opened(event.tab);
+      }
     } else if (event.on === 'removed') this.#removed(event.tab);
     else if (event.on === 'refused') {
       if (this.#boxes.isNowhere(event.url)) return;

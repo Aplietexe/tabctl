@@ -34,14 +34,16 @@ test('Playwright gets what a window sent once it knows the page, in order and wi
 });
 
 /** A window that a page opened, on its way to being connected. */
-async function opening() {
+async function opening(late = false) {
   const played = browser();
   const { channel, heard, say, settled } = played;
   // In Chrome it would first look for a box of the browser in the window.
   const hello = { profile: 'p', vivaldi: true, userAgent: 'u', extension: 'e', version: '0', front: true };
   const reported: string[] = [];
   const relay = new Relay(channel, hello, ({ on }) => void reported.push(on), new Front(channel, hello, {}));
-  say({ event: 1, is: { on: 'popup', tab: WINDOW, opener: 6, url: 'https://a.example/', attached: true } });
+  const announce = () =>
+    say({ event: 1, is: { on: 'popup', tab: WINDOW, opener: 6, url: 'https://a.example/', attached: true } });
+  if (!late) announce();
   await settled();
   const connecting = relay.openTab(WINDOW, 'agents');
   const attach = await until('the request to connect', () => heard.find((one) => 'op' in one && one.op === 'attach'));
@@ -49,7 +51,7 @@ async function opening() {
     say({ reply: 'id' in attach ? attach.id : 0, result: { target: 'main' } });
     await connecting;
   };
-  return { ...played, relay, reported, connected };
+  return { ...played, relay, reported, connected, announce };
 }
 
 test('of a window that is connected Playwright hears nothing of requests before it knows the page', async () => {
@@ -86,4 +88,35 @@ test('the browser warns of the page of a window while that is still being connec
   assert.deepEqual(reported, ['popup', 'refused']);
   await connected();
   await until('the warning to be told', () => reported.includes('warned'));
+});
+
+test('a window found by number before its announcement delivers replies once Playwright knows it', async () => {
+  for (const known of [false, true]) {
+    const { relay, say, settled, connected, reported, announce } = await opening(true);
+    await connected();
+    if (known) relay.known(WINDOW);
+    announce();
+    say({ event: 2, is: { on: 'came', tab: WINDOW, method: 'POST', url: 'https://a.example/save', at: 1 } });
+    await settled();
+    if (!known) {
+      assert.deepEqual(reported, ['popup']);
+      relay.known(WINDOW);
+    }
+    say({ event: 3, is: { on: 'cdp', tab: WINDOW, method: 'Page.javascriptDialogClosed', params: { result: false } } });
+    await settled();
+    assert.deepEqual(reported, ['popup', 'came']);
+  }
+});
+
+test('Vivaldi closes a silent popup without navigating away first', async () => {
+  const { relay, heard, say, connected } = await opening();
+  await connected();
+  const closing = relay.closeTab(WINDOW);
+  const command = await until('the window to be closed', () =>
+    heard.find((one) => 'op' in one && (one.op === 'close' || one.give['method'] === 'Page.navigate')),
+  );
+  assert.ok('op' in command);
+  assert.equal(command.op, 'close');
+  say({ reply: command.id, result: null });
+  await closing;
 });
