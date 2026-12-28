@@ -146,11 +146,9 @@ export async function nowOf(line: Line, way: Way): Promise<Way> {
 
 const SIZE = '[innerWidth, innerHeight, scrollX, scrollY, devicePixelRatio]';
 
-/** A stuck frame gets no more questions. A slow one can take this long for a single answer, even before
- * we get to the frame inside it. */
-const ANSWER_MS = 3_000;
+const FRAME_REPLY_MS = 3_000;
 async function look(line: Line, child: Child, method: string, params: JsonObject): Promise<JsonObject> {
-  const reply = await within(ANSWER_MS, line.cdp(method, params, child));
+  const reply = await within(FRAME_REPLY_MS, line.cdp(method, params, child));
   if (!reply) throw Error('The frame did not answer.');
   return reply;
 }
