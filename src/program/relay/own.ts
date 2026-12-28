@@ -56,6 +56,7 @@ export class Own {
   start(child: Child, acts: boolean): void {
     if (child === null) {
       this.#name = `tabctl${++count}`;
+      this.#top = undefined;
       this.#says.clear();
       this.#worlds.clear();
       this.#newest.clear();
@@ -134,7 +135,7 @@ export class Own {
     // one name, one world: this names the one that is there
     void this.#cdp('Page.createIsolatedWorld', { frameId: frame, worldName: name }, child)
       .then(({ executionContextId: contextId }) => {
-        if (typeof contextId !== 'number') return;
+        if (name !== this.#name || typeof contextId !== 'number') return;
         if (isTop && document === this.#document) {
           this.#top = contextId;
           this.#first ??= contextId;

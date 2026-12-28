@@ -20,6 +20,12 @@ test('a delayed connection to the page is not evidence that it needs moving', as
   await turn();
   t.mock.timers.tick(2_000);
   assert.equal(push.mock.callCount(), 1);
+  // Even if the old connection's last reply arrives during the next one.
+  own.listen(null, 'frame', true);
+  own.start(null, true);
+  await turn();
+  t.mock.timers.tick(1_000);
+  assert.equal(push.mock.callCount(), 1);
 });
 
 /** A page that has not drawn for so long that it gets a push, which goes on until `pushed`. */
