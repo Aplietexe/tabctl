@@ -153,8 +153,9 @@ export class Browser {
     if (op !== 'cdp') throw Error(`The imitation has no ${op}`);
     const params = give['params'] as JsonObject;
     if (give['method'] === 'Page.handleJavaScriptDialog') {
+      const heardThrough = give['heardThrough'];
+      if (typeof heardThrough === 'number' && (tab.question?.announcedAt ?? Infinity) > heardThrough) return {};
       if (!tab.question?.announcedAt) throw Error('{"code":-32602,"message":"No dialog is showing"}');
-      if (Number(give['heardThrough']) < tab.question.announcedAt) return null;
       return this.answer(tab, params['accept'] === true);
     }
     if (give['method'] === 'Page.navigate') return this.go(tab, textOf(params, 'url'));

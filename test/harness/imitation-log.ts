@@ -160,7 +160,14 @@ class Check {
     if (op !== 'cdp') return () => undefined;
     if (WITHOUT_THE_PAGE.test(textOf(give, 'method'))) return closed;
     if (give['method'] !== 'Page.handleJavaScriptDialog') return (at) => closed(at) ?? stopped(at);
-    return (at) => closed(at) ?? (then(at).question === 'none' ? 'no question was open' : undefined);
+    const heardThrough = give['heardThrough'];
+    const offset = (this.last ?? 0) - this.count;
+    const heard = typeof heardThrough === 'number' ? heardThrough - offset : 0;
+    const knew = Number.isInteger(heard) && heard <= after ? then(heard).question : 'unknown';
+    return (at) => {
+      const question = knew === 'unknown' ? then(at).question : knew;
+      return closed(at) ?? (question === 'none' ? 'no question was open' : undefined);
+    };
   }
 }
 

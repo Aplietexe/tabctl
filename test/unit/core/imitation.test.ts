@@ -84,6 +84,23 @@ void describe('a log of the channel', () => {
     assert.deepEqual(meanwhile, []);
   });
 
+  void test('a late answer fits only if the program still thought the question was open', () => {
+    const drawn = { on: 'cdp', tab, method: 'Runtime.bindingCalled', params: {} } as const;
+    const answer = (heardThrough: number) =>
+      log(({ ask, reply, event }) => {
+        ask(1, 'attach');
+        reply(1);
+        event(asks, 168);
+        event(closes, 169);
+        event(drawn, 170);
+        event(drawn, 171);
+        ask(2, 'cdp', { tab, method: 'Page.handleJavaScriptDialog', params: { accept: true }, heardThrough });
+        reply(2);
+      });
+    assert.deepEqual(answer(168), []);
+    for (const heard of [167, 169]) assert.match(answer(heard).join('\n'), /reply 2.*no question was open/);
+  });
+
   const impossible: { readonly [what: string]: readonly [Parameters<typeof log>[0], RegExp] } = {
     'a command ran in a page that a question had stopped': [
       ({ ask, reply, event }) => {
