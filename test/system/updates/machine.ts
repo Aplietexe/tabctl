@@ -129,14 +129,12 @@ export class Machine {
     for (const { pid } of await this.programs()) await run('sudo', ['-n', 'kill', '-KILL', String(pid)]);
   }
   async turnOff(): Promise<void> {
-    await until(
-      `everything of ${this.user} to end`,
-      async () => (await run('sudo', ['-n', 'pkill', '-KILL', '-u', this.user])).code !== 0,
-      20_000,
-    );
+    const stopProcesses = async (): Promise<boolean> =>
+      (await run('sudo', ['-n', 'pkill', '-KILL', '-u', this.user])).code !== 0;
+    if ((await run('mountpoint', ['-q', this.home])).code === 0) await detach(this.home, stopProcesses);
+    else await until(`everything of ${this.user} to end`, stopProcesses, 20_000);
     this.#cdp?.close();
     this.#witness = undefined;
-    if ((await run('mountpoint', ['-q', this.home])).code === 0) await detach(this.home);
   }
 
   /** `from`: what the computer finds on its disk when it starts. */

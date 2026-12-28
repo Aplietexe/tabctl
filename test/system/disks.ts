@@ -35,8 +35,16 @@ export async function attach(file: string, at: string): Promise<void> {
   await sudo('mount', '-o', `loop${same}`, file, at);
 }
 
-export async function detach(at: string): Promise<void> {
-  await until(`${at} to be free`, () => sudo('umount', '-R', at).then(() => true), 40_000);
+export async function detach(at: string, stopProcesses?: () => Promise<boolean>): Promise<void> {
+  await until(
+    `${at} to be free`,
+    async () => {
+      if (stopProcesses && !(await stopProcesses())) return false;
+      await sudo('umount', '-R', at);
+      return true;
+    },
+    40_000,
+  );
 }
 
 /** A place where a copy of a file takes no time and is of one single moment, whatever is written to it meanwhile. */
