@@ -32,7 +32,7 @@ export function created(turn: Turn, { for: purpose, tab: id }: Event<'created'>)
     adopt(turn, id, NEW, true);
     return void turn.orders.push({ do: 'create', for: purpose });
   }
-  if (turn.gone.has(id)) return failed(turn, purpose, CLOSED);
+  if (turn.gone.has(id) || turn.open.get(id)?.closing) return failed(turn, purpose, CLOSED);
   const tab = made(turn, purpose);
   add(turn, id, { ...blank, of: 'agents', address: BLANK, user: { is: 'tabctl', for: purpose }, ...tab });
   if (!tab && turn.open.has(id)) discard(turn, id);

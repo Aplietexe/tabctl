@@ -213,6 +213,18 @@ void describe('coming back to a tab', () => {
   const lost = { tab: id(1), because: 'idle', idle: 2 * HOUR, address: 'https://site/1' };
   const purpose = { is: 'lost', tab: id(1) } as const;
 
+  void test('a late reply cannot give a lost name to a blank tab already closing', () => {
+    const core = timedOut();
+    const now = 3 * HOUR;
+    core.wants(now, a, 1, 7);
+    core.at(now, { on: 'appeared', tab: id(2), agents: true, address: 'about:blank' });
+    assert.deepEqual(core.time(now + 10 * SECOND), [{ do: 'close', tab: 2 }]);
+    const late = now + 11 * SECOND;
+    const why = { ...lost, is: 'not reopened', why: 'it was closed while it was being opened' };
+    assert.deepEqual(core.at(late, { on: 'created', for: purpose, tab: id(2) }), [{ do: 'refuse', ask: 7, why }]);
+    assert.deepEqual(core.wants(late, b, 1, 8), [{ do: 'create', for: purpose }]);
+  });
+
   void test('its page is opened once for everybody who asks, and their scripts do not run', () => {
     const core = timedOut();
     assert.deepEqual(core.wants(3 * HOUR, a, 1, 7), [{ do: 'create', for: purpose }]);

@@ -1,5 +1,3 @@
-// Orders that broke a promise once: the core's fault in the first two, the judge's in the others. The random ones came upon
-// each in 40,000 to 1.4 million tries.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as saving from '../../../src/core/tabs-saved.ts';
@@ -119,6 +117,22 @@ const FOUND: Readonly<Record<string, readonly [Start, string]>> = {
     [1, false, false],
     `it opens a tab; work; event; the program is replaced; the browser quits and starts again;
      a script begins; it wants a tab`,
+  ],
+  'an update between closing an unused blank and restoring the page with its own timeout': [
+    [1, false, false],
+    `it keeps a tab 0 1; the browser restarts; a script begins; it wants a tab; work; event;
+     eleven seconds pass; two hours pass; eleven seconds pass; work; reply; the program is replaced;
+     it brings back a tab 0 1`,
+  ],
+  'a script asks again while the first blank tab is closing': [
+    [1, false, false],
+    `the browser restarts; a script begins; it wants a tab; work; event; eleven seconds pass; reply;
+     it wants a tab 0 2`,
+  ],
+  'a blank tab closing under its own name does not inherit a promise to keep another tab': [
+    [1, false, false],
+    `it keeps a tab 1 0; the browser restarts; a script begins; it wants a tab; work; it opens a tab;
+     event; eleven seconds pass; it wants a tab`,
   ],
 };
 

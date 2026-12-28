@@ -152,6 +152,10 @@ export class Judge {
     if (isNews && !isLeaving && !tab.fresh && !tab.why) tab.address = event.address;
     if (this.has.has(id)) tab.itsAddress = tab.address;
     if (event.on === 'created') {
+      if (isLeaving) {
+        if (event.for.is === 'lost') this.reopening.delete(event.for.tab);
+        return;
+      }
       tab.isCopy = false;
       tab.fresh = tab.mine = true;
       tab.keep = [2 * HOUR, 2 * HOUR];
