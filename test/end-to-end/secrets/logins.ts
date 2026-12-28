@@ -70,7 +70,7 @@ export const logins = set('logins', {
     '/signin': page('Sign in', FILLER + FORM('/session')),
     '/asks': page(
       'Sign in',
-      `${FILLER}${FORM('/session')}<button id="ask" onclick="tell('stays', confirm('Stay signed out?'))">Ask</button><script>form.onsubmit = () => tell('trusted', confirm('Trust this device?'))</script>`,
+      `${FILLER}${FORM('/session')}<button id="ask" onclick="tell('asking'); tell('stays', confirm('Stay signed out?'))">Ask</button><script>form.onsubmit = () => tell('trusted', confirm('Trust this device?'))</script>`,
     ),
     '/session': (hit) => {
       const [user, pass] = [sent(hit).get('user'), sent(hit).get('pass')];
@@ -151,10 +151,10 @@ export const logins = set('logins', {
       fill(t);
       const mine = await t.witness.open(at(t, 'uni.edu', '/asks'), { active: false });
       const tab = `here/${t.kind}:${mine}`;
-      const uses = t.run(`await sleep(2000); return page.url()`, { tab });
-      await sleep(1000);
+      const reads = await t.run(`return page.url()`, { tab });
+      t.has(reads.rest, /\/asks/, 'the tab is connected before the person clicks');
       const click = t.witness.page(mine, `ask.click(), 1`, { click: true, within: 60_000 }).catch(() => {});
-      await uses;
+      await t.site.untilTold(t.k, 'asking');
       t.is(!t.told('stays').length, 'it is the person’s to answer', t.told('stays'));
       const r = await t.run(`await login(page); return page.innerText('h2')`, { tab });
       t.has(r.rest, /3 new messages/, 'it is signed in');
