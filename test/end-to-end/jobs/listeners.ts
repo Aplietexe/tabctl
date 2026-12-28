@@ -155,15 +155,18 @@ export const listeners = set('listeners', {
       const own = await t.run(`await page.goto(${js(t.page('/quiet'))}); return 1`);
       const persons = own.tab.replace(/\d+$/, String(before));
       const listen = `store.heard = []; page.on('dialog', (d) => { store.heard.push(d.message()); return d.accept().catch((e) => store.heard.push(e.message)); }); return 'listens'`;
+      let answers = 0;
+      const answered = async (yes: boolean) =>
+        (await t.heard('answered', ++answers)) && t.told('answered').at(-1)?.data === yes;
       for (const tab of [persons, own.tab]) {
         await t.run(listen, { tab });
-        const ask = `await page.click('#ask'); await sleep(300);`;
+        const ask = `await page.click('#ask');`;
         const r = await t.run(`${ask} return store.heard`, { tab });
-        t.is(t.told('answered').at(-1)?.data === false, `${tab}: it is as if nobody had listened`, r.text);
+        t.is(await answered(false), `${tab}: it is as if nobody had listened`, r.text);
         t.has(r.text, /Sure\?[\s\S]*has ended\./, `${tab}: it heard the question, and why it could not answer`);
         t.has(r.told, /The page asked/, `${tab}: and the script that runs there is told`);
         const mine = await t.run(`page.on('dialog', (d) => d.accept()); ${ask} return 1`, { tab });
-        t.is(t.told('answered').at(-1)?.data === true, `${tab}: that one can answer`, mine.text);
+        t.is(await answered(true), `${tab}: that one can answer`, mine.text);
         await t.run(`page.removeAllListeners(); return 1`, { tab });
       }
     }),
