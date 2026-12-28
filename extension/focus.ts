@@ -22,32 +22,35 @@ const SOON_MS = 500;
 export const isPersonIn = (window: number): boolean => window === persons[0];
 export const visited = (): readonly number[] => persons.filter((window) => !agents.has(window));
 
-/**
- * The windows of the person's in which the browser makes a tab for an agent, one entry for each tab. That brings the window
- * to the front, once, when the tab is there: 5 ms later, or as late as the browser answers anything else.
- */
-const made = new Set<{ readonly window: number }>();
-export async function makingIn<T>(window: number, make: () => Promise<T>): Promise<T> {
+interface TabFocus {
+  readonly window: number;
+}
+const pendingTabFocus = new Set<TabFocus>();
+function expectTabFocus(window: number): TabFocus {
   const one = { window };
-  made.add(one);
+  pendingTabFocus.add(one);
+  return one;
+}
+export async function makingIn<T>(window: number, make: () => Promise<T>): Promise<T> {
+  const one = expectTabFocus(window);
   try {
     return await make();
   } finally {
-    void halfASecond().finally(() => made.delete(one));
+    void expireTabFocus(one);
   }
 }
-/** Of a browser that answers. One that stands still for a second brings nothing to the front meanwhile. */
-async function halfASecond(): Promise<void> {
-  for (let i = 0; i < 10; i++) {
+/** While Chrome is paused, the system can focus a window before Chrome reports it. */
+async function expireTabFocus(one: TabFocus): Promise<void> {
+  for (let i = 0; i < 10 && pendingTabFocus.has(one); i++) {
     await new Promise((next) => setTimeout(next, SOON_MS / 10));
     await windowInFront().catch(() => undefined);
   }
+  pendingTabFocus.delete(one);
 }
-/** Who comes there after that is the person. */
-function cameByTab(window: number): boolean {
+function consumeTabFocus(window: number): boolean {
   if (isPersonIn(window)) return false;
-  const one = [...made].find((other) => other.window === window);
-  return one !== undefined && made.delete(one);
+  const one = [...pendingTabFocus].find((other) => other.window === window);
+  return one !== undefined && pendingTabFocus.delete(one);
 }
 
 function mayCome(window: number, ms: number): void {
@@ -180,7 +183,7 @@ async function hasFocus(window: number, at: number): Promise<void> {
     }
   }
   if (window === NONE) return;
-  const ours = isOurDoing(window) || cameByTab(window) || cameByPress(window);
+  const ours = isOurDoing(window) || consumeTabFocus(window) || cameByPress(window);
   if (isPersonIn(window)) {
     if (!ours) isHere();
     returning = 0;
@@ -227,7 +230,10 @@ export function listen(): void {
   chrome.tabs.onAttached.addListener((_, { newWindowId }) => void empty.delete(newWindowId));
   chrome.tabs.onCreated.addListener((tab) => {
     const { id, windowId } = tab;
-    if (agents.has(windowId)) mayCome(windowId, 600);
+    if (agents.has(windowId)) {
+      mayCome(windowId, 600);
+      if (tab.active) void expireTabFocus(expectTabFocus(windowId));
+    }
     if (!empty.delete(windowId)) return;
     if (isOurPage(tab)) markAgents(windowId);
     else if (id !== undefined) cameWith.set(id, windowId);

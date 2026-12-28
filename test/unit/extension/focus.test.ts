@@ -184,6 +184,23 @@ test('the person can go to the window of the agents, once it has opened', async 
   assert.deepEqual([brought, here], [[], 1]);
 });
 
+test('focus from a popup waits for the browser, but a later visit is the person’s', async () => {
+  focus.markAgents(AGENTS);
+  await pass(4_000);
+  const popup = () => happens('tabs.onCreated', { id: 20, windowId: AGENTS, active: true });
+  popup();
+  mock.timers.tick(835);
+  await comes(AGENTS);
+  assert.deepEqual(brought, [LEFT]);
+  await comes(LEFT);
+  await pass(4_000);
+  popup();
+  await pass(650);
+  await comes(AGENTS);
+  assert.deepEqual(brought, [LEFT]);
+  assert.equal(here, 1);
+});
+
 /** A tab is made in this window. Gives what ends that. */
 function making(window: number): () => Promise<void> {
   const made = Promise.withResolvers<void>();
