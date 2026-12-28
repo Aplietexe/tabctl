@@ -82,7 +82,7 @@ test('a click waits for the frame of another site that it goes to', options, asy
   await page.close();
 });
 
-test('the next script sees the original page size even before the browser can paint it', options, async () => {
+test('the next script sees the original page size even when the next paint is late', options, async () => {
   const page = await here.agent.open(here.site.url('still.html'));
   const size = (): Promise<unknown> => page.evaluate('[innerWidth, innerHeight]');
   const before = await size();

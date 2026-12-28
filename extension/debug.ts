@@ -102,10 +102,11 @@ async function restoreView(tabId: number, size: object): Promise<void> {
     if (source.tabId === tabId && !source.sessionId && method === 'Page.frameResized') resolve();
   };
   chrome.debugger.onEvent.addListener(resized);
-  // An unchanged view need never announce a resize.
-  const limit = setTimeout(resolve, 2_000);
+  let limit: ReturnType<typeof setTimeout> | undefined;
   try {
     await send({ tabId }, 'Emulation.setVisibleSize', size);
+    // Allow for a 1.5 s pause of the painter. An unchanged view need never announce a resize.
+    limit = setTimeout(resolve, 2_000);
     await promise;
   } finally {
     clearTimeout(limit);
