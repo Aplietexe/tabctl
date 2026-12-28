@@ -16,6 +16,8 @@ const NOWHERE = 'http://nowhere.invalid/';
 const LOADS = 5_000;
 /** A page of a thousand sheets takes this long. */
 const MOST = 60_000;
+/** A missing print reply must leave time for a second tab to render the same saved copy. */
+const AGAIN_MS = 10_000;
 
 let last: Promise<unknown> = Promise.resolve();
 
@@ -23,7 +25,9 @@ let last: Promise<unknown> = Promise.resolve();
 export function pdfOf(browser: Browser, copy: Copy): Promise<Buffer> {
   const made = last.then(async () => {
     using tabs = new DisposableStack();
-    const pdf = await soon(MOST, make(browser, copy, tabs));
+    const attempt = (): Promise<Buffer> => make(browser, copy, tabs);
+    const first = attempt();
+    const pdf = (await soon(AGAIN_MS, first)) ?? (await soon(MOST - AGAIN_MS, Promise.any([first, attempt()])));
     if (!pdf) throw Error('The PDF was not ready in time.');
     return pdf;
   });
