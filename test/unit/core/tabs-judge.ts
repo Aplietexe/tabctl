@@ -120,16 +120,15 @@ export class Judge {
     if (event.on === 'appeared' && event.agents) {
       if (!tab.mine) tab.used ||= now;
       tab.appeared ||= now;
-      const lost = (old: TabId, { mine, why, orWhy, address, secret, wentAt, back }: Record_) =>
+      const lost = ({ mine, why, orWhy, address, wentAt, back }: Record_) =>
         mine &&
         (why === 'restart' || orWhy === 'restart') &&
-        (address === event.address ||
-          (secret && address === siteOf(event.address) && this.browser.ever.get(old)?.url === event.address)) &&
+        address === event.address &&
         now - wentAt < 120 * SECOND &&
         back === undefined;
       // An empty one is worth nothing to anybody either.
       tab.isCopy ||= !tab.mine && event.address === 'about:blank';
-      const from = [...this.tabs].flatMap(([old, one]) => (lost(old, one) ? [one] : []));
+      const from = [...this.tabs.values()].filter(lost);
       if (from[0] && !tab.mine) {
         from[0].back = id;
 
@@ -216,12 +215,8 @@ export class Judge {
     must(itWas, 'told a wrong address', this.tab(id));
   }
 
-  /** What a secret page opens is secret from the first moment, and of its address only the site is known then. */
   private isSecretToo(id: TabId): void {
-    const tab = this.tab(id);
-    tab.secret = true;
-    tab.address = siteOf(tab.address);
-    if (tab.itsAddress !== undefined) tab.itsAddress = siteOf(tab.itsAddress);
+    this.tab(id).secret = true;
     for (const [other, { waitsFor }] of this.tabs) if (waitsFor === id) this.isSecretToo(other);
   }
 
