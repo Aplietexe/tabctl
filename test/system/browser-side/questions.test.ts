@@ -5,7 +5,15 @@ import type { TabEvent } from '../../../src/program/browser.ts';
 import { until } from '../../harness/outside.ts';
 import { LIMIT, oneWorld, VIVALDI } from './start.ts';
 
-const here = oneWorld();
+const here = oneWorld(undefined, ({ site, agent }) => {
+  if (!VIVALDI) return;
+  site.before = function waitForVivaldiPopup({ pathname, search }) {
+    if (pathname !== '/asks.html' || !search.includes('-opened')) return undefined;
+    return until('the new window is connected', () =>
+      agent.events.some((event) => event.on === 'popup' && event.attached && event.url.endsWith(pathname + search)),
+    );
+  };
+});
 afterEach(() => {
   here.agent.answers = () => false;
 });

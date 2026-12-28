@@ -19,6 +19,7 @@ export interface Said {
 }
 
 export class Site {
+  before?: (url: URL) => Promise<unknown> | undefined;
   readonly said: Said[] = [];
   readonly requests: {
     readonly method: string;
@@ -74,6 +75,7 @@ export class Site {
     // as from a server that is far away
     if (url.searchParams.has('far')) await new Promise((next) => setTimeout(next, 300));
     try {
+      await this.before?.(url);
       const file = readFileSync(new URL(`.${url.pathname}`, HERE), 'utf8');
       const type = TYPES[url.pathname.split('.').pop() ?? ''] ?? 'text/plain';
       response.writeHead(200, {
