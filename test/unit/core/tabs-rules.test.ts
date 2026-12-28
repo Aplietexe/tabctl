@@ -125,7 +125,7 @@ void describe('who may use a tab', () => {
 });
 
 void describe('questions of a page', () => {
-  const question = (tab: number, kind: 'alert' | 'confirm' | 'beforeunload', heard = false) =>
+  const question = (tab: number, kind: 'alert' | 'confirm' | 'beforeunload' | 'prompt', heard = false) =>
     ({ on: 'asked', tab: id(tab), kind, says: 'Remove?', heard }) as const;
 
   void test('without a listener tabctl says no and tells the script how it ended', () => {
@@ -139,11 +139,11 @@ void describe('questions of a page', () => {
   void test('a listener of the script answers', () => {
     const core = new Core().begins(a);
     core.opens(0, a, 1);
-    assert.deepEqual(core.at(1, question(1, 'confirm', true)), []);
+    assert.deepEqual(core.at(1, { ...question(1, 'prompt', true), says: 'Name?' }), []);
     const answer = { on: 'script answers', tab: id(1), yes: true, text: 'Ada' } as const;
     assert.deepEqual(core.at(2, answer), [{ do: 'answer', tab: 1, yes: true, text: 'Ada' }]);
     assert.deepEqual(core.at(3, answer), []);
-    const fact = { is: 'asked', tab: id(1), kind: 'confirm', says: 'Remove?', answer: 'yes', by: 'script' };
+    const fact = { is: 'asked', tab: 1, kind: 'prompt', says: 'Name?', answer: 'yes', by: 'script', typed: 'Ada' };
     assert.deepEqual(core.at(4, { on: 'question closed', tab: id(1), yes: true }), [{ do: 'tell', job: a, fact }]);
   });
 
@@ -154,6 +154,16 @@ void describe('questions of a page', () => {
     core.at(1, { on: 'script closes', tab: id(9) });
     assert.deepEqual(core.at(2, question(9, 'beforeunload')), [{ do: 'answer', tab: 9, yes: false }]);
     assert.deepEqual(tabsOf(core.state, a), [9]);
+  });
+
+  void test('after a listener cancels a close the next script can use the tab at once', () => {
+    const core = new Core().begins(a, b);
+    core.wants(0, a, 9, 7);
+    core.connects(0, 9);
+    core.at(1, { on: 'script closes', tab: id(9) }, question(9, 'beforeunload', true));
+    core.at(2, { on: 'script answers', tab: id(9), yes: false }, { on: 'question closed', tab: id(9), yes: false });
+    core.over(3, a);
+    assert.deepEqual(core.wants(4, b, 9, 8), [{ do: 'grant', ask: 8, tab: 9 }]);
   });
 
   void test("a page of the agents may be left, and in a tab nobody uses the person's questions are theirs", () => {

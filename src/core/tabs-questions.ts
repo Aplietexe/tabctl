@@ -11,7 +11,8 @@ export function asked(turn: Turn, { tab: id, kind, says, heard }: Event<'asked'>
   const link = tab?.link;
   // A listener is worth nothing once its script is over.
   const answer = heard && tab?.user.is === 'job' ? 'with a script' : 'open';
-  const question: Question = { kind, says, answer: { is: answer }, told: false };
+  const close = kind === 'beforeunload' ? tab?.closing : undefined;
+  const question: Question = { kind, says, close, answer: { is: answer }, told: false };
   // The end of the last one went unheard if the connection was gone for a while.
   if (tab) change(turn, id, concluded(id, tab, 'unknown'));
   change(turn, id, {
@@ -38,6 +39,7 @@ export function takeEarly(turn: Turn, id: TabId): Questions {
 export function questionClosed(turn: Turn, id: TabId, yes: boolean): void {
   const tab = turn.open.get(id);
   const early = turn.early.get(id);
+  if (!yes && tab?.closing && tab.question?.close === tab.closing) change(turn, id, { closing: undefined });
   if (tab) change(turn, id, concluded(id, tab, yes ? 'yes' : 'no'));
   else if (early) turn.early.set(id, { ...early, ...concluded(id, early, yes ? 'yes' : 'no') });
 }
@@ -62,14 +64,15 @@ function tellOfGone(turn: Turn, fact: AskedFact): void {
 export function scriptAnswers(turn: Turn, { tab: id, yes, text }: Event<'script answers'>): void {
   const question = turn.open.get(id)?.question;
   if (question?.answer.is !== 'with a script') return;
-  change(turn, id, { question: { ...question, answer: { is: 'sent', yes, by: 'script' } } });
+  const typed = question.kind === 'prompt' && text !== undefined ? { typed: text } : {};
+  change(turn, id, { question: { ...question, answer: { is: 'sent', yes, by: 'script', ...typed } } });
   turn.orders.push({ do: 'answer', tab: id, yes, ...(text === undefined ? {} : { text }) });
 }
 
 /** Answer for the script, or for want of one. What a page of the person would lose is not ours to give up. */
 export function answerOurselves(turn: Turn, id: TabId, tab: Tab, question: Question): void {
   const leave = question.kind === 'beforeunload' && tab.of === 'agents';
-  const stays = question.kind === 'beforeunload' && !leave;
+  const stays = !leave && tab.closing && question.close === tab.closing;
   change(turn, id, {
     question: answered(turn, id, question, leave),
     ...(stays ? { closing: undefined } : {}),
@@ -97,5 +100,6 @@ export function factOf(tab: TabId, question: Question, result?: AskedFact['answe
   if (given.is !== 'sent') return { ...about, answer: result ?? 'unknown', by: 'other' };
   const sent = given.yes ? 'yes' : 'no';
   // Another answer than ours: somebody was faster.
-  return { ...about, answer: result ?? sent, by: result && result !== sent ? 'other' : given.by };
+  if (result && result !== sent) return { ...about, answer: result, by: 'other' };
+  return { ...about, answer: sent, by: given.by, ...(given.typed === undefined ? {} : { typed: given.typed }) };
 }

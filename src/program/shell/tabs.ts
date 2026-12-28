@@ -4,7 +4,7 @@ import { step } from '../../core/tabs.ts';
 import type { AskId, Purpose, Refusal, TabEvent as CoreEvent, TabFact, TabOrder, Tabs } from '../../core/tabs.ts';
 import { withoutLogin } from '../../shared/login-in-address.ts';
 import type { JobId, TabId } from '../../shared/names.ts';
-import type { Browser, Owner, Question, TabEvent } from '../browser.ts';
+import type { Browser, Owner, TabEvent } from '../browser.ts';
 import { TabGone } from '../channel.ts';
 import { pageKey } from '../secret-pages.ts';
 import type { Windows } from '../seams.ts';
@@ -39,7 +39,7 @@ export class TabShell {
   readonly #core: Core<Tabs, CoreEvent, TabOrder>;
   readonly #alarm = new Alarm(() => this.#core.send({ on: 'time' }));
   readonly #asks = new Map<AskId, PromiseWithResolvers<TabId>>();
-  readonly #questions = new Map<TabId, Question>();
+  readonly #questions = new Map<TabId, { id: number; close: PromiseWithResolvers<void> | undefined }>();
   readonly #guarded = new Map<TabId, Promise<void>>();
   readonly #connecting = new Map<TabId, Promise<void>>();
   readonly #closing = new Map<TabId, PromiseWithResolvers<void>>();
@@ -91,7 +91,7 @@ export class TabShell {
   }
 
   close(tab: TabId): Promise<void> {
-    const closed = Promise.withResolvers<void>();
+    const closed = this.#closing.get(tab) ?? Promise.withResolvers<void>();
     this.#closing.set(tab, closed);
     this.#core.send({ on: 'script closes', tab });
     return closed.promise;
@@ -253,7 +253,8 @@ export class TabShell {
         return this.#core.send({ on: 'went', tab: event.tab, ...this.#addressOf(event.tab, event.url) });
       case 'question': {
         const { id, kind, message } = event.question;
-        this.#questions.set(event.tab, event.question);
+        const close = kind === 'beforeunload' ? this.#closing.get(event.tab) : undefined;
+        this.#questions.set(event.tab, { id, close });
         const does = this.#around.browser.does(event.tab);
         // The person's to answer, also when a script listens. It is reported again when one acts there before they did.
         if (does === 'reads' || does === 'nothing') return;
@@ -261,12 +262,14 @@ export class TabShell {
         if (this.#around.hears(event.tab)) this.#around.browser.offer(event.tab, id);
         return;
       }
-      case 'answered':
-        if (this.#questions.get(event.tab)?.kind === 'beforeunload' && !event.accepted)
-          settle(this.#closing, event.tab);
+      case 'answered': {
+        const question = this.#questions.get(event.tab);
+        if (question?.id !== event.question) return;
+        if (!event.accepted && question.close === this.#closing.get(event.tab)) settle(this.#closing, event.tab);
         this.#questions.delete(event.tab);
         settle(this.#answered, event.tab);
         return this.#core.send({ on: 'question closed', tab: event.tab, yes: event.accepted });
+      }
       case 'suppressed':
         return this.#core.send({ on: 'suppressed', tab: event.tab, kind: event.kind, says: '' });
     }

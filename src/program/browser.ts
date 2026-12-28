@@ -133,6 +133,7 @@ export interface Browser {
   tabOf(page: Page): TabId | undefined;
 
   asks(tab: TabId): boolean;
+  takeDialog(dialog: object): TabId;
   answer(tab: TabId, question: number, accept: boolean, text?: string): Promise<void>;
   /** Hands the question to the `dialog` listeners of scripts. Without one, Playwright says no by itself. */
   offer(tab: TabId, question: number): void;
@@ -255,6 +256,15 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
   context.on('requestfinished', asked);
   context.on('requestfailed', asked);
 
+  const dialogs = new WeakMap<object, { tab: TabId; id: number }>();
+  context.on('dialog', (dialog) => {
+    const page = dialog.page();
+    const tab = page && relay.tabWith(targetOf(page));
+    if (!tab) return;
+    const open = relay.questions.get(tab);
+    if (open) dialogs.set(dialog, { tab, id: open.question.id });
+  });
+
   const expected = new Map<string, (page: Page) => void>();
   context.on('page', (page) => {
     const target = targetOf(page);
@@ -342,6 +352,12 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     },
     tabOf: (page) => relay.tabWith(targetOf(page)),
     asks: (tab) => relay.questions.get(tab) !== undefined,
+    takeDialog: (dialog) => {
+      const current = dialogs.get(dialog);
+      if (!current || !relay.questions.get(current.tab, current.id)) throw Error('This dialog is already closed.');
+      dialogs.delete(dialog);
+      return current.tab;
+    },
     answer: async (tab, question, accept, text) => {
       if (!relay.questions.get(tab, question)) return;
       const params = { accept, ...(text === undefined ? {} : { promptText: text }) };

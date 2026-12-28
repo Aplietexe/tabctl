@@ -149,14 +149,9 @@ export function ownMethods(
     'Browser.contexts': () => [hands.browser.context],
 
     // The core has to know who answered.
-    'Dialog.accept': async (real, [text]) => {
-      const tab = tabOf(real);
-      if (tab !== undefined) await hands.answer(tab, true, text === undefined ? undefined : textOf(text));
-    },
-    'Dialog.dismiss': async (real) => {
-      const tab = tabOf(real);
-      if (tab !== undefined) await hands.answer(tab, false);
-    },
+    'Dialog.accept': async (real, [text]) =>
+      hands.answer(hands.browser.takeDialog(real), true, text === undefined ? undefined : textOf(text)),
+    'Dialog.dismiss': async (real) => hands.answer(hands.browser.takeDialog(real), false),
   };
 }
 

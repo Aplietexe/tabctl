@@ -54,6 +54,19 @@ export const questions = set('questions', {
         text: r.text,
       });
     }),
+    check('a script cannot answer the next question through an old dialog', async (t) => {
+      const r = await t.run(`
+        await page.goto(${js(t.page('/in-page'))});
+        let first;
+        page.on('dialog', async d => {
+          if (first) await first.accept().catch(() => {});
+          first = d;
+          await d.dismiss();
+        });
+        return await page.evaluate(() => [confirm('Continue?'), confirm('Continue?')]);
+      `);
+      t.has(r.text, /false,\s*false/, 'both questions were dismissed');
+    }),
     ...['link', 'window', 'sized', 'far', 'written', 'several'].map((way) =>
       check(`a new window that asks at once ("${way}") stops nobody, and the agent is told`, async (t) => {
         const r = await t.run(

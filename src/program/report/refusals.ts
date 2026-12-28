@@ -47,12 +47,12 @@ export async function factsOf(why: Refusal, ran: Ran, names: Names, now: Now): P
   }
 }
 
-export const questionFact = (fact: AskedFact, names: Names, typed: string, closed: boolean): Fact => ({
+export const questionFact = (fact: AskedFact, names: Names, closed: boolean): Fact => ({
   about: 'page',
   is: 'question',
   tab: names.tab(fact.tab),
   closed,
-  question: questionOf(fact, typed),
+  question: questionOf(fact),
 });
 
 export function factOfWindow({ address, became }: StoodStill, names: Names): Fact {
@@ -65,7 +65,7 @@ export function factOfWindow({ address, became }: StoodStill, names: Names): Fac
   return { about: 'tab', is: 'window stood still', address, became: now };
 }
 
-function questionOf({ kind, says, answer, by }: AskedFact, typed: string): Question {
+function questionOf({ kind, says, answer, by, typed = '' }: AskedFact): Question {
   if (kind === 'beforeunload') return { kind: 'leave', answer: answer === 'yes' ? 'left' : 'stayed' };
   if (kind === 'unknown') return { kind };
   if (kind === 'alert') return { kind, says };

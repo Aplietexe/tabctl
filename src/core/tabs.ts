@@ -43,6 +43,7 @@ export interface AskedFact {
   readonly answer: 'yes' | 'no' | 'unknown';
   /** `other`: the person, or the browser by itself. */
   readonly by: 'script' | 'tabctl' | 'other';
+  readonly typed?: string;
 }
 /** A window that a page opened stood still before tabctl reached it, mostly at a question. */
 export interface StoodStill {
@@ -186,10 +187,11 @@ export type User =
 export interface Question {
   readonly kind: Kind;
   readonly says: string;
+  readonly close?: Tab['closing'];
   readonly answer:
     | { readonly is: 'open' }
     | { readonly is: 'with a script' }
-    | { readonly is: 'sent'; readonly yes: boolean; readonly by: 'script' | 'tabctl' };
+    | { readonly is: 'sent'; readonly yes: boolean; readonly by: 'script' | 'tabctl'; readonly typed?: string };
   readonly told: boolean;
 }
 export interface Waiting {

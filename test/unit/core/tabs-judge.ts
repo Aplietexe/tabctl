@@ -35,6 +35,7 @@ export class Judge {
       readonly at: number;
       answered: boolean;
       closed: boolean;
+      readonly closing: boolean;
       replaced?: true;
       excused?: true;
       privateWhenClosed?: true;
@@ -207,6 +208,10 @@ export class Judge {
     if (event.on === 'question closed') {
       const [question] = this.openOnes(id);
       if (question) this.about(question).closed = true;
+      if (question?.kind === 'beforeunload' && !event.yes && this.about(question).closing) {
+        tab.closing = undefined;
+        tab.scriptCloses = false;
+      }
     }
   }
 
@@ -267,7 +272,14 @@ export class Judge {
     // The end of the one before was not heard, because nobody was connected.
     if (!closed) for (const open of this.openOnes(id)) this.about(open).replaced = true;
     const job = this.holder(id);
-    this.known.set(question, { at: now, answered: false, closed, ...(job === undefined ? {} : { owedTo: job }) });
+    const closing = this.tab(id).closing !== undefined;
+    this.known.set(question, {
+      at: now,
+      answered: false,
+      closed,
+      closing,
+      ...(job === undefined ? {} : { owedTo: job }),
+    });
   }
   private about = (question: AskedInPage) => {
     const one = this.known.get(question);
@@ -404,8 +416,7 @@ export class Judge {
     const one = this.about(question);
     must(!one.answered, 'a question is answered twice', question);
     one.answered = true;
-    // Then it is not closing any more, as far as anybody knows.
-    if (question.kind === 'beforeunload' && !yes) [this.tab(id).orWhy, this.tab(id).closing] = ['person', undefined];
+    if (question.kind === 'beforeunload' && !yes) this.tab(id).orWhy = 'person';
     if (!this.tab(id).ours && this.browser.tabs.has(id)) {
       must(this.used(id, now), 'a question of the person is answered', question);
       must(question.kind !== 'beforeunload' || !yes || this.scriptSaid, 'a page of the person is left', question);

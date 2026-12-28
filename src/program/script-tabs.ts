@@ -54,7 +54,6 @@ export class ScriptTabs {
   readonly listeners: Listeners;
   readonly #around: Around;
   readonly #numbers = new WeakMap<Page, TabId>();
-  readonly #answeredWith = new Map<TabId, string>();
 
   constructor(around: Around, saved: readonly Saved[], open: readonly SeenTab[], run: BrowserRun | undefined) {
     this.#around = around;
@@ -82,8 +81,7 @@ export class ScriptTabs {
             if (fact.became.is === 'opened again') this.#got(job, fact.became.now);
             return script.tell(factOfWindow(fact, namesFor(script)));
           }
-          const typed = this.#answeredWith.get(fact.tab) ?? '';
-          script.tellLater(() => questionFact(fact, namesFor(script), typed, !this.shell.state.open.has(fact.tab)));
+          script.tellLater(() => questionFact(fact, namesFor(script), !this.shell.state.open.has(fact.tab)));
         },
         answers: (tab) => this.listeners.has(tab, 'dialog', (script) => !script.over),
         hears: (tab) => this.listeners.has(tab, 'dialog'),
@@ -156,11 +154,6 @@ export class ScriptTabs {
 
   use = (script: Script, tab: TabId): Promise<Page> => this.#orTold(script, this.shell.use(script.job, tab));
   make = (script: Script): Promise<Page> => this.#orTold(script, this.shell.make(script.job));
-
-  answer = async (tab: TabId, yes: boolean, text?: string): Promise<void> => {
-    this.#answeredWith.set(tab, text ?? '');
-    return this.shell.answer(tab, yes, text);
-  };
 
   /** What the core refuses reaches the script as an error, and its answer as facts. */
   async #orTold(script: Script, made: Promise<Page>): Promise<Page> {

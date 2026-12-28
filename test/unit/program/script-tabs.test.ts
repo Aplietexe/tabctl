@@ -14,13 +14,16 @@ const job = 'a' as JobId;
 const never = new Promise<never>(() => {});
 
 /** A script with a page of its own that it marked secret. */
-function secretPage() {
+function secretPage(close: Browser['close'] = async () => {}) {
   const heard: ((event: TabEvent) => void)[] = [];
   const browser: Partial<Browser> = {
     onEvent: (listener) => (heard.push(listener), () => {}),
     beforeEach: () => {},
     connect: () => never,
     create: () => never,
+    close,
+    answer: async () => {},
+    does: () => 'acts',
     pageOf: () => undefined,
   };
   const script = new Script({ job, text: '', at: 'here', tab: undefined, files: [] }, () => {});
@@ -59,6 +62,26 @@ const opens = (tab: TabId, by: TabId): TabEvent => ({
   attached: true,
 });
 const closes = (tab: TabId): TabEvent => ({ on: 'removed', tab });
+
+test('an earlier Stay does not finish a later close, even when the script retries', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const close = t.mock.fn(async () => {});
+  const { tabs, hear } = secretPage(close);
+  const question = { id: 1, kind: 'beforeunload', message: '', suggested: '' } as const;
+  hear({ on: 'question', tab: opener, question });
+  let finished = false;
+  const closed = tabs.shell.close(opener).then(() => (finished = true));
+  const again = tabs.shell.close(opener);
+  hear({ on: 'answered', tab: opener, question: 1, accepted: false });
+  await Promise.resolve();
+  assert.equal(finished, false);
+  assert.equal(close.mock.callCount(), 1);
+  t.mock.timers.tick(10_000);
+  const retry = tabs.shell.close(opener);
+  assert.equal(close.mock.callCount(), 2);
+  hear(closes(opener));
+  await Promise.all([closed, again, retry]);
+});
 
 test('a window of a secret page is secret also once it has closed, and so is what it opened', (t) => {
   // The tabs' own alarm would keep this process waiting.
