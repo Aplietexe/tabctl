@@ -36,6 +36,7 @@ export class Judge {
       closed: boolean;
       replaced?: true;
       excused?: true;
+      privateWhenClosed?: true;
       toldTo?: JobId;
       owedTo?: JobId;
     }
@@ -119,15 +120,16 @@ export class Judge {
     if (event.on === 'appeared' && event.agents) {
       if (!tab.mine) tab.used ||= now;
       tab.appeared ||= now;
-      const lost = ({ mine, why, orWhy, address, wentAt, back }: Record_) =>
+      const lost = (old: TabId, { mine, why, orWhy, address, secret, wentAt, back }: Record_) =>
         mine &&
         (why === 'restart' || orWhy === 'restart') &&
-        address === event.address &&
+        (address === event.address ||
+          (secret && address === siteOf(event.address) && this.browser.ever.get(old)?.url === event.address)) &&
         now - wentAt < 120 * SECOND &&
         back === undefined;
       // An empty one is worth nothing to anybody either.
       tab.isCopy ||= !tab.mine && event.address === 'about:blank';
-      const from = [...this.tabs.values()].filter(lost);
+      const from = [...this.tabs].flatMap(([old, one]) => (lost(old, one) ? [one] : []));
       if (from[0] && !tab.mine) {
         from[0].back = id;
 
@@ -135,11 +137,13 @@ export class Judge {
         const opened = [...this.reopened, ...this.reopening.keys()].map((old) => this.tab(old).address);
         tab.isCopy ||= opened.includes(event.address);
         from[0].taken = from.length === 1 && !tab.isCopy && !this.reopened.has(id);
-        if (event.address !== 'about:blank')
+        if (event.address !== 'about:blank') {
+          tab.secret ||= from.every((one) => one.secret);
           tab.keep = [
             Math.min(2 * HOUR, ...from.map(({ keep }) => keep[0])),
             Math.max(...from.map(({ keep }) => keep[1])),
           ];
+        }
       }
     }
     const isLeaving = tab.closing !== undefined && !isLate(tab, now);
@@ -233,7 +237,7 @@ export class Judge {
     this.tab(id).mine ||= this.tab(opener).mine;
     if (job !== undefined || this.tab(id).mine) this.tab(id).used = now;
     if (job === undefined || this.has.has(id)) return;
-    this.gets(id, job, now);
+    this.gets(id, job, now, this.tab(id).why !== undefined && this.tab(opener).secret);
   }
   /** What is heard of a tab before anybody knows whose it is. Also what it asked when we had been letting go for 10 s. */
   private forgets(id: TabId, now: number): void {
@@ -242,10 +246,14 @@ export class Judge {
       if (question.tab === id && !mine && now - Math.min(one.at + 50 * SECOND, letGo) >= 10 * SECOND)
         one.excused = true;
   }
-  private gets(id: TabId, job: JobId, now: number): void {
+  private gets(id: TabId, job: JobId, now: number, privateWhenClosed = false): void {
     this.tab(id).itsAddress = this.tab(id).address;
     this.has.set(id, { job, since: now });
-    for (const [question, one] of this.known) if (question.tab === id && one.toldTo === undefined) one.owedTo ??= job;
+    for (const [question, one] of this.known) {
+      if (question.tab !== id || one.owedTo !== undefined || one.toldTo !== undefined) continue;
+      one.owedTo = job;
+      if (privateWhenClosed) one.privateWhenClosed = true;
+    }
   }
 
   private asked(id: TabId, says: string, now: number, closed = false): void {
@@ -481,10 +489,14 @@ export class Judge {
   /** The script ended, and the core has said what it had to say. */
   over(job: JobId): void {
     for (const [question, one] of this.known)
-      must(one.owedTo !== job || one.toldTo === job || one.excused === true, 'a question is not told', {
-        question,
-        ...one,
-      });
+      must(
+        one.owedTo !== job || one.toldTo === job || one.excused === true || one.privateWhenClosed === true,
+        'a question is not told',
+        {
+          question,
+          ...one,
+        },
+      );
     for (const { job: of } of this.asks.values()) must(of !== job, 'a request of an ended script stays open');
     this.ending = undefined;
   }

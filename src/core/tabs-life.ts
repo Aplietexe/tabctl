@@ -3,21 +3,22 @@ import { SECOND, type TabId } from './names.ts';
 import { concluded, factOf } from './tabs-questions.ts';
 import { change, connect, jobOf, refuse, type Turn } from './tabs-turn.ts';
 import { blank, comeBack, tellAtEnd } from './tabs-use.ts';
-import type { AskedFact, Event, Gone, Purpose, Refusal, Tab } from './tabs.ts';
+import type { AskedFact, Event, Gone, PageAddress, Purpose, Refusal, Tab } from './tabs.ts';
 
 const RESTING: Pick<Tab, 'link' | 'meanwhile'> = { link: { is: 'resting' }, meanwhile: undefined };
 
-export function connected(turn: Turn, { tab: id, attempt, address }: Event<'connected'>): void {
+export function connected(turn: Turn, event: Event<'connected'>): void {
+  const { tab: id, attempt } = event;
   const tab = turn.open.get(id);
   if (tab?.link.is !== 'connecting' || tab.link.attempt !== attempt) return;
   // It was there for a moment, so it is not a window that stands still.
   if (tab.link.again) {
-    went(turn, id, address);
+    went(turn, id, event);
     return connect(turn, id, { since: tab.link.since });
   }
   change(turn, id, { link: { is: 'ready' } });
 
-  if (tab.user.is !== 'tabctl') return went(turn, id, address);
+  if (tab.user.is !== 'tabctl') return went(turn, id, event);
   const purpose = tab.user.for;
   if (purpose.is !== 'new') return void turn.orders.push({ do: 'go', tab: id, address: tab.address });
   const job = turn.making.get(purpose.ask);
@@ -168,15 +169,15 @@ export function removed(turn: Turn, id: TabId): void {
   for (const one of tab.waiting) comeBack(turn, one, id, gone);
 }
 
-function goneFrom(turn: Turn, { of, address, closing, idle, secret, user }: Tab): Gone {
+function goneFrom(turn: Turn, { of, address, pageKey, closing, idle, secret, user }: Tab): Gone {
   const job = user.is === 'job' ? user.job : undefined;
   const how: Gone['how'] =
     closing?.by === 'idle'
-      ? { is: 'lost', because: 'idle', idle, secret, next: { is: 'none' } }
+      ? { is: 'lost', because: 'idle', idle, next: { is: 'none' } }
       : closing
         ? { is: 'closed', by: 'script' }
-        : { is: 'closed', by: 'person', was: { idle, secret } };
-  return { of, address, at: turn.now, job, secret, how };
+        : { is: 'closed', by: 'person', idle };
+  return { of, address, pageKey, at: turn.now, job, secret, how };
 }
 
 /** What outlives a tab that the browser closes because it quits. A script can say it a moment later. */
@@ -184,9 +185,9 @@ export function changeKept(turn: Turn, id: TabId, to: Partial<Pick<Tab, 'idle' |
   change(turn, id, to);
   const gone = turn.gone.get(id);
   if (!gone) return;
-  const { how, secret = false } = gone;
-  const was = how.is === 'closed' && how.was ? { how: { ...how, was: { ...how.was, ...to } } } : {};
-  turn.gone.set(id, { ...gone, secret: to.secret ?? secret, ...was });
+  const { how, secret } = gone;
+  const kept = how.idle !== undefined && to.idle !== undefined ? { ...how, idle: to.idle } : how;
+  turn.gone.set(id, { ...gone, secret: to.secret ?? secret, how: kept });
 }
 
 /** Also one of the person's that no script has used since this program began. */
@@ -198,21 +199,21 @@ export function markedSecret(turn: Turn, id: TabId): void {
 
 /** A browser that quits closes its tabs first. Those that the person seems to have closed just now are part of that. */
 export function browserEnded(turn: Turn): void {
-  for (const [id, { of, address, at, how }] of turn.gone) {
-    if (of !== 'agents' || how.is !== 'closed' || !how.was || turn.now - at >= QUITTING) continue;
+  for (const [id, { of, address, pageKey, secret, at, how }] of turn.gone) {
+    if (of !== 'agents' || how.is !== 'closed' || how.idle === undefined || turn.now - at >= QUITTING) continue;
     turn.gone.delete(id);
     // As it is when the browser is killed: `start` finds out what became of it.
-    turn.open.set(id, { ...blank, of, address, ...how.was, user: { is: 'nobody', since: at } });
+    turn.open.set(id, { ...blank, of, address, pageKey, secret, idle: how.idle, user: { is: 'nobody', since: at } });
   }
 }
 
-export function went(turn: Turn, id: TabId, address: string): void {
+export function went(turn: Turn, id: TabId, { address, pageKey }: PageAddress): void {
   const tab = turn.open.get(id);
   const early = turn.early.get(id);
-  if (!tab && early) turn.early.set(id, { ...early, address });
+  if (!tab && early) turn.early.set(id, { ...early, address, pageKey });
   // On its way out, a tab passes through a blank page.
   if (!tab || tab.closing || tab.user.is === 'tabctl') return;
-  if (tab.of === 'agents' || tab.user.is === 'job') change(turn, id, { address });
+  if (tab.of === 'agents' || tab.user.is === 'job') change(turn, id, { address, pageKey });
   else if (tab.link.is !== 'resting') change(turn, id, { meanwhile: address });
 }
 

@@ -87,6 +87,12 @@ export type Purpose =
   /** The page of a window that stood still. */
   | { readonly is: 'window'; readonly job: JobId; readonly address: string };
 
+export interface PageAddress {
+  readonly address: string;
+  /** For a private page saved as just its site. Older files have none. */
+  readonly pageKey?: string | undefined;
+}
+
 export type TabEvent =
   // Scripts. A stopped script is over at once; its report may still be made.
   | { readonly on: 'began'; readonly job: JobId }
@@ -100,7 +106,7 @@ export type TabEvent =
   | { readonly on: 'listened'; readonly tab: TabId; readonly listened: boolean }
   | { readonly on: 'marked secret'; readonly tab: TabId }
   // What came of an order.
-  | { readonly on: 'connected'; readonly tab: TabId; readonly attempt: number; readonly address: string }
+  | (PageAddress & { readonly on: 'connected'; readonly tab: TabId; readonly attempt: number })
   | {
       readonly on: 'not connected';
       readonly tab: TabId;
@@ -118,10 +124,10 @@ export type TabEvent =
   // The browser.
   | { readonly on: 'removed'; readonly tab: TabId }
   | { readonly on: 'cut'; readonly tab: TabId }
-  | { readonly on: 'popup'; readonly tab: TabId; readonly opener: TabId; readonly address: string }
+  | (PageAddress & { readonly on: 'popup'; readonly tab: TabId; readonly opener: TabId })
   /** `agents`: in the agents' window. May be told several times. */
-  | { readonly on: 'appeared'; readonly tab: TabId; readonly address: string; readonly agents: boolean }
-  | { readonly on: 'went'; readonly tab: TabId; readonly address: string }
+  | (PageAddress & { readonly on: 'appeared'; readonly tab: TabId; readonly agents: boolean })
+  | (PageAddress & { readonly on: 'went'; readonly tab: TabId })
   /** `heard`: a listener of a script will answer it. */
   | {
       readonly on: 'asked';
@@ -199,10 +205,8 @@ export interface Questions {
   readonly question?: Question | undefined;
   readonly untold: readonly AskedFact[];
 }
-export interface Tab extends Questions {
+export interface Tab extends Questions, PageAddress {
   readonly of: Owner;
-  /** Of a tab of the person, where a script last had it. Empty if none ever did. */
-  readonly address: string;
   /** Where the person has gone by themselves since then. Forgotten with the connection, unless a script gets the tab. */
   readonly meanwhile?: string | undefined;
   readonly link: Link;
@@ -225,22 +229,19 @@ export type Next =
   /** `by` the browser: it brought the tab back itself after a restart. */
   | { readonly is: 'opened'; readonly tab: TabId; readonly by: 'browser' | 'tabctl'; readonly trouble?: string };
 /** A name that no longer has a tab. */
-export interface Gone {
+export interface Gone extends PageAddress {
   readonly of: Owner;
-  readonly address: string;
   readonly at: Time;
   /** Whose script had it: windows it opened may be heard of later than its end. */
   readonly job?: JobId | undefined;
   /** Those windows are secret too, if it was. */
-  readonly secret?: boolean;
+  readonly secret: boolean;
   readonly how:
-    /** `was`: what it needs to be this tab again, should the browser be about to quit. */
-    | { readonly is: 'closed'; readonly by: 'script' | 'person'; readonly was?: Pick<Tab, 'idle' | 'secret'> }
+    | { readonly is: 'closed'; readonly by: 'script' | 'person'; readonly idle?: Idle }
     | {
         readonly is: 'lost';
         readonly because: 'idle' | 'restart';
         readonly idle: Idle;
-        readonly secret: boolean;
         readonly next: Next;
       };
   /** Not on disk: what it asked while no script had it. */
@@ -250,6 +251,7 @@ export interface Gone {
 }
 /** Heard of before knowing whose it is, as when a new window asks something before it is announced. */
 export interface Early extends Questions {
+  readonly pageKey?: string | undefined;
   readonly since: Time;
   readonly address?: string | undefined;
   readonly opener?: TabId | undefined;
@@ -337,7 +339,7 @@ function happened(turn: Turn, event: TabEvent): void {
     case 'appeared':
       return appeared(turn, event);
     case 'went':
-      return went(turn, event.tab, event.address);
+      return went(turn, event.tab, event);
     case 'asked':
       return asked(turn, event);
     case 'question closed':

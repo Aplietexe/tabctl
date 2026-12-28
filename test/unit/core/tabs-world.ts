@@ -5,6 +5,7 @@ import type { JobId, TabId } from '../../../src/core/names.ts';
 import type * as Saving from '../../../src/core/tabs-saved.ts';
 import type * as Core from '../../../src/core/tabs.ts';
 import { Browser, NO_TAB, SUPPRESSED, type DialogKind, type PageTab } from '../../harness/imitation.ts';
+import { pageKey } from '../../../src/program/secret-pages.ts';
 import { Broken } from './broken.ts';
 import { Judge } from './tabs-judge.ts';
 
@@ -45,7 +46,12 @@ export class World {
   }
 
   private begin(): Core.Tabs {
-    const seen = [...this.browser.tabs.values()].map(({ id, url, ours }) => ({ tab: id, address: url, agents: ours }));
+    const seen = [...this.browser.tabs.values()].map(({ id, url, ours }) => ({
+      tab: id,
+      address: url,
+      pageKey: pageKey(url),
+      agents: ours,
+    }));
     for (const { tab, address, agents } of seen) {
       this.judge.heard({ on: 'appeared', tab, address, agents }, this.now);
       if (agents) this.judge.tab(tab).address = address;
@@ -63,7 +69,8 @@ export class World {
     // A script that has the tab sees where it is.
     if ((event.on === 'went' || event.on === 'popup') && this.judge.holder(event.tab))
       for (const address of [event.address, this.heard.get(event.tab) ?? '']) this.private_.delete(address);
-    const [state, orders] = this.core.step(this.state, event, this.now);
+    const heard = 'address' in event ? { ...event, pageKey: pageKey(event.address) } : event;
+    const [state, orders] = this.core.step(this.state, heard, this.now);
     this.state = state;
     for (const order of orders) this.carryOut(order);
   }

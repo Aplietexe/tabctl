@@ -6,54 +6,61 @@ import { restoredAddress, whereItWas } from './tabs-secret.ts';
 import { wakeAt } from './tabs-time.ts';
 import { begin } from './tabs-turn.ts';
 import { blank } from './tabs-use.ts';
-import type { BrowserRun, Gone, Idle, Next, Tab, TabOrder, Tabs } from './tabs.ts';
+import type { BrowserRun, Gone, Idle, Next, PageAddress, Tab, TabOrder, Tabs } from './tabs.ts';
 
 /** `since`: the last use. Missing while a script had the tab. */
 type SavedTab =
-  | {
+  | (PageAddress & {
       readonly tab: TabId;
-      readonly address: string;
       readonly idle: Idle;
       readonly since?: Time;
       readonly secret: boolean;
       /** It was about to be closed, and for this. */
       readonly closing?: 'idle' | 'script';
-    }
+    })
   | { readonly tab: TabId; readonly secret: true };
-type SavedGone = {
+type SavedGone = PageAddress & {
   readonly gone: TabId;
-  readonly address: string;
   readonly at: Time;
   readonly before?: true;
 } & (
-  | { readonly by: 'script' | 'person' }
-  | {
-      readonly because: 'idle' | 'restart';
-      readonly idle: Idle;
-      readonly secret: boolean;
-      readonly now?: TabId;
-      /** tabctl opened that one. The browser may still bring back a copy. */
-      readonly made?: true;
-      readonly by?: undefined;
-    }
-);
+    | { readonly by: 'script' | 'person' }
+    | {
+        readonly because: 'idle' | 'restart';
+        readonly idle: Idle;
+        readonly secret: boolean;
+        readonly now?: TabId;
+        /** tabctl opened that one. The browser may still bring back a copy. */
+        readonly made?: true;
+        readonly by?: undefined;
+      }
+  );
 export type Saved = SavedTab | SavedGone | BrowserRun;
 
 const timed = (at: Time, before = false): Pick<Gone, 'at' | 'before'> => (before ? { at, before } : { at });
-const lineOfTab = (tab: TabId, { of, address, idle, user, secret, closing }: Tab): Saved | undefined => {
+const lineOfTab = (tab: TabId, { of, address, pageKey, idle, user, secret, closing }: Tab): Saved | undefined => {
   if (of === 'person') return secret ? { tab, secret } : undefined;
   const since = user.is === 'nobody' ? { since: user.since } : {};
-  return { tab, address, idle, secret, ...since, ...(closing ? { closing: closing.by } : {}) };
+  return {
+    tab,
+    address,
+    idle,
+    secret,
+    ...(secret && pageKey && { pageKey }),
+    ...since,
+    ...(closing ? { closing: closing.by } : {}),
+  };
 };
 const lineOfGone = (gone: TabId, one: Gone): Saved | undefined => {
   const { of, address, at: when, how, before } = one;
   if (of === 'person') return undefined;
   const at = timed(when, before);
   if (how.is === 'closed') return { gone, address: whereItWas(one), ...at, by: how.by };
-  const { because, idle, secret, next } = how;
+  const { because, idle, next } = how;
+  const { secret, pageKey } = one;
   const now = next.is === 'opened' ? { now: next.tab } : {};
   const made = next.is === 'opened' && next.by === 'tabctl' ? ({ made: true } as const) : {};
-  return { gone, address, ...at, because, idle, secret, ...now, ...made };
+  return { gone, address, ...at, because, idle, secret, ...(secret && pageKey && { pageKey }), ...now, ...made };
 };
 
 /** Of several with the same number the last one is the newest. */
@@ -123,29 +130,30 @@ function entry(x: unknown): Saved | undefined {
     now,
     made,
     secret,
+    pageKey,
     before,
   } = x as Record<string, unknown>;
   if (isTime(pid) && isTime(began)) return { pid, began };
   if (isTab(tab) && typeof address !== 'string') return secret === true ? { tab, secret } : undefined;
   if (typeof address !== 'string') return undefined;
+  const key = secret === true && typeof pageKey === 'string' && /^[\w-]{20}$/.test(pageKey) ? { pageKey } : {};
   if (isTab(tab) && isIdle(idle)) {
     const why = closing === 'idle' || closing === 'script' ? ({ closing } as const) : {};
-    return { tab, address, idle, secret: secret === true, ...(isTime(since) ? { since } : {}), ...why };
+    return { tab, address, ...key, idle, secret: secret === true, ...(isTime(since) ? { since } : {}), ...why };
   }
   if (!isTab(gone) || !isTime(when)) return undefined;
   const at = timed(when, before === true);
   if (by === 'script' || by === 'person') return { gone, address, ...at, by };
   if ((because !== 'idle' && because !== 'restart') || !isIdle(idle)) return undefined;
   const next = isTab(now) ? { now, ...(made === true ? { made } : {}) } : {};
-  return { gone, address, ...at, because, idle, secret: secret === true, ...next };
+  return { gone, address, ...key, ...at, because, idle, secret: secret === true, ...next };
 }
 const isTab = (x: unknown): x is TabId => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0;
 const isTime = (x: unknown): x is Time => typeof x === 'number' && Number.isFinite(x);
 const isIdle = (x: unknown): x is Idle => x === 'never' || (isTime(x) && x >= 0);
 
-export interface SeenTab {
+export interface SeenTab extends PageAddress {
   readonly tab: TabId;
-  readonly address: string;
   /** In the agents' window. */
   readonly agents: boolean;
 }
@@ -196,16 +204,18 @@ export function start(
       if (there.has(line.tab)) turn.open.set(line.tab, { ...blank, of: 'person', address: '', user, secret: true });
     } else {
       const { tab, idle, secret, since = now } = line;
-      const address = restoredAddress(line, same ? there.get(tab)?.address : undefined);
+      const current = same ? there.get(tab) : undefined;
+      const address = restoredAddress(line, current?.address);
+      const pageKey = current?.pageKey ?? line.pageKey;
       const user = { is: 'nobody', since: Math.min(since, now) } as const;
-      if (same && there.has(tab)) turn.open.set(tab, { ...blank, of: 'agents', address, user, idle, secret });
+      if (current) turn.open.set(tab, { ...blank, of: 'agents', address, pageKey, user, idle, secret });
       else {
         const by = line.closing ?? (same ? 'person' : 'restart');
         const how: Gone['how'] =
           by === 'script' || by === 'person'
             ? { is: 'closed', by }
-            : { is: 'lost', because: by, idle, secret, next: { is: 'none' } };
-        turn.gone.set(tab, { of: 'agents', address, at: now, secret, how, ...ended });
+            : { is: 'lost', because: by, idle, next: { is: 'none' } };
+        turn.gone.set(tab, { of: 'agents', address, pageKey, at: now, secret, how, ...ended });
       }
     }
   }
@@ -219,8 +229,8 @@ export function start(
 function goneOf(line: SavedGone): Gone {
   const { address, at: when, before } = line;
   const at = timed(when, before);
-  if (line.by !== undefined) return { of: 'agents', address, ...at, how: { is: 'closed', by: line.by } };
+  if (line.by !== undefined) return { of: 'agents', address, ...at, secret: false, how: { is: 'closed', by: line.by } };
   const { because, idle, secret, now, made } = line;
   const next: Next = now === undefined ? { is: 'none' } : { is: 'opened', tab: now, by: made ? 'tabctl' : 'browser' };
-  return { of: 'agents', address, ...at, secret, how: { is: 'lost', because, idle, secret, next } };
+  return { of: 'agents', address, pageKey: line.pageKey, ...at, secret, how: { is: 'lost', because, idle, next } };
 }

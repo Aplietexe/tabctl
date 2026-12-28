@@ -22,7 +22,7 @@ import { Hindered } from './report/hindered.ts';
 import { tellNewTabs } from './report/new-tabs.ts';
 import { Report } from './report/report.ts';
 import { namesFor, ScriptTabs } from './script-tabs.ts';
-import { SecretPages } from './secret-pages.ts';
+import { pageKey, SecretPages } from './secret-pages.ts';
 import type { Around as ForParts, Files, Login, Windows } from './seams.ts';
 import { CalledOff } from './scripts/called-off.ts';
 import { Guard } from './scripts/guard.ts';
@@ -112,7 +112,12 @@ export async function startProgram(around: Around): Promise<Program> {
   // Also those of the person. Another browser's numbers say nothing.
   const there = new Set(same === false ? [] : open.map(({ id }) => id));
 
-  const seen = open.map(({ id, url, agents }) => ({ tab: id, address: withoutLogin(url), agents }));
+  const seen = open.map(({ id, url, agents }) => ({
+    tab: id,
+    address: withoutLogin(url),
+    agents,
+    pageKey: pageKey(url),
+  }));
   const tabs = new ScriptTabs(
     {
       browser,

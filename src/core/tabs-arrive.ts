@@ -4,7 +4,7 @@ import { CLOSED, discard, failed, removed } from './tabs-life.ts';
 import { asSecret, BLANK, restoredAddress, siteOf } from './tabs-secret.ts';
 import { change, connect, type Turn } from './tabs-turn.ts';
 import { blank, UNUSED } from './tabs-use.ts';
-import type { Event, Gone, Next, Owner, Purpose, Tab } from './tabs.ts';
+import type { Event, Gone, Next, Owner, PageAddress, Purpose, Tab } from './tabs.ts';
 
 /** The browser brings its tabs back some seconds after a restart. */
 const COMING_BACK = 2 * MINUTE;
@@ -44,7 +44,7 @@ function made(turn: Turn, purpose: Purpose): Partial<Tab> | undefined {
   if (purpose.is === 'window') return turn.jobs.has(purpose.job) ? { address: purpose.address } : undefined;
   const gone = turn.gone.get(purpose.tab);
   if (gone?.how.is !== 'lost' || gone.how.next.is !== 'opening') return undefined;
-  return { address: gone.address, idle: gone.how.idle, secret: gone.how.secret };
+  return { address: gone.address, idle: gone.how.idle, secret: gone.secret };
 }
 
 export function notCreated(turn: Turn, { for: purpose, why }: Event<'not created'>): void {
@@ -62,12 +62,12 @@ function add(turn: Turn, id: TabId, tab: Tab, isPopup = false): void {
   const question = early?.question ?? asked?.question;
   const untold = [...(early?.untold ?? []), ...(asked?.untold ?? [])];
   const { waiting = [] } = asked ?? {};
-  const known = { ...tab, address, question, untold, waiting };
+  const known = { ...tab, address, pageKey: early?.pageKey ?? tab.pageKey, question, untold, waiting };
   turn.open.set(id, known);
   if (early?.removed) return removed(turn, id);
   connect(turn, id, isPopup ? { window: windowOf(known) } : {});
-  for (const [other, { opener, address: at }] of turn.early)
-    if (opener === id) popup(turn, { on: 'popup', tab: other, opener, address: at ?? '' });
+  for (const [other, { opener, address: at, pageKey }] of turn.early)
+    if (opener === id) popup(turn, { on: 'popup', tab: other, opener, address: at ?? '', pageKey });
 }
 
 const windowOf = ({ question, untold }: Tab) => (question || untold.length ? 'heard' : 'silent');
@@ -85,7 +85,12 @@ export function popup(turn: Turn, event: Event<'popup'>): void {
     if (gone) return;
     // Its opener may itself be a window that has not been announced yet.
     const early = turn.early.get(id) ?? { untold: [], since: turn.now, removed: false };
-    return void turn.early.set(id, { ...early, opener, address: early.address ?? address });
+    return void turn.early.set(id, {
+      ...early,
+      opener,
+      address: early.address ?? address,
+      pageKey: early.pageKey ?? event.pageKey,
+    });
   }
   // Not of a script that is only next in line: what the page does until then is not its doing.
   const last = 'how' in from ? from.job : from.user.is === 'job' ? from.user.job : undefined;
@@ -94,9 +99,12 @@ export function popup(turn: Turn, event: Event<'popup'>): void {
   const since = turn.now;
   const user = job === undefined ? ({ is: 'nobody', since } as const) : ({ is: 'job', job, since } as const);
   const seen = turn.open.get(id);
-  const known = seen && secret ? asSecret({ ...seen, address: seen.address || address }) : seen;
+  const known =
+    seen && secret
+      ? asSecret({ ...seen, address: seen.address || address, pageKey: seen.pageKey ?? event.pageKey })
+      : seen;
   if (known) turn.open.set(id, known);
-  const mine = { ...blank, of: from.of, address, user, secret };
+  const mine = { ...blank, of: from.of, address, pageKey: event.pageKey, user, secret };
   // The person's own business, but for the mark.
   if (from.of === 'person' && job === undefined) return secret && !known ? void turn.open.set(id, mine) : undefined;
   if (!known) return add(turn, id, mine, true);
@@ -120,25 +128,25 @@ function announcedLate(
 ): void {
   if (job !== undefined && !secret) for (const fact of untold) turn.orders.push({ do: 'tell', job, fact });
   const mine = { ...gone, ...(of === 'agents' ? { of } : {}), job: gone.job ?? job };
-  turn.gone.set(id, { ...mine, secret: secret || gone.secret === true });
+  turn.gone.set(id, secret ? { ...mine, secret: true, address: siteOf(mine.address) } : mine);
 }
 
 /** A tab in the agents' window with the address of one that was lost in this restart is that one, under a new number. */
-export function appeared(turn: Turn, { tab: id, address, agents }: Event<'appeared'>): void {
+export function appeared(turn: Turn, event: Event<'appeared'>): void {
+  const { tab: id, address, agents, pageKey } = event;
   meantAnother(turn, id);
   if (!agents || turn.open.get(id)?.of === 'agents' || turn.gone.has(id) || turn.early.has(id)) return;
   // Every new tab is empty at first. We may hear in a moment what this one was made for, and otherwise nobody needs it.
   if (address === BLANK) return adopt(turn, id, NEW, true);
-  // A popup of a secret page can have just its site on file. Prefer an exact match and keep only what was saved.
-  const site = siteOf(address);
-  const found = lostJustNow(turn, id, address) ?? (site && lostJustNow(turn, id, site, true));
+  const found = lostJustNow(turn, id, event);
   if (!found) return;
-  const { tab: old, gone, how } = found;
   // Several pages can fit one saved site. Keep the others private too, without changing where the old name leads.
-  if (hasCopy(how.next)) return adopt(turn, id, { address: site, idle: UNUSED, secret: true }, false);
+  if (found === 'private')
+    return adopt(turn, id, { address: siteOf(address), pageKey, idle: UNUSED, secret: true }, false);
+  const { tab: old, gone, how } = found;
   // Reopening just the site does not replace a page that the browser brought back at a different address.
   const copy = how.next.is !== 'none' && gone.address === address;
-  adopt(turn, id, { address: gone.address, idle: how.idle, secret: how.secret }, copy);
+  adopt(turn, id, { address: gone.address, pageKey, idle: how.idle, secret: gone.secret }, copy);
   // One copy for each: the next tab like it is something else.
   const next = theCopyCame(how.next, id);
   (turn.again.has(old) ? turn.again : turn.gone).set(old, { ...gone, how: { ...how, next } });
@@ -152,7 +160,12 @@ function theCopyCame(next: Next, tab: TabId): Next {
 }
 
 /** `leftover`: it looks as if it had gone unused for almost as long as it may. If a script takes it after all, it stays. */
-function adopt(turn: Turn, id: TabId, its: Pick<Tab, 'address' | 'idle' | 'secret'>, leftover: boolean): void {
+function adopt(
+  turn: Turn,
+  id: TabId,
+  its: Pick<Tab, 'address' | 'pageKey' | 'idle' | 'secret'>,
+  leftover: boolean,
+): void {
   const idle = leftover && its.idle === 'never' ? UNUSED : its.idle;
   const since = leftover && idle !== 'never' ? turn.now + LEFTOVER - idle : turn.now;
   // A script can have it already, by the number that the person or `tabs()` gave.
@@ -160,7 +173,17 @@ function adopt(turn: Turn, id: TabId, its: Pick<Tab, 'address' | 'idle' | 'secre
   const secret = had?.secret || its.secret;
   const address = restoredAddress({ ...its, secret }, had && whereItIs(had));
   const user = { is: 'nobody', since } as const;
-  turn.open.set(id, { ...blank, user, ...had, of: 'agents', address, meanwhile: undefined, idle, secret });
+  turn.open.set(id, {
+    ...blank,
+    user,
+    ...had,
+    of: 'agents',
+    address,
+    pageKey: had?.pageKey ?? its.pageKey,
+    meanwhile: undefined,
+    idle,
+    secret,
+  });
 }
 
 /** Of a tab that turns out to be ours to know about. */
@@ -181,18 +204,20 @@ function stillComing(turn: Turn, gone: Gone, next: Next): boolean {
 }
 
 /** The last restart first: two can come within minutes. And of those the one that had this number, if there is one. */
-function lostJustNow(turn: Turn, id: TabId, address: string, secretOnly = false) {
+function lostJustNow(turn: Turn, id: TabId, { address, pageKey }: PageAddress) {
   const lost = [...turn.gone, ...turn.again]
     .flatMap(([tab, gone]) =>
       gone.how.is === 'lost' && gone.how.because === 'restart' ? [{ tab, gone, how: gone.how }] : [],
     )
-    .filter(
-      ({ gone, how }) => gone.address === address && (!secretOnly || how.secret) && stillComing(turn, gone, how.next),
-    )
+    .filter(({ gone, how }) => (gone.secret || gone.address === address) && stillComing(turn, gone, how.next))
     .toSorted((a, b) => b.gone.at - a.gone.at || +(b.tab === id) - +(a.tab === id) || a.tab - b.tab);
-  return (
-    lost.find(({ how }) => how.next.is === 'none') ??
-    lost.find(({ how }) => !hasCopy(how.next)) ??
-    (secretOnly ? lost[0] : undefined)
+  const first = (some: typeof lost) =>
+    some.find(({ how }) => how.next.is === 'none') ?? some.find(({ how }) => !hasCopy(how.next));
+  const exact = first(
+    lost.filter(({ gone }) => (gone.pageKey && pageKey ? gone.pageKey === pageKey : gone.address === address)),
   );
+  if (exact) return exact;
+  const site = siteOf(address);
+  const nearby = lost.filter(({ gone }) => site && gone.secret && gone.address === site);
+  if (nearby.length) return first(nearby.filter(({ gone }) => !gone.pageKey || !pageKey)) ?? 'private';
 }

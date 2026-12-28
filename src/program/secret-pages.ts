@@ -10,7 +10,7 @@ export interface Around {
 }
 
 const MOST = 5_000;
-const hashOf = (address: string): string =>
+export const pageKey = (address: string): string =>
   createHash('sha256').update(withoutLogin(address)).digest('base64url').slice(0, 20);
 
 export class SecretPages {
@@ -35,7 +35,7 @@ export class SecretPages {
   noted(tab: TabId, address = this.#now.get(tab)): void {
     // A blank page has nothing to hide, and is what every tab shows first.
     if (address === undefined || address.startsWith('about:') || !this.#around.isSecret(tab)) return;
-    const hash = hashOf(address);
+    const hash = pageKey(address);
     if (this.#known.has(hash)) return;
     this.#known.add(hash);
     for (const oldest of this.#known) {
@@ -47,6 +47,6 @@ export class SecretPages {
 
   has(address: string): boolean {
     for (const tab of this.#now.keys()) this.noted(tab);
-    return this.#known.has(hashOf(address));
+    return this.#known.has(pageKey(address));
   }
 }

@@ -6,6 +6,7 @@ import { withoutLogin } from '../../shared/login-in-address.ts';
 import type { JobId, TabId } from '../../shared/names.ts';
 import type { Browser, Owner, Question, TabEvent } from '../browser.ts';
 import { TabGone } from '../channel.ts';
+import { pageKey } from '../secret-pages.ts';
 import type { Windows } from '../seams.ts';
 import { Alarm, Core } from './queue.ts';
 import type { Queue } from './queue.ts';
@@ -159,7 +160,7 @@ export class TabShell {
       const page = await this.#around.browser.connect(tab, owner);
       this.#guarded.delete(tab);
       await this.#guard(tab, owner);
-      this.#core.send({ on: 'connected', tab, attempt, address: this.#addressOf(tab, page.url()) });
+      this.#core.send({ on: 'connected', tab, attempt, ...this.#addressOf(tab, page.url()) });
     } catch (error) {
       const exists = !(error instanceof TabGone);
       this.#core.send({ on: 'not connected', tab, attempt, exists, why: why(error) });
@@ -201,13 +202,14 @@ export class TabShell {
   }
 
   /** Of a tab marked secret not more than was known before: the core's addresses are told and saved. */
-  #addressOf(tab: TabId, whole: string): string {
+  #addressOf(tab: TabId, whole: string) {
     const address = withoutLogin(whole);
     const known = this.state.open.get(tab);
-    if (!known?.secret || !URL.canParse(address)) return address;
+    const key = pageKey(address);
+    if (!known?.secret || !URL.canParse(address)) return { address, pageKey: key };
     const { origin, pathname } = new URL(address);
     // Mostly only its end changes, where a new key can be too.
-    return known.address.startsWith(origin + pathname) ? known.address : `${origin}/`;
+    return { address: known.address.startsWith(origin + pathname) ? known.address : `${origin}/`, pageKey: key };
   }
 
   #hear(event: TabEvent): void {
@@ -219,7 +221,7 @@ export class TabShell {
         return this.#core.send({
           on: 'appeared',
           tab: event.tab,
-          address: this.#addressOf(event.tab, event.url),
+          ...this.#addressOf(event.tab, event.url),
           agents: event.agents,
         });
       case 'removed':
@@ -233,7 +235,7 @@ export class TabShell {
         this.#guarded.delete(event.tab);
         return this.#core.send({ on: 'cut', tab: event.tab });
       case 'went':
-        return this.#core.send({ on: 'went', tab: event.tab, address: this.#addressOf(event.tab, event.url) });
+        return this.#core.send({ on: 'went', tab: event.tab, ...this.#addressOf(event.tab, event.url) });
       case 'question': {
         const { id, kind, message } = event.question;
         this.#questions.set(event.tab, event.question);
@@ -256,7 +258,7 @@ export class TabShell {
   }
 
   #opened(tab: TabId, opener: TabId, address: string): void {
-    this.#core.send({ on: 'popup', tab, opener, address: withoutLogin(address) });
+    this.#core.send({ on: 'popup', tab, opener, address: withoutLogin(address), pageKey: pageKey(address) });
     this.#around.queue.add(() => {
       const { open, gone } = this.state;
       const user = open.get(tab)?.user;

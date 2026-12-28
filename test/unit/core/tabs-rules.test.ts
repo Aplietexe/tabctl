@@ -351,6 +351,26 @@ void describe('windows that pages open', () => {
     assert.deepEqual(core.at(0, { on: 'removed', tab: id(2) }), [{ do: 'refuse', ask: 2, why }]);
   });
 
+  void test('a private popup identified after it closed stays private when the browser quits', () => {
+    const core = new Core().begins(a, b);
+    core.opens(0, a, 1);
+    core.at(0, { on: 'marked secret', tab: id(1) });
+    const address = 'https://site/private';
+    core.wants(0, b, 2, 1);
+    core.connects(0, 2, address);
+    core.over(0, b);
+    const orders = core.at(
+      1,
+      { on: 'suppressed', tab: id(2), kind: 'alert', says: 'private' },
+      { on: 'removed', tab: id(2) },
+      { on: 'popup', tab: id(2), opener: id(1), address },
+      { on: 'browser ended' },
+    );
+    assert.deepEqual(orders, []);
+    assert.doesNotMatch(write(core.state), /private/);
+    assert.equal(core.state.open.get(id(2))?.secret, true);
+  });
+
   void test('of a secret tab that is gone only the site is told, also by the next program', () => {
     const core = new Core().begins(a);
     for (const tab of [1, 2]) {
@@ -456,14 +476,15 @@ void describe('after the program ended', () => {
   });
 
   const privatePage = 'https://site/private';
-  const restartWithPopup = () => {
+  const restartWithPopup = (idle?: number) => {
     const core = before();
     core.at(1, { on: 'popup', tab: id(3), opener: id(2), address: privatePage });
+    if (idle !== undefined) core.at(1, { on: 'kept', tab: id(3), idle });
     return new Core(write(core.state), [], SECOND).begins(a);
   };
 
   void test('the browser restores a secret popup of which only the site was saved', () => {
-    const next = restartWithPopup();
+    const next = restartWithPopup(HOUR);
     next.at(
       SECOND,
       { on: 'appeared', ...agents(50, privatePage), agents: false },
@@ -481,8 +502,10 @@ void describe('after the program ended', () => {
     assert.doesNotMatch(saved, /private/);
     const updated = new Core(saved, [agents(53, privatePage)], 2 * SECOND);
     assert.doesNotMatch(write(updated.state), /private/);
-    const why = { is: 'reopened', tab: 3, now: 53, because: 'restart', idle: 2 * HOUR, address: 'https://site/' };
+    const why = { is: 'reopened', tab: 3, now: 53, because: 'restart', idle: HOUR, address: 'https://site/' };
     assert.deepEqual(next.wants(SECOND, a, 3, 7), [{ do: 'refuse', ask: 7, why }]);
+    assert.deepEqual(next.time(HOUR), []);
+    assert.deepEqual(next.time(HOUR + SECOND), [{ do: 'close', tab: 53 }]);
   });
 
   void test('a script found the restored popup before the browser announced it', () => {
@@ -491,6 +514,30 @@ void describe('after the program ended', () => {
     next.connects(SECOND, 53, privatePage);
     next.at(SECOND, { on: 'appeared', ...agents(53, privatePage) });
     assert.equal(next.state.open.get(id(53))?.secret, true);
+    assert.doesNotMatch(write(next.state), /private/);
+  });
+
+  void test('a different page on the same private site cannot take the old name or its short lifetime', () => {
+    const core = before();
+    const saved = { address: privatePage, pageKey: 'a'.repeat(20) };
+    core.at(1, { on: 'popup', tab: id(3), opener: id(2), ...saved }, { on: 'kept', tab: id(3), idle: HOUR });
+    const next = new Core(write(core.state), [], SECOND).begins(a);
+    const other = { ...agents(53, 'https://site/other-private'), pageKey: 'b'.repeat(20) };
+    next.at(SECOND, { on: 'appeared', ...other }, { on: 'appeared', ...agents(54, privatePage), ...saved });
+    const why = { is: 'reopened', tab: 3, now: 54, because: 'restart', idle: HOUR, address: 'https://site/' };
+    assert.deepEqual(next.wants(SECOND, a, 3, 7), [{ do: 'refuse', ask: 7, why }]);
+    assert.deepEqual(next.time(HOUR + SECOND), [{ do: 'close', tab: 54 }]);
+    assert.doesNotMatch(write(next.state), /private/);
+  });
+
+  void test('a private page changed its query after the script marked it', () => {
+    const core = before();
+    const pageKey = 'k'.repeat(20);
+    core.at(1, { on: 'went', tab: id(2), address: 'https://site/2', pageKey });
+    const restored = { ...agents(52, 'https://site/2?private'), pageKey };
+    const next = new Core(write(core.state), [restored], SECOND).begins(a);
+    const why = { is: 'reopened', tab: 2, now: 52, because: 'restart', idle: 2 * HOUR, address: 'https://site/' };
+    assert.deepEqual(next.wants(SECOND, a, 2, 8), [{ do: 'refuse', ask: 8, why }]);
     assert.doesNotMatch(write(next.state), /private/);
   });
 
