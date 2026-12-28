@@ -32,13 +32,13 @@ export type Idle = number | 'never';
 export type AskId = number & { readonly __ask: never };
 
 export type Kind = 'alert' | 'confirm' | 'prompt' | 'beforeunload';
-/** What became of a question of a page. `says` is text from the page. */
+/** What became of a question of a page. `says` is undefined when the browser did not give its text. */
 export interface AskedFact {
   readonly is: 'asked';
   readonly tab: TabId;
   /** `unknown`: it was over before tabctl was there. */
   readonly kind: Kind | 'unknown';
-  readonly says: string;
+  readonly says: string | undefined;
   /** For "Leave?", yes is leaving. */
   readonly answer: 'yes' | 'no' | 'unknown';
   /** `other`: the person, or the browser by itself. */
@@ -138,7 +138,7 @@ export type TabEvent =
     }
   | { readonly on: 'question closed'; readonly tab: TabId; readonly yes: boolean }
   /** The browser closed a question by itself, without showing it. */
-  | { readonly on: 'suppressed'; readonly tab: TabId; readonly kind: AskedFact['kind']; readonly says: string }
+  | { readonly on: 'suppressed'; readonly tab: TabId; readonly kind: AskedFact['kind']; readonly says?: string }
   /** The connection to it is gone: it quits, or the extension starts anew. */
   | { readonly on: 'browser ended' }
   | { readonly on: 'time' };

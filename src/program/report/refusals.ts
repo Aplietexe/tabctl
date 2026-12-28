@@ -67,7 +67,7 @@ export function factOfWindow({ address, became }: StoodStill, names: Names): Fac
 
 function questionOf({ kind, says, answer, by, typed = '' }: AskedFact): Question {
   if (kind === 'beforeunload') return { kind: 'leave', answer: answer === 'yes' ? 'left' : 'stayed' };
-  if (kind === 'unknown') return { kind };
+  if (kind === 'unknown' || says === undefined) return { kind };
   if (kind === 'alert') return { kind, says };
   const no = by === 'other' ? 'closed by the browser' : 'cancel';
   if (kind === 'confirm') return { kind, says, answer: answer === 'yes' ? 'ok' : no };

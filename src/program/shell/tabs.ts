@@ -271,7 +271,7 @@ export class TabShell {
         return this.#core.send({ on: 'question closed', tab: event.tab, yes: event.accepted });
       }
       case 'suppressed':
-        return this.#core.send({ on: 'suppressed', tab: event.tab, kind: event.kind, says: '' });
+        return this.#core.send(event);
     }
   }
 

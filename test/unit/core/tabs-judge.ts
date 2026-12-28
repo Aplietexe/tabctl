@@ -272,7 +272,7 @@ export class Judge {
     }
   }
 
-  private asked(id: TabId, says: string, now: number, closed = false): void {
+  private asked(id: TabId, says: string | undefined, now: number, closed = false): void {
     const question = this.browser.asked.find((one) => one.says === says);
     must(question?.tab === id, 'the test itself is wrong about a question');
     // The end of the one before was not heard, because nobody was connected.

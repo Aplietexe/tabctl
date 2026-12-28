@@ -73,8 +73,8 @@ export type Question =
       readonly answer: { readonly typed: string } | 'cancel' | 'closed by the browser';
     }
   | { readonly kind: 'leave'; readonly answer: 'left' | 'stayed' }
-  /** A window asked it as it opened, before tabctl was there. */
-  | { readonly kind: 'unknown' };
+  /** The browser closed it before tabctl could read it. Sometimes even the kind is unknown. */
+  | { readonly kind: 'alert' | 'confirm' | 'prompt' | 'unknown'; readonly says?: never };
 
 export function sayPage(fact: PageFact): readonly Draft[] {
   switch (fact.is) {
@@ -177,8 +177,14 @@ function asked(question: Question): Said {
     return question.answer === 'left'
       ? line`The page asked whether to leave, because what is typed there is not saved. The answer was yes, so it is lost.`
       : line`The page was not left, because what is typed there is not saved. To leave anyway and lose it: page.once('dialog', d => d.accept()) before that.`;
-  if (question.kind === 'unknown')
-    return line`The page asked something as it opened, before tabctl could see what. The answer was Cancel, and the page goes on.`;
+  if (question.says === undefined) {
+    if (question.kind === 'alert') return line`The browser suppressed an alert before tabctl could read it.`;
+    const what =
+      question.kind === 'unknown'
+        ? line`The page asked something as it opened, before tabctl could see what.`
+        : line`The browser suppressed a ${question.kind} dialog before tabctl could read it.`;
+    return line`${what} The answer was Cancel, and the page goes on.`;
+  }
   const says = line`The page asked: ${new PageText(question.says)}`;
   if (question.kind === 'alert') return line`The page showed a message: ${new PageText(question.says)}`;
   switch (question.answer) {
