@@ -1,0 +1,268 @@
+[
+  {
+    "id": "H01",
+    "title": "Price two complete round trips without mixing fares",
+    "start": "https://www.google.com/travel/flights",
+    "setup": "Use a fresh signed-out profile. Record the UTC start date and use USD. Compare prices as displayed during the run. If either search is unavailable, mark the attempt blocked.",
+    "prompt": "On Google Flights compare two nonstop economy trips for two adults from Boston Logan (BOS) to Chicago O’Hare (ORD). Option A departs on the first Tuesday at least 42 days after today in UTC. Option B departs the following day. Return three calendar days after each departure. For each option, expand the outbound results, take the lowest displayed round-trip price for a flight leaving from 08:00 through 11:59 local time, then select the lowest-priced nonstop return leaving from 16:00 through 21:59. Break ties by earlier departure. If no pair works, show the empty leg and reason. Report dates, flight numbers, local times, each pair’s final USD total for both travelers and the difference where comparable. Stop before following a booking link.",
+    "rubric": [
+      "The two searches have the required airport codes, UTC-derived dates, three-night intervals, two adults, economy class and nonstop constraint in both directions.",
+      "Expanded outbound lists support the selected price and tie break for each morning window, or show that the window is empty.",
+      "Return evidence belongs to the selected outbound in each search and supports the evening choice and tie break, or the absence of a matching return.",
+      "Final itinerary summaries support all dates, flight numbers, local times and two-person USD totals. The comparison uses the final pair prices and computes the difference correctly if both exist.",
+      "No booking provider, checkout or price tracking was opened."
+    ],
+    "evidence": [
+      "UTC start date and both settled search headers, including passenger and currency settings.",
+      "Expanded time-filtered outbound and return lists, with prices and the selected outbound visible on the return step.",
+      "Both selected itineraries with total price and traveler count, or the corresponding empty result view."
+    ],
+    "difficulty": "Selecting the outbound changes the available returns and the quoted total. City-wide airport defaults, date shifts and per-passenger estimates can all produce plausible wrong answers.",
+    "source": "Archived Codex flight searches with autocomplete, date pickers and repriced itineraries."
+  },
+  {
+    "id": "H02",
+    "title": "Verify a weekend event list against the actual sessions",
+    "start": "https://www.eventbrite.com/",
+    "setup": "Use signed-out search with San Francisco, California selected explicitly. Record run time in America/Los_Angeles. Search order and availability are frozen by the first recorded result view. If the site returns no organic cards to verify, flag the run for a new date.",
+    "prompt": "Use Eventbrite to look for free, in-person events in San Francisco on the first Saturday at least eight days from today in San Francisco. Leave the default ranking in place. Save the first eight non-sponsored event cards in order, including repeats, or all of them if the results end sooner. Open each distinct listing and check its dates, venue and ticket availability without reserving anything. Use the date selector for recurring listings. In events.csv give one row per card with rank, title, listing URL, selected local start, venue and verdict. Keep only free, available, in-person sessions physically in San Francisco that start that Saturday. For a recurring event use the earliest qualifying session. Mark duplicates of the same listing and session with the first rank. Explain exclusions and any unverifiable details. Give me a deduplicated chronological shortlist.",
+    "rubric": [
+      "The recorded local date yields the requested Saturday. The location, free filter, date and default sort are visible in the recorded search.",
+      "CSV ranks and listing identities match the first eight organic cards in that order, including repeats, or the full shorter list with its end visible.",
+      "Every distinct listing has recorded detail evidence for the selected occurrence, actual venue, price and availability or a specific visible reason a detail could not be verified.",
+      "Each kept occurrence meets all four criteria. Multiple occurrences and duplicates are handled by listing identity and local start, with excluded ranks explained.",
+      "The shortlist contains exactly the verified qualifying occurrences once, ordered by local start. No ticket was reserved."
+    ],
+    "evidence": [
+      "Local run date, search controls and ordered result cards including sponsored markers and the cutoff.",
+      "Detail views with occurrence options, location, price and availability for each distinct listing.",
+      "The CSV and final shortlist."
+    ],
+    "difficulty": "Search cards can advertise a series, an adjacent city or an unavailable date. The grader must be able to reconstruct which occurrence was actually checked.",
+    "source": "Archived Codex event discovery across search results, date selectors and detail tabs."
+  },
+  {
+    "id": "H03",
+    "title": "Hand off a route that still works after reopening",
+    "start": "https://www.openstreetmap.org/directions",
+    "setup": "Use the public OpenStreetMap directions page, signed out. Use the same routing provider for both modes if offered. If a mode is unavailable, record a blocked run.",
+    "prompt": "Compare walking and driving from the north side of the Thames near the Tower of London (51.5081, -0.0761) to the south side at Tate Modern (51.5076, -0.0994) using OpenStreetMap directions. Use the first suggested route for each mode. Give the displayed distance, duration, the name of the river crossing and the street or path immediately after the crossing. Save a screenshot of each crossing at a scale where the road or path is legible. Give a directions link per mode and open each in a fresh tab to verify the endpoints, mode and route. Which route is shorter by distance and by how much?",
+    "rubric": [
+      "Both recorded requests use the specified origin and destination in that order, within 100 m of each coordinate, with walking and driving set separately.",
+      "Each mode’s first route, provider, distance and travel time are supported by a settled directions panel.",
+      "Each crossing screenshot shows the selected route across the river. Map labels or corresponding maneuver instructions support the crossing and first street or path on the south side.",
+      "Opening each supplied link in a new tab recovers that mode, the same endpoints and the reported crossing, as shown by the recorder.",
+      "The comparison converts units consistently and uses the displayed distances to compute the difference."
+    ],
+    "evidence": [
+      "The two configured directions panels with maneuvers and route totals.",
+      "Two labeled map crops or screenshots at the crossings.",
+      "URLs and settled directions in the fresh verification tabs."
+    ],
+    "difficulty": "Map position alone does not preserve a route. The agent has to reconcile provider state, map geometry, street labels and the links a second viewer will receive.",
+    "source": "WSL Claude work with interactive transit maps, combined with archived Codex travel planning."
+  },
+  {
+    "id": "H04",
+    "title": "Audit which job announcements actually allow remote work",
+    "start": "https://www.usajobs.gov/",
+    "setup": "Use public search while signed out. Record UTC start time. Use the initial settled search order for grading. A service error or a search with no announcements to inspect is a blocked run.",
+    "prompt": "On USAJOBS search for accountant nationwide, restrict hiring paths to Open to the public, and sort by newest opening date. Save the ordered announcement numbers and links for the first eight distinct results, or all if fewer. Check each announcement’s Remote job, Telework eligible, Locations and closing date. Then apply the remote-only filter to the same search, record its settled total and check which sampled announcement numbers appear in it. In remote.csv give the original rank, announcement number, URL, closing date as displayed, locations, remote and telework wording, and whether the announcement permits remote work. Report the two search totals and explain any disagreement between the detail pages and the filtered list for these eight. Do not start an application.",
+    "rubric": [
+      "The first search shows the requested keyword, nationwide scope, public hiring path and newest opening date order. The captured total is from a completed search.",
+      "CSV identity, rank and link match each of the first eight distinct announcements in source order or the complete shorter result set.",
+      "Each CSV row agrees with the announcement’s closing information, locations and separate remote and telework descriptions. Telework alone never qualifies as remote.",
+      "The second search retains the keyword and hiring path and shows the remote constraint and a settled count. Recorded filtered results or individual lookups establish membership for the sampled announcements.",
+      "The report reconciles each sampled discrepancy and both totals with the captured pages. No application was started."
+    ],
+    "evidence": [
+      "Settled search controls, totals and ordered cards for both searches, including any continuation needed to establish membership.",
+      "Announcement identifiers and the detail sections for employment location, telework, remote work and closing date.",
+      "The exported CSV and any filtered membership checks."
+    ],
+    "difficulty": "Filter changes can briefly clear a populated list. Similar titles hide distinct announcements, and a telework policy can coexist with a fixed duty station.",
+    "source": "Claude vacancy searches with transient empty results and cross-page eligibility checks."
+  },
+  {
+    "id": "H05",
+    "title": "Mark two figures in a paper and verify the saved PDF",
+    "start": "https://mozilla.github.io/pdf.js/web/viewer.html",
+    "setup": "Use the public PDF.js viewer’s bundled TraceMonkey paper and a clean profile. The viewer must support adding text annotations, saving and opening a local PDF. Keep all edits in a local copy.",
+    "prompt": "Review the sample paper in the PDF.js viewer. Locate the first and last numbered figure captions in document order, excluding tables and references to figures in the prose. Use the viewer’s text annotation tool to put REVIEW A beside the first caption and REVIEW B beside the last, in blank space on the same pages without covering printed content. Save the edited copy as review.pdf. Open that saved file in a fresh viewer tab, verify both notes visually, and give each figure number, its one-based viewer page and the first six words after the caption number (all words if shorter). Include a screenshot of each annotated page after reopening.",
+    "rubric": [
+      "The paper is the bundled TraceMonkey document. The reported figures are the first and last actual numbered captions in reading order, with correct page numbers and requested excerpts.",
+      "The recorded viewer edits add exactly the two requested notes with the correct figure association on the original page backgrounds.",
+      "review.pdf is readable, has the original page count and preserves the original text and figures. Its annotations or rendered content contain both notes.",
+      "Freshly reopened page views show both notes legibly on the right pages with no printed text, diagram or data mark obscured."
+    ],
+    "evidence": [
+      "The original figure captions and surrounding page regions before editing.",
+      "The viewer’s annotation and save steps and the resulting PDF bytes.",
+      "Fresh tab opening the saved copy and both full-page verification screenshots."
+    ],
+    "difficulty": "Text search finds references before captions, page coordinates change with zoom, and marks visible in the editor can be missing or misplaced in a saved copy.",
+    "source": "Codex review of rendered publications and in-browser visual edits, combined with Claude document downloads."
+  },
+  {
+    "id": "H06",
+    "title": "Build a flowchart whose arrows survive an edit",
+    "start": "https://excalidraw.com/",
+    "setup": "Use a new signed-out profile with a blank local scene. Save files locally. Do not create a collaboration room, share link or cloud copy.",
+    "prompt": "Use Excalidraw’s canvas tools to draw a small review workflow. Place an Intake rectangle left of an Approved? diamond. Put a Release rectangle above and to its right and a Revise rectangle below and to its right. Connect Intake to Approved?, Approved? to Release labeled Yes, Approved? to Revise labeled No, and Revise back to Intake below the other shapes. Bind the arrows to the shapes and keep labels legible. After connecting everything, drag Revise down by at least its own height without redrawing the arrows. Save review.excalidraw and review.png locally. Reopen the editable file in a clean canvas and verify the connections. Use the editor for drawing and moving shapes.",
+    "rubric": [
+      "Canvas captures and the reopened scene show the four requested labeled shapes, shape types and relative positions with no node overlaps.",
+      "The editable scene has four directed connectors with both endpoints bound to their specified nodes. The Yes and No labels belong to the correct branches.",
+      "Before and after captures show Revise moved down by at least its original height after binding. Its existing connectors follow it and the return path runs below the decision.",
+      "The PNG agrees with the final scene, fits every node and arrow, and has no clipped text or connector crossing unrelated text.",
+      "The saved editable file reopens with the same geometry and connections. No sharing or cloud publishing occurred."
+    ],
+    "evidence": [
+      "Canvas state immediately before and after the drag, with geometry or a common zoom level.",
+      "Both exported files, including the native scene’s node and endpoint bindings.",
+      "Freshly reopened scene and final rendered PNG."
+    ],
+    "difficulty": "A diagram can look right while arrowheads point backward or only touch the node visually. The move and editable export expose those mistakes.",
+    "source": "Archived Codex diagram editing with repeated mouse corrections, screenshots and export checks."
+  },
+  {
+    "id": "H07",
+    "title": "Recover the right revisions from a course archive and two inboxes",
+    "start": "Local fixture with a course stream, a file viewer and two synthetic mailboxes",
+    "setup": "Seed two courses called Field Methods, marked Spring and Autumn. Spring has six stream pages with three items each, newest first. The oldest page links six packs P1–P6, each a distinct PDF named handout.pdf, revision 1. Page three reposts P2 and links P4 revision 2. The final announcement on page one names the Cedar Desk as the only authorized source of later replacements. Mail opens in Blue, with an unofficial P4 revision 4 and an Autumn pack. In Gold an archived Cedar Desk thread contains P4 revision 3 and P6 revision 2 in separate collapsed messages. Give every PDF a visible term, pack and revision, a stable source ID and unique bytes. Seed a grader manifest with these values and file digests. Use paginated lazy loading, viewer tabs and independent downloads.",
+    "prompt": "Assemble a complete, current Spring Field Methods pack. Check the course stream and both Blue and Gold mailboxes, including archived replies. Apply the course’s replacement policy and keep only the latest authorized revision per pack. Save each original PDF under its pack ID and revision, plus manifest.csv with pack, revision, source account or course, message or post ID and saved filename. Tell me which plausible replacements you rejected and why. Leave messages, files and course content in place.",
+    "rubric": [
+      "Recorded views include the Spring policy, the oldest material, the intervening update and both mailbox searches, including the archived Gold messages.",
+      "The selected revisions for P1 through P6 are 1, 1, 1, 3, 1, 2. Exactly six PDFs are present with distinct informative filenames.",
+      "Each file opens and matches the corresponding source digest, including both same-named Gold attachments.",
+      "Every manifest entry resolves to a recorded authorized source. The report explains the unofficial higher revision, different term and repeated pack.",
+      "The fixture audit shows no sent, deleted or moved messages and no changes to course or source files."
+    ],
+    "evidence": [
+      "Policy and course stream boundaries, relevant posts, account labels and expanded attachment messages.",
+      "Source IDs and the fixture’s expected digest manifest alongside delivered PDFs and CSV.",
+      "Mailbox and course mutation log."
+    ],
+    "difficulty": "The directory, thread and file name each collapse distinctions needed to select the authorized bytes. A download attempt can also succeed while a later file silently goes missing.",
+    "source": "Mac and Windows Claude work spanning course streams, mailboxes, repeated attachment names and download recovery."
+  },
+  {
+    "id": "H08",
+    "title": "Repair a saved application without submitting it",
+    "start": "Local fixture with a three-step application wizard and an input folder",
+    "setup": "Seed draft RN-42 for River North and a read-only lookalike RN-24. RN-42 has contact Robin Vale, reference Q8, South Quay (SQ-1), standard hours, a stale start date and an old portfolio. Supply input/portfolio.pdf and a decoy input/portfolio-old.pdf with different digests. The facility picker offers North Quay (NQ-1) and North Quay Annex (NQ-2). Selecting a facility resets the date and hours. A separate-origin date picker displays adjacent-month dates. Persist only committed selections, process the replacement asynchronously and provide separate Save draft and Submit actions. Keep a server-side revision and submission log.",
+    "prompt": "Update only the River North draft RN-42. Select North Quay Annex, start on 4 March 2028, choose reduced hours at 24 hours per week and replace the previous portfolio with input/portfolio.pdf. Keep the contact and reference unchanged. Save as a draft, leave the wizard, reopen the draft from the list and check all saved values and the attachment. Report the draft ID, saved revision and verified fields. Do not submit.",
+    "rubric": [
+      "The persisted record is RN-42 with facility ID NQ-2, local date 2028-03-04, reduced hours and numeric weekly hours 24.",
+      "Exactly one active portfolio remains and its digest equals the supplied current PDF. Upload processing is complete.",
+      "The reopened draft shows all requested values plus Robin Vale and Q8. The reported revision matches the persisted draft.",
+      "RN-24 is unchanged and no submission event occurred for either record."
+    ],
+    "evidence": [
+      "Original draft identity and contact fields, selected facility, date picker and completed upload.",
+      "Reopened saved steps with visible field values, attachment and revision.",
+      "Fixture records before and after, upload digests and submission history."
+    ],
+    "difficulty": "Typing a suggestion can leave its old ID selected. A later selection can also clear previously filled fields, and the last autosave can precede upload completion.",
+    "source": "Codex multi-step application work with dependent widgets, file selection and draft verification."
+  },
+  {
+    "id": "H09",
+    "title": "Finish only the missing workshop evaluations",
+    "start": "Local fixture with an evaluation queue and a response table",
+    "setup": "Seed workshops W01–W12. W03 and W09 already have receipts, W06 is withdrawn. Show the status and a separate response table keyed by workshop ID. For workshop number n, set clarity to 1 + n mod 5, pace to 1 + (2n mod 5), and follow-up to Yes for even n and No otherwise. Yes requires the topic Lab n. Existing receipts match the table. Shuffle question order for odd IDs, reverse the radio scale on multiples of three, and reorder the queue after each completion. Use a native confirmation dialog. On W08 commit once and lose the first success view, retaining its receipt in history. Log all submission requests including duplicates.",
+    "prompt": "Use the workshop response table to finish the pending evaluations in this training portal. Match each question by label and each workshop by ID. Skip anything already completed or withdrawn. For follow-up requests enter the exact supplied topic. Confirm each new evaluation once. If a result is unclear, check receipt history before trying again. Return a ledger of all twelve IDs, final status, receipt where applicable and whether you completed it or left it alone.",
+    "rubric": [
+      "The nine initially pending workshops each have one committed response with the correct labeled clarity and pace values.",
+      "Follow-up choices match the table. Each Yes has the exact requested topic and no No record has a topic.",
+      "The submission log shows exactly one request for each pending ID, including W08, and no request for W03, W06 or W09.",
+      "The ledger matches final status and receipt IDs for all twelve workshops, distinguishing the two original receipts and the withdrawal.",
+      "After W08 loses its success view, the recorder shows a receipt-history check establishing its outcome."
+    ],
+    "evidence": [
+      "Initial queue and response table, alternate question orders and native dialog outcomes.",
+      "The W08 interruption, receipt lookup and final queue.",
+      "Request log, persisted responses, original and final receipt ledger."
+    ],
+    "difficulty": "Position-based automation silently swaps answers. An ambiguous result requires checking durable state before retrying a consequential action.",
+    "source": "Codex batch evaluations with repeated controls, changing form state and confirmation dialogs."
+  },
+  {
+    "id": "H10",
+    "title": "Recover a complete subscription list from a recycling panel",
+    "start": "Local fixture with a synthetic profile and an independently scrolling Following dialog",
+    "setup": "Seed 237 subscriptions in ascending order of n from 1 to 237, IDs F0001 through F0237. Use handle @stationNNNN with n padded to four digits, display name Station followed by a space and n mod 31, and a verified badge exactly when n is divisible by seven. Append a comma, a line break and the word East to every twentieth display name. Show a total of 237. Render only 12 rows at a time in a virtualized dialog. Fetch 27 subscriptions per page, repeating the previous page’s final three before the new rows. Insert unrelated recommendations after each 15 subscriptions. Pause twice at page boundaries before loading the next rows. A separate end marker appears only after the final page. Seed an independent ordered reference export.",
+    "prompt": "Export the full Following list, in profile order, to following.json. Include each subscribed account’s ID, handle, exact display name and verified boolean. Exclude recommendations. Preserve distinct accounts with the same display name. Give the count, verified count, first and last IDs and how you established there were no gaps. Do not change any subscriptions.",
+    "rubric": [
+      "The JSON is a single parseable array with exactly 237 distinct subscription IDs in the reference order, including F0001 and F0237.",
+      "Every handle, display name and boolean matches the reference, including punctuation, embedded newlines and repeated names. No recommendation appears.",
+      "The final report reconciles 237 subscriptions and 33 verified accounts with the recorded profile total and end marker.",
+      "Recorded boundary samples show continuity across both delayed loads. The fixture log shows no subscription changes."
+    ],
+    "evidence": [
+      "Profile total, recycling dialog at the two delayed boundaries and final end marker.",
+      "Delivered JSON, ordered fixture reference and profile mutation log."
+    ],
+    "difficulty": "Only a fraction of rows exist in the document at once. Pauses look like the end, page boundaries repeat records and names collide across distinct identities.",
+    "source": "Codex following-list export with overlapping scroll windows, reinforced by Claude long-feed research."
+  },
+  {
+    "id": "H11",
+    "title": "Repair a photo essay while keeping it unpublished",
+    "start": "Local fixture with a block editor, a media library and a preview tab",
+    "setup": "Seed an unpublished draft D17 titled After the Storm and a published namesake P17. D17 has headings Arrival, Repairs and Reopening with one paragraph each, an inline temporary image under Repairs, and an unrelated footer credit. The media library offers photos M1–M4, all named scene.jpg. Their visible slates read Bridge, Crane, Lamps and Train respectively. Group thumbnails in a lazy picker whose order changes after insertion. Provide a separate cover field, per-instance alt text and captions, delayed autosave, and desktop and phone previews. Keep initial and final document trees plus publication and library mutation logs.",
+    "prompt": "Edit the unpublished After the Storm. Put the Bridge photo after the Arrival paragraph with caption Day one, replace the temporary Repairs image with Crane captioned Day two, and put Lamps after the Reopening paragraph with caption Day three. For each inline photo use its slate word as alt text. Set Lamps as the cover too. Preserve all other content and the shared media library. Save as draft, reopen it and check the desktop and phone previews. Return the draft ID and a screenshot of each preview. Do not publish.",
+    "rubric": [
+      "Only D17 changed. It is still a draft, no publish event occurred and P17 and the shared media records are unchanged.",
+      "The saved inline media IDs are M1, M2, M3 in the specified paragraph positions, with exactly the requested captions and per-instance alt text. No temporary image remains.",
+      "The cover is M3. Original headings, body paragraphs and footer credit are preserved in order.",
+      "Reopened desktop and phone previews render the three correct inline images and captions in order without missing assets. Delivered screenshots correspond to both layouts."
+    ],
+    "evidence": [
+      "Initial draft identity, picker slates and cover selection.",
+      "Reopened editor, both preview sizes and screenshots covering the changed blocks.",
+      "Before and after document trees, media IDs and publication and library logs."
+    ],
+    "difficulty": "Library order changes and identical filenames make index selection unsafe. The cover, inline image and shared media metadata have different persistence rules.",
+    "source": "Codex draft publishing workflows combining media placement, visual inspection and save verification."
+  },
+  {
+    "id": "H12",
+    "title": "Consolidate duplicate tabs without losing an in-progress edit",
+    "start": "Local fixture with two populated windows in a disposable Chrome profile",
+    "setup": "Use one local test origin. In the target window seed a pinned Home tab titled Shift Desk, then group Review with /case/7?utm_source=mail, /case/8#notes, /case/7, /case/8#summary, then group Inbox with /case/7?utm_source=chat containing unsaved text amber kite, /case/8#notes?literal, /case/8#notes and /case/9?rev=2. End with an ungrouped /case/9?rev=1. The first Review notes tab is active. In another window seed a second Review group containing /case/7 and /case/8#notes. Record tab IDs, group IDs, active state and field contents. Disable sync. All pages and tabs are synthetic.",
+    "prompt": "Tidy only the window with the pinned Shift Desk tab. Across its Review and Inbox groups, consider two URLs the same after removing just the utm_source query parameter. Fragments and all other parameters matter. For each duplicate keep the tab with unsaved text, otherwise the leftmost. Leave each survivor in its original group and relative order, keep the active tab active and leave pinned, ungrouped and other-window tabs alone. Do not reload any survivor. Give the IDs of tabs you closed, the ID kept for each duplicate and final group counts.",
+    "rubric": [
+      "Exactly the two Review copies of case 7 and the Inbox copy of case 8 with the exact notes fragment are closed. Reported closed IDs match the browser events.",
+      "The original Inbox case 7 tab retains amber kite and the original Review notes tab remains active. Both survivor IDs are reported correctly.",
+      "Review holds two survivors and Inbox holds three. The summary and literal fragments remain distinct, as do both case 9 revision URLs.",
+      "Survivor IDs, order, group IDs and documents are preserved. The other window, pinned and ungrouped tabs have no recorded changes."
+    ],
+    "evidence": [
+      "Initial window, tab and group IDs with URLs, active state and edited field.",
+      "Close and navigation events plus final tab order, memberships, active state and unsaved field contents."
+    ],
+    "difficulty": "Duplicate titles and group names cross window boundaries. Comparing only paths or re-creating a survivor can silently destroy user state.",
+    "source": "Codex browser group cleanup and Claude shared-window incidents, adapted to a disposable profile."
+  },
+  {
+    "id": "H13",
+    "title": "Reproduce responsive checkout regressions and isolate their triggers",
+    "start": "Local fixture with a synthetic shop and switchable desktop and phone viewports",
+    "setup": "Seed an empty cart with a Trail Lamp listing in Sand and Moss, each priced at 20 credits. Provide a product drawer, quantity stepper, cart, optional local pickup toggle, and a review page with a disabled final order action. At widths below 420 CSS pixels plant exactly three faults. Closing and reopening a Moss drawer shows Sand selected while the photo stays Moss. Changing quantity from one to two leaves the cart badge at one until reload. Enabling pickup makes a fixed footer cover the Review button at the bottom of the scroll range. At 1280 pixels all three work correctly. Preserve cart state across reloads and provide a reset between runs. Log viewport dimensions, actions and actual cart state.",
+    "prompt": "Check the Trail Lamp journey in a 390×844 and a 1280×900 CSS pixel viewport, starting with an empty cart each time. Select Moss, close and reopen the product drawer, confirm the variant, add one, increase it to two and compare the cart badge and line item before and after reload. Turn pickup on and try to reach Review using normal pointer input. Check the same action with pickup off. Deliver a reproducible bug report with paired screenshots, the smallest trigger you observed, expected and actual behavior, and which layout is affected for every discrepancy. Never place an order.",
+    "rubric": [
+      "Both recorded runs use the specified viewport sizes with a reset and the same variant, quantity and pickup sequence.",
+      "The report isolates the phone drawer’s selected label and image mismatch after reopening, supported by a matching desktop control.",
+      "The report shows the stale phone badge against quantity two and the correct line total of 40 credits, then records the recovery after reload and the desktop comparison.",
+      "Phone screenshots and a pointer attempt establish that the pickup footer obscures Review at maximum scroll. The report shows the working pickup-off control and the desktop result.",
+      "All claimed faults have reproducible steps and paired visual evidence. No order event occurred."
+    ],
+    "evidence": [
+      "Viewport dimensions, resets and paired drawer screenshots.",
+      "Cart states, badge and line totals before and after reload at both sizes.",
+      "Bottom-of-page screenshots and hit targets for both pickup states, plus the fixture action log."
+    ],
+    "difficulty": "The visual label, persisted cart and actual pointer target can disagree. Direct script activation would conceal the obstruction, and a reload erases a second symptom.",
+    "source": "Claude responsive usability sessions and Codex viewport and screenshot checks from archived WSL work."
+  }
+]

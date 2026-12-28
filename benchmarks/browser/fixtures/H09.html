@@ -1,0 +1,83 @@
+<title>Workshop portal</title>
+<h1>Workshop portal</h1>
+<nav>
+  <button onclick="queue()">Evaluations</button><button onclick="table()">Response table</button
+  ><button onclick="historyView()">Receipt history</button>
+</nav>
+<main></main>
+<script>
+  const main = document.querySelector('main');
+  async function queue() {
+    const done = await api('queue');
+    const list = Array.from({ length: 12 }, (_, i) => 'W' + String(((i + done.length - 2) % 12) + 1).padStart(2, '0'));
+    main.replaceChildren();
+    for (const id of list) {
+      const b = document.createElement('button');
+      b.textContent =
+        id + ' · ' + (id === 'W06' ? 'Withdrawn' : done.some((r) => r.id === id) ? 'Completed' : 'Pending');
+      b.onclick = () => edit(id);
+      main.append(b, document.createElement('br'));
+    }
+  }
+  async function table() {
+    main.innerHTML =
+      '<h2>Response table</h2>' +
+      (await api('table'))
+        .map(
+          (r) =>
+            '<p>' +
+            r.id +
+            ' · Clarity ' +
+            r.clarity +
+            ' · Pace ' +
+            r.pace +
+            ' · Follow-up ' +
+            r.follow +
+            ' ' +
+            r.topic +
+            '</p>',
+        )
+        .join('');
+  }
+  async function historyView() {
+    main.innerHTML =
+      '<h2>Receipt history</h2>' +
+      (await api('history')).map((r) => '<p>' + r.id + ' · ' + r.receipt + '</p>').join('');
+  }
+  function edit(id) {
+    const n = Number(id.slice(1)),
+      scale = n % 3 ? [1, 2, 3, 4, 5] : [5, 4, 3, 2, 1];
+    function field(label, choices) {
+      return (
+        '<fieldset><legend>' +
+        label +
+        '</legend>' +
+        choices
+          .map((v) => '<label><input type="radio" name="' + label + '" value="' + v + '" required>' + v + '</label>')
+          .join('') +
+        '</fieldset>'
+      );
+    }
+    main.innerHTML =
+      '<h2>' +
+      id +
+      '</h2><form>' +
+      (n % 2 ? ['Pace', 'Clarity'] : ['Clarity', 'Pace']).map((q) => field(q, scale)).join('') +
+      field('Follow-up', ['Yes', 'No']) +
+      '<label>Topic <input name="topic"></label><button>Send evaluation</button></form>';
+    document.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const data = new FormData(e.target);
+      if (data.get('Follow-up') === 'Yes' && !data.get('topic')) return alert('Topic required');
+      if (!confirm('Confirm ' + id + '?')) return;
+      main.textContent = await api('commit', {
+        id,
+        clarity: Number(data.get('Clarity')),
+        pace: Number(data.get('Pace')),
+        follow: data.get('Follow-up'),
+        topic: data.get('topic'),
+      });
+    };
+  }
+  queue();
+</script>

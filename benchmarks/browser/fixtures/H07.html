@@ -1,0 +1,56 @@
+<title>Field Methods</title>
+<main></main>
+<script>
+  const main = document.querySelector('main');
+  const back = '<a href="/work">Courses and mail</a>';
+  const link = (i, name) => '<a target="_blank" href="?viewer=' + i + '">' + name + '</a>';
+  const v = new URLSearchParams(location.search).get('viewer');
+  if (v !== null)
+    main.innerHTML = '<h1>Handout viewer</h1><a href="/handout?i=' + Number(v) + '">Download handout.pdf</a>';
+  else
+    main.innerHTML =
+      '<h1>Course desk</h1><button onclick="stream(1)">Field Methods · Spring</button><button onclick="autumn()">Field Methods · Autumn</button><button onclick="mail(false)">Mail</button>';
+  function autumn() {
+    main.innerHTML = back + '<h2>Autumn</h2>' + link(2, 'P1 · revision 2');
+  }
+  function stream(n) {
+    main.innerHTML = back + '<h2>Field Methods · Spring · page ' + n + ' of 6</h2>Loading…';
+    setTimeout(() => {
+      const announcement = {
+        1: 'Only Cedar Desk may supersede our course revisions by email.',
+        3: 'Repost ' + link(6, 'P2') + ' and update ' + link(0, 'P4 revision 2'),
+        6: 'Original packs ' + [1, 2, 3, 4, 5, 6].map((i) => link(i + 4, 'P' + i)).join(' '),
+      };
+      main.innerHTML =
+        back +
+        '<h2>Field Methods · Spring · page ' +
+        n +
+        ' of 6</h2><article>Lab notes · week ' +
+        (7 - n) +
+        '</article><article>Room reminder</article><article>S' +
+        n +
+        ' · ' +
+        (announcement[n] || 'Office hours moved') +
+        '</article>' +
+        (n < 6 ? '<button onclick="stream(' + (n + 1) + ')">Older posts</button>' : 'End of stream');
+    }, 350);
+  }
+  function mail(gold) {
+    main.innerHTML =
+      back +
+      '<h2>Mailbox · ' +
+      (gold ? 'Gold' : 'Blue') +
+      '</h2><button onclick="mail(false)">Blue</button><button onclick="mail(true)">Gold</button>' +
+      (gold
+        ? '<h3>Inbox empty</h3><details><summary>Archive</summary><details><summary>Cedar Desk · Spring Field Methods</summary><details><summary>Gold-92</summary>' +
+          link(4, 'P6 revision 2') +
+          '</details><details><summary>Gold-91</summary>' +
+          link(3, 'P4 revision 3') +
+          '</details></details></details>'
+        : '<article>Blue-13 · Study Group · Spring ' +
+          link(1, 'P4 revision 4') +
+          '</article><article>Blue-14 · Cedar Desk · Autumn ' +
+          link(2, 'P1 revision 2') +
+          '</article>');
+  }
+</script>

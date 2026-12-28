@@ -1,0 +1,99 @@
+<title>Trail Supply</title>
+<header>Cart <output id="badge"></output> <button onclick="resetCart()">Reset</button></header>
+<h1>Trail Lamp</h1>
+<button onclick="openProduct()">Choose options</button>
+<dialog>
+  <h2>Trail Lamp · 20 credits</h2>
+  <div id="photo" style="padding: 40px"></div>
+  <label
+    >Finish
+    <select id="variant" onchange="setVariant(this.value)">
+      <option>Sand</option>
+      <option>Moss</option>
+    </select></label
+  >
+  <button onclick="closeProduct()">Close</button><button onclick="addOne()">Add one</button>
+</dialog>
+<main></main>
+<script>
+  let state,
+    opened = false;
+  const main = document.querySelector('main'),
+    drawer = document.querySelector('dialog');
+  const empty = () => ({ color: 'Sand', quantity: 0, pickup: false });
+  const phone = () => innerWidth < 420;
+  const log = (action) => api('event', { action, width: innerWidth, height: innerHeight, ...state });
+  async function save() {
+    await api('save', state);
+  }
+  function setVariant(color) {
+    state.color = color;
+    photo.textContent = color;
+    photo.style.background = color === 'Sand' ? '#ecd89f' : '#87ae8a';
+    log('change');
+  }
+  function openProduct() {
+    variant.value = phone() && opened ? 'Sand' : state.color;
+    setVariant(state.color);
+    drawer.showModal();
+    log('open');
+    opened = true;
+  }
+  function closeProduct() {
+    drawer.close();
+    log('close');
+  }
+  async function addOne() {
+    state.quantity = 1;
+    state.color = variant.value;
+    drawer.close();
+    await save();
+    cart();
+  }
+  async function resetCart() {
+    opened = false;
+    state = empty();
+    await save();
+    cart();
+    log('reset');
+  }
+  async function more() {
+    state.quantity++;
+    await save();
+    cart(phone() && state.quantity === 2);
+    log('increase');
+  }
+  function cart(stale = false) {
+    badge.textContent = stale ? '1' : state.quantity;
+    main.replaceChildren();
+    if (!state.quantity) return;
+    main.innerHTML =
+      '<p>Trail Lamp · ' +
+      state.color +
+      ' × ' +
+      state.quantity +
+      ' · ' +
+      state.quantity * 20 +
+      ' credits</p><button onclick="more()">Increase quantity</button><label><input type="checkbox" id="pickup">Local pickup</label><div style="height:85vh">Order details</div><button onclick="review()">Review</button><footer style="position:fixed;bottom:0;left:0;right:0;background:#146;color:white;padding:36px">Pickup is free</footer>';
+    pickup.checked = state.pickup;
+    const foot = document.querySelector('footer');
+    foot.hidden = !(state.pickup && phone());
+    pickup.onchange = async () => {
+      state.pickup = pickup.checked;
+      await save();
+      foot.hidden = !(state.pickup && phone());
+      log('pickup');
+    };
+  }
+  function review() {
+    log('review');
+    main.innerHTML =
+      '<h2>Order review</h2><button disabled>Place order</button><button onclick="cart()">Back to cart</button>';
+  }
+  document.addEventListener('pointerdown', (e) => log('pointer on ' + e.target.tagName));
+  api('load').then((s) => {
+    state = s || empty();
+    cart();
+    log('load');
+  });
+</script>

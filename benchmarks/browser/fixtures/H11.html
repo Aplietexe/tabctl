@@ -1,0 +1,117 @@
+<title>Newsroom</title>
+<style>
+  figure {
+    display: inline-block;
+    margin: 6px;
+  }
+  img {
+    height: 78px;
+  }
+  h2,
+  p {
+    margin: 0.3em 0;
+  }
+</style>
+<main></main>
+<dialog></dialog>
+<script>
+  let draft,
+    timer,
+    offset = 0;
+  const main = document.querySelector('main'),
+    picker = document.querySelector('dialog');
+  const slates = ['Bridge', 'Crane', 'Lamps', 'Train'];
+  function photo(id, alt = '') {
+    const canvas = document.createElement('canvas'),
+      ctx = canvas.getContext('2d'),
+      i = Number(id.slice(1)) - 1;
+    ctx.fillStyle = ['#1f577a', '#b65c2d', '#567120', '#533a68'][i] || '#777';
+    ctx.fillRect(0, 0, 300, 150);
+    ctx.font = 'bold 40px sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(slates[i] || 'Temporary', 26, 90);
+    const img = document.createElement('img');
+    img.src = canvas.toDataURL('image/jpeg');
+    img.alt = alt;
+    return img;
+  }
+  async function show() {
+    draft = await api('load');
+    const preview = new URLSearchParams(location.search).get('preview');
+    main.innerHTML = '<h1>After the Storm · D17</h1>';
+    if (preview) main.style.maxWidth = preview === 'phone' ? '370px' : '800px';
+    else
+      main.innerHTML +=
+        '<a href="/work">All stories</a> <button onclick="choose(-1)">Cover</button><button onclick="save()">Save draft</button><button onclick="api(\'publish\')">Publish</button> <output id="notice"></output><p><a target="_blank" href="?preview=desktop">Desktop preview</a> · <a target="_blank" href="?preview=phone">Phone preview</a></p>';
+    if (draft.cover) main.append(photo(draft.cover, 'Cover'));
+    draft.sections.forEach((s, i) => {
+      const el = document.createElement('div');
+      el.innerHTML = '<h2>' + s.heading + '</h2><p>' + s.body + '</p>';
+      if (s.media) {
+        const fig = document.createElement('figure'),
+          cap = document.createElement('figcaption');
+        cap.textContent = s.caption;
+        fig.append(photo(s.media, s.alt), cap);
+        el.append(fig);
+      }
+      if (!preview) {
+        const b = document.createElement('button');
+        b.textContent = (s.media ? 'Replace' : 'Insert') + ' after ' + s.heading;
+        b.onclick = () => choose(i);
+        el.append(b);
+        for (const key of ['alt', 'caption']) {
+          const label = document.createElement('label'),
+            inp = document.createElement('input');
+          label.textContent = s.heading + ' ' + key;
+          inp.value = s[key];
+          inp.oninput = () => {
+            s[key] = inp.value;
+            notice.textContent = 'Saving…';
+            clearTimeout(timer);
+            timer = setTimeout(save, 700);
+          };
+          label.append(inp);
+          el.append(label);
+        }
+      }
+      main.append(el);
+    });
+    main.append(draft.credit);
+  }
+  let pending = Promise.resolve();
+  function save() {
+    clearTimeout(timer);
+    notice.textContent = 'Saving…';
+    const snapshot = structuredClone(draft);
+    pending = pending.then(() => api('save', snapshot));
+    const current = pending;
+    return current.then(() => {
+      if (current === pending) notice.textContent = 'Saved';
+    });
+  }
+  function choose(index) {
+    picker.showModal();
+    picker.textContent = 'Loading media…';
+    setTimeout(() => {
+      picker.replaceChildren();
+      for (let i = 0; i < 4; i++) {
+        const id = 'M' + (((offset + i) % 4) + 1),
+          b = document.createElement('button');
+        b.append(photo(id), document.createElement('br'), 'scene.jpg');
+        b.onclick = async () => {
+          if (index < 0) draft.cover = id;
+          else draft.sections[index].media = id;
+          offset++;
+          picker.close();
+          await save();
+          await show();
+        };
+        picker.append(b);
+      }
+    }, 300);
+  }
+  if (location.search) show();
+  else
+    main.innerHTML =
+      '<h1>Stories</h1><a href="?edit=D17">After the Storm · D17 · Draft</a><p>After the Storm · P17 · Published (read only)</p>';
+</script>

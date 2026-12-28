@@ -1,0 +1,11 @@
+<title>Desk</title>
+<h1 id="title"></h1>
+<p id="address"></p>
+<label>Draft <textarea></textarea></label><output></output>
+<script>
+  document.title = title.textContent =
+    location.pathname === '/desk' ? 'Shift Desk' : 'Case ' + location.pathname.split('/').pop();
+  address.textContent = location.pathname + location.search + location.hash;
+  const field = document.querySelector('textarea');
+  field.oninput = () => (document.querySelector('output').textContent = 'Unsaved');
+</script>

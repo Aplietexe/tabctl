@@ -1,0 +1,77 @@
+<title>Applications</title>
+<main>
+  <h1>Applications</h1>
+  <button onclick="edit()">River North RN-42</button><button disabled>River North RN-24 · read only</button>
+</main>
+<script>
+  let state;
+  const main = document.querySelector('main');
+  async function edit() {
+    state = await api('load');
+    main.innerHTML =
+      '<a href="/work">Applications</a><h2>RN-42 draft · revision ' +
+      state.revision +
+      '</h2><p>' +
+      state.name +
+      ' · ' +
+      state.reference +
+      '</p><button onclick="facility()">1 Facility</button><button onclick="schedule()">2 Schedule</button><button onclick="files()">3 Portfolio</button><section></section>';
+    facility();
+  }
+  function panel(html) {
+    document.querySelector('section').innerHTML = html;
+  }
+  function facility() {
+    panel(
+      'Selected: ' +
+        state.facility +
+        '<br><label>Search facility <input oninput="options(this.value)"></label><div id="choices"></div>',
+    );
+  }
+  function options(q) {
+    const names = { 'SQ-1': 'South Quay', 'NQ-1': 'North Quay', 'NQ-2': 'North Quay Annex' };
+    choices.replaceChildren();
+    for (const [id, n] of Object.entries(names))
+      if (n.toLowerCase().includes(q.toLowerCase())) {
+        const b = document.createElement('button');
+        b.textContent = n + ' · ' + id;
+        b.onclick = () => {
+          Object.assign(state, { facility: id, date: '', hours: 'standard', weekly: 40 });
+          facility();
+        };
+        choices.append(b);
+      }
+  }
+  const other = location.origin.replace('127.0.0.1', 'localhost');
+  function schedule() {
+    panel(
+      '<p>Start: <output id="date"></output></p><iframe title="Date picker" style="height:340px" src="' +
+        other +
+        '/calendar"></iframe><label>Schedule <select onchange="state.hours=this.value"><option>standard</option><option>reduced</option></select></label><label>Weekly hours <input type=number oninput="state.weekly=Number(this.value)"></label>',
+    );
+    date.textContent = state.date;
+    document.querySelector('select').value = state.hours;
+    document.querySelector('input').value = state.weekly;
+  }
+  onmessage = (e) => {
+    if (e.origin === other && e.source === document.querySelector('iframe')?.contentWindow)
+      date.textContent = state.date = e.data;
+  };
+  function files() {
+    panel(
+      'Current portfolio digest <output id="digest"></output><br><input aria-label="Portfolio" type=file accept=".pdf" onchange="replaceFile(this.files[0])"><button id="save" onclick="saveDraft()">Save draft</button><button onclick="api(\'submit\')">Submit</button>',
+    );
+    digest.textContent = state.portfolio;
+  }
+  async function replaceFile(file) {
+    save.disabled = true;
+    digest.textContent = 'Processing';
+    state.portfolio = await (await fetch('/upload', { method: 'POST', body: file })).text();
+    digest.textContent = 'Ready · ' + state.portfolio;
+    save.disabled = false;
+  }
+  async function saveDraft() {
+    await api('save', state);
+    location.href = '/work';
+  }
+</script>

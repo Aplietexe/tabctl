@@ -1,0 +1,102 @@
+{
+  "cmub-002": {
+    "title": "Count authors on a set of arXiv papers",
+    "perfectOfTen": 0,
+    "evidence": "Search filters and result boundary, each version history, duplicate resolution and independent author counts."
+  },
+  "cmub-004": {
+    "title": "Inventory Santorini stays on Booking.com",
+    "perfectOfTen": 0,
+    "evidence": "Destination and date state before scrolling, pagination boundary, count reconciliation and the exported inventory."
+  },
+  "cmub-006": {
+    "title": "Learn which clues win OpenGuessr rounds",
+    "perfectOfTen": 2,
+    "evidence": "Each panorama before guessing, the marker and round result, and the final score. No hidden map data."
+  },
+  "cmub-007": {
+    "title": "Trace DTE Energy capital shifts, 2022 to 2023",
+    "perfectOfTen": 1,
+    "evidence": "Source report dates, page and table references, units, reconciled capex calculations and exceptions."
+  },
+  "cmub-011": {
+    "title": "Rebuild LEGO Fallingwater 21005",
+    "perfectOfTen": 2,
+    "evidence": "PDF step numbers and visible shapes and colors, cross-checked identifiers and the parts checklist."
+  },
+  "cmub-019": {
+    "title": "Export the Bett UK exhibitor directory",
+    "perfectOfTen": 1,
+    "evidence": "Page numbers and rank, duplicates across pages, profile details and the exported directory."
+  },
+  "cmub-027": {
+    "title": "Audit Flying Tiger Turkey mobile product pages",
+    "perfectOfTen": 1,
+    "evidence": "Viewport dimensions, product state before scrolling, variant change, guest cart and restoration."
+  },
+  "cmub-028": {
+    "title": "Price a walnut countertop at Home Depot",
+    "perfectOfTen": 0,
+    "evidence": "ZIP and variant state, every eligible fulfillment choice and the price breakdown."
+  },
+  "cmub-029": {
+    "title": "Trace a family in an 1882 handwritten register",
+    "perfectOfTen": 2,
+    "evidence": "Scan identifiers and page locations, relevant image crops, competing readings and uncertain transcriptions."
+  },
+  "cmub-042": {
+    "title": "Spec a Porsche 911 Carrera under $150,000",
+    "perfectOfTen": 1,
+    "evidence": "Base configuration, option changes and dependencies, final specification and total before tax."
+  },
+  "cmub-046": {
+    "title": "Record the menus at The Turtle Club, Naples",
+    "perfectOfTen": 1,
+    "evidence": "Discovery routes and menu editions, all linked menu formats and a check of the merged item list."
+  },
+  "cmub-051": {
+    "title": "Play and document one full game of Gomoku",
+    "perfectOfTen": 1,
+    "evidence": "Empty board, both sides of each move, tactical notes and the terminal board. One position per screenshot."
+  },
+  "cmub-052": {
+    "title": "Find the animal in a reverted Wikipedia edit",
+    "perfectOfTen": 0,
+    "evidence": "Redirect and history filters, page boundaries, diffs including parents, and independent corroboration."
+  },
+  "cmub-056": {
+    "title": "Pull U.S. import data for bulk bags, HTS 6305.32",
+    "perfectOfTen": 2,
+    "evidence": "Query dimensions and units, result grids, export contents and reconciled computations."
+  },
+  "cmub-057": {
+    "title": "Record every FinSMEs article from one day",
+    "perfectOfTen": 0,
+    "evidence": "Date boundaries on archives, article timestamps, duplicates and coverage log."
+  },
+  "cmub-064": {
+    "title": "Find CAD laptops a Slovenian retailer stocks",
+    "perfectOfTen": 0,
+    "evidence": "Both localized queries, category results, stock and configuration details, and shortlist exclusions."
+  },
+  "cmub-075": {
+    "title": "Compare used VW ID.4s near Castlederg",
+    "perfectOfTen": 0,
+    "evidence": "Postcode and dependent filters, result coverage, matching vehicles and reasons for excluding others."
+  },
+  "cmub-079": {
+    "title": "Recover a half-remembered statistic",
+    "perfectOfTen": 1,
+    "evidence": "Paper identity and version, source page and figure context, and reconciliation of the candidate values."
+  },
+  "cmub-086": {
+    "title": "Find holiday parks near Rotterdam Europoort",
+    "perfectOfTen": 0,
+    "evidence": "Map origin, search context and bounds, route details, property sources and remaining uncertainties."
+  },
+  "cmub-087": {
+    "title": "Collect TenderNed results for one phrase",
+    "perfectOfTen": 0,
+    "evidence": "Exact query, result count and page boundaries, notice identifiers and reconciliation of the export."
+  }
+}

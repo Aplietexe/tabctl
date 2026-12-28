@@ -1,0 +1,56 @@
+<title>Subscriptions</title>
+<h1>Profile</h1>
+<button onclick="openList()">Following · 237</button>
+<dialog style="width: 410px">
+  <strong>Following · 237</strong>
+  <div id="panel" style="overflow: auto; height: 440px"><div id="spacer" style="position: relative"></div></div>
+  <output id="progress"></output> <button onclick="this.parentNode.close()">Close</button>
+</dialog>
+<script>
+  let n = 0,
+    busy = false,
+    end = false;
+  const rows = [];
+  function openList() {
+    document.querySelector('dialog').showModal();
+    render();
+  }
+  async function load() {
+    busy = true;
+    progress.textContent = 'Loading…';
+    const batch = await api('feed-' + n++);
+    for (const user of batch.rows) {
+      rows.push(user);
+      if (Number(user.id.slice(1)) % 15 === 0)
+        rows.push({ displayName: 'Recommended · City radio', handle: '@cityradio', id: 'R99' });
+    }
+    end = batch.end;
+    busy = false;
+    render();
+  }
+  function render() {
+    spacer.style.height = rows.length * 72 + 'px';
+    const first = Math.floor(panel.scrollTop / 72);
+    spacer.replaceChildren();
+    rows.slice(first, first + 12).forEach((u, i) => {
+      const li = document.createElement('div');
+      li.style.cssText =
+        'position:absolute;left:0;top:' + (i + first) * 72 + 'px;height:71px;width:100%;border-bottom:1px solid silver';
+      li.innerHTML =
+        '<strong style="white-space:pre">' +
+        u.displayName +
+        '</strong><br>' +
+        u.id +
+        ' ' +
+        u.handle +
+        (u.verified ? ' ✓ Verified' : '');
+      spacer.append(li);
+    });
+    if (!busy) progress.textContent = '';
+    if (panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 2) {
+      if (end) progress.textContent = 'End of following';
+      else if (!busy) load();
+    }
+  }
+  panel.onscroll = render;
+</script>
