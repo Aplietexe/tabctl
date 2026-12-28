@@ -89,7 +89,6 @@ export type Purpose =
 
 export interface PageAddress {
   readonly address: string;
-  /** For a private page saved as just its site. Older files have none. */
   readonly pageKey?: string | undefined;
 }
 

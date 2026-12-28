@@ -214,7 +214,7 @@ export function went(turn: Turn, id: TabId, { address, pageKey }: PageAddress): 
   // On its way out, a tab passes through a blank page.
   if (!tab || tab.closing || tab.user.is === 'tabctl') return;
   if (tab.of === 'agents' || tab.user.is === 'job') change(turn, id, { address, pageKey });
-  else if (tab.link.is !== 'resting') change(turn, id, { meanwhile: address });
+  else if (tab.link.is !== 'resting') change(turn, id, { meanwhile: address, pageKey });
 }
 
 /** The page that tabctl opened again is there, or `trouble` says why it did not open. */

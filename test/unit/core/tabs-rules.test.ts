@@ -356,8 +356,9 @@ void describe('windows that pages open', () => {
     core.opens(0, a, 1);
     core.at(0, { on: 'marked secret', tab: id(1) });
     const address = 'https://site/private';
+    const pageKey = 'a'.repeat(20);
     core.wants(0, b, 2, 1);
-    core.connects(0, 2, address);
+    core.at(0, { on: 'connected', tab: id(2), attempt: core.attempt, address, pageKey });
     core.over(0, b);
     const orders = core.at(
       1,
@@ -369,6 +370,11 @@ void describe('windows that pages open', () => {
     assert.deepEqual(orders, []);
     assert.doesNotMatch(write(core.state), /private/);
     assert.equal(core.state.open.get(id(2))?.secret, true);
+    const other = { tab: id(3), agents: true, address: 'https://site/other', pageKey: 'b'.repeat(20) };
+    const back = { tab: id(4), agents: true, address, pageKey };
+    const next = new Core(write(core.state), [other, back], SECOND).begins(a);
+    const why = { is: 'reopened', tab: 2, now: 4, because: 'restart', idle: 2 * HOUR, address: 'https://site/' };
+    assert.deepEqual(next.wants(SECOND, a, 2, 8), [{ do: 'refuse', ask: 8, why }]);
   });
 
   void test('of a secret tab that is gone only the site is told, also by the next program', () => {
