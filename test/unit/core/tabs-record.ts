@@ -13,6 +13,7 @@ export interface Record_ {
   /** When a script last had it, or when it was made. */
   used: number;
   address: string;
+  siteOnly?: boolean;
   /** Where it was when a script last had it. The person may have gone on by themselves since. */
   itsAddress?: string;
   /** The program has heard from the page itself where it is. */

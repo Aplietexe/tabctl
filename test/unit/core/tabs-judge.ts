@@ -10,6 +10,7 @@ const SECOND = 1000;
 const HOUR = 3600 * SECOND;
 
 const length = (idle: Idle): number => (idle === 'never' ? Infinity : idle);
+const reopensAt = ({ address, siteOnly }: Record_): string => (siteOnly ? siteOf(address) : address);
 
 /** After these, nothing is heard of a question any more. */
 const OUT_OF_SIGHT: ReadonlySet<TabEvent['on']> = new Set(['cut', 'let go', 'question closed']);
@@ -133,11 +134,12 @@ export class Judge {
         from[0].back = id;
 
         tab.mine = true;
-        const opened = [...this.reopened, ...this.reopening.keys()].map((old) => this.tab(old).address);
+        const opened = [...this.reopened, ...this.reopening.keys()].map((old) => reopensAt(this.tab(old)));
         tab.isCopy ||= opened.includes(event.address);
         from[0].taken = from.length === 1 && !tab.isCopy && !this.reopened.has(id);
         if (event.address !== 'about:blank') {
           tab.secret ||= from.every((one) => one.secret);
+          tab.siteOnly ||= from.every((one) => one.siteOnly);
           tab.keep = [
             Math.min(2 * HOUR, ...from.map(({ keep }) => keep[0])),
             Math.max(...from.map(({ keep }) => keep[1])),
@@ -148,7 +150,10 @@ export class Judge {
     const isLeaving = tab.closing !== undefined && !isLate(tab, now);
     const isNews = event.on === 'went' || (event.on === 'connected' && !tab.givenUp && event.attempt === tab.attempt);
     if (isNews) tab.news = true;
-    if (isNews && !isLeaving && !tab.fresh && !tab.why) tab.address = event.address;
+    if (isNews && !isLeaving && !tab.fresh && !tab.why) {
+      tab.address = event.address;
+      tab.siteOnly = false;
+    }
     if (this.has.has(id)) tab.itsAddress = tab.address;
     if (event.on === 'created') {
       if (isLeaving) {
@@ -165,7 +170,7 @@ export class Judge {
         // Closed before the page got there: it was never more than an empty tab.
         if (tab.why) this.reopening.delete(event.for.tab);
         else {
-          [tab.keep, tab.secret, tab.address] = [old.keep, old.secret, old.address];
+          [tab.keep, tab.secret, tab.address] = [old.keep, old.secret, reopensAt(old)];
           this.reopening.set(event.for.tab, id);
         }
       }
@@ -216,7 +221,8 @@ export class Judge {
   }
 
   private isSecretToo(id: TabId): void {
-    this.tab(id).secret = true;
+    const tab = this.tab(id);
+    tab.secret = tab.siteOnly = true;
     for (const [other, { waitsFor }] of this.tabs) if (waitsFor === id) this.isSecretToo(other);
   }
 
