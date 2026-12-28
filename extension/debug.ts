@@ -38,6 +38,7 @@ function hold(tab: number, as: Hold | null): void {
   for (const listener of listeners) listener(used);
 }
 
+const CERTIFICATES = { patterns: [{ urlPattern: 'https://*' }] };
 const certificateSessions = new Map<number, Set<string>>();
 function restoreInterception(tab: number, session: string): void {
   certificateSessions.get(tab)?.add(session);
@@ -46,7 +47,7 @@ function restoreInterception(tab: number, session: string): void {
 
 function intercept(tabId: number, sessionId: string): void {
   const at = sessionId ? { tabId, sessionId } : { tabId };
-  if (isUsed(tabId)) void post(at, 'Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
+  if (isUsed(tabId)) void post(at, 'Fetch.enable', CERTIFICATES);
   else void post(at, 'Fetch.disable');
 }
 
@@ -231,13 +232,16 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
   if (isUsed(tab)) closesPrint(method, params);
   const at = session ? { tabId: tab, sessionId: session } : { tabId: tab };
   if (method === 'Fetch.continueRequest') return certificates.continuing(at, params);
+  if (method === 'Fetch.disable') {
+    certificateSessions.get(tab)?.add(session ?? '');
+    if (isUsed(tab)) return send(at, 'Fetch.enable', CERTIFICATES);
+  }
   const goes = (): Promise<object | undefined> => send(at, method, params, give.heardThrough);
   const reply = method === 'Page.printToPDF' ? prints(tab, goes) : goes();
   if (method === 'Fetch.enable') {
     const sessions = certificateSessions.get(tab);
     if (sessions?.delete(session ?? '')) void reply.catch(() => sessions.add(session ?? ''));
   }
-  if (method === 'Fetch.disable') restoreInterception(tab, session ?? '');
   const answer = await reply;
   if (method === 'Emulation.setDeviceMetricsOverride') chosen.add(tab);
   if (method === 'Emulation.clearDeviceMetricsOverride') {
