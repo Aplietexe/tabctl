@@ -233,12 +233,12 @@ export class Input {
       // Another tab can have the keyboard by now.
       const takes = async (): Promise<boolean> => {
         step.mustBeWanted();
-        if (isKey) {
+        if (isKey && turn) {
           this.#keyboard.went(undefined);
           if (line.owner === 'agents') {
             await this.#keyboard.prepare(line);
             step.mustBeWanted();
-            await this.#keyboard.deafen(line);
+            await this.#keyboard.deafen(line, turn);
           } else void this.#keyboard.take(line);
         }
         return mayStill();

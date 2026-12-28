@@ -476,9 +476,16 @@ void describe('input in Vivaldi', { concurrency: true }, () => {
     assert.deepEqual(deaf, ['a']);
   });
 
-  void test('another tab is connected while the page of this one is stuck: it is told to be deaf before the key', async () => {
+  void test('tabs connected while another is answering are all told to be deaf before the key', async () => {
     const { deaf, tab } = browser();
-    const b = tab('b', { hears: () => null });
+    const c = tab('c', { hears: () => null });
+    c.isConnected(false);
+    const b = tab('b', {
+      hears: () => {
+        c.isConnected(true);
+        return null;
+      },
+    });
     b.isConnected(false);
     const hears = async (): Promise<number> => {
       await new Promise((next) => setTimeout(next, 100));
@@ -486,7 +493,7 @@ void describe('input in Vivaldi', { concurrency: true }, () => {
       return 4;
     };
     await tab('a', { hears }).key(async () => {
-      assert.deepEqual(deaf, ['b']);
+      assert.deepEqual(deaf, ['b', 'c']);
       return false;
     });
   });

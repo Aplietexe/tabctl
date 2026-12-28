@@ -70,7 +70,7 @@ interface In {
 /** What was told to a tab that must hear nothing. When it shall hear again, it gets a new one. */
 interface Deaf {
   /** The page that was in it then, and when that was. */
-  page: number;
+  page: string;
   since: number;
   /** Each document that had the focus, or a frame in it had. */
   readonly told: Map<string, Told>;
@@ -187,7 +187,7 @@ export class Keyboard {
       ({ connection } = line);
       const known = isText ? undefined : this.#knownOf(line);
       const again = known ? SAID_ON_MS : SAID_MS;
-      const isReady = Promise.all([this.prepare(line), this.deafen(line, isText ? 0 : again)]);
+      const isReady = Promise.all([this.prepare(line), this.deafen(line, turn, isText ? 0 : again)]);
       // Also when it is gone meanwhile. Only one that says nothing is asked again.
       let answer: { readonly said: In | undefined } | undefined = known && { said: known };
       const learn = async (): Promise<void> => {
@@ -198,7 +198,7 @@ export class Keyboard {
       await isReady;
       step.mustBeWanted();
       // Its own page can take long to answer, and another tab can have come or been connected again meanwhile.
-      if (!isLate()) await this.deafen(line, again);
+      if (!isLate()) await this.deafen(line, turn, again);
       const now = performance.now();
       if (answer) blind = now + TOO_LATE_AT_MOST_MS;
       const isSilent = !answer && now < Math.min(blind, this.#silentSince(line) + SILENT_AT_MOST_MS);
@@ -288,20 +288,24 @@ export class Keyboard {
    * `again`: not those that were told so less than this ago. Ends when all have it, or say nothing, also where that was
    * begun before.
    */
-  async deafen(but: Line, again = 0): Promise<void> {
-    const now = Date.now();
-    const all: Promise<unknown>[] = [];
-    for (const { line, page } of this.#others(but)) {
-      const deaf: Deaf = this.#deaf.get(line) ?? { page, since: 0, told: new Map(), isTold: Promise.resolve() };
-      if (deaf.page !== page || now - deaf.since >= again) {
-        this.#deaf.set(line, Object.assign(deaf, { page, since: now }));
-        for (const [name, { when }] of deaf.told) if (when && when + DEAF_MS < now) deaf.told.delete(name);
-        // It stops at a document that has not answered the one before, which goes on from there.
-        deaf.isTold = Promise.all([deaf.isTold, this.#tell(line, deaf)]);
+  async deafen(but: Line, turn: Turn, again = 0): Promise<void> {
+    let others = this.#others(but);
+    while (others.length && !turn.isOver) {
+      const now = Date.now();
+      const all: Promise<unknown>[] = [];
+      for (const { line, page } of others) {
+        const deaf: Deaf = this.#deaf.get(line) ?? { page, since: 0, told: new Map(), isTold: Promise.resolve() };
+        if (deaf.page !== page || now - deaf.since >= again) {
+          this.#deaf.set(line, Object.assign(deaf, { page, since: now }));
+          for (const [name, { when }] of deaf.told) if (when && when + DEAF_MS < now) deaf.told.delete(name);
+          // It stops at a document that has not answered the one before, which goes on from there.
+          deaf.isTold = Promise.all([deaf.isTold, this.#tell(line, deaf)]);
+        }
+        all.push(deaf.isTold);
       }
-      all.push(deaf.isTold);
+      await Promise.all(all);
+      others = this.#others(but).filter(({ line, page }) => this.#deaf.get(line)?.page !== page);
     }
-    await Promise.all(all);
   }
 
   /** Until when all that could be told are deaf for sure. Each heard of it later than it was told. */
@@ -310,11 +314,12 @@ export class Keyboard {
     return since.length ? Math.min(...since) + DEAF_MS - ARRIVES_MS : undefined;
   }
 
-  #others(but: Line): { readonly line: Line; readonly page: number }[] {
+  #others(but: Line): { readonly line: Line; readonly page: string }[] {
     return [...this.#lines()].flatMap((line) => {
-      const page = line.first?.world;
+      const world = line.first?.world;
       // One that is let go hears no keys (own-world/keys.ts).
-      return line !== but && line.owner === 'agents' && line.connected && page ? [{ line, page }] : [];
+      if (line === but || line.owner !== 'agents' || !line.connected || !world) return [];
+      return [{ line, page: `${line.connection}:${world}` }];
     });
   }
 
