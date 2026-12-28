@@ -255,28 +255,77 @@ test('an address where nobody answers', LIMIT, async () => {
   await page.close();
 });
 
-test('removing a route between a request being paused and announced lets it go on', LIMIT, async (t) => {
-  const { browser, test: machine } = here.agent;
-  const page = await here.agent.open(here.site.url('form.html'));
-  const tab = browser.tabOf(page)!;
-  const url = here.site.url('form.html?page=routed');
-  await page.route(url, (route) => route.abort());
-  const late = await machine.host.when({ to: 'program', tab, method: 'Network.requestWillBeSent' }, { does: 'hold' });
-  const paused = Promise.withResolvers<void>();
-  const off = browser.onCdp(({ tab: id, method, params }) => {
-    if (id !== tab || method !== 'Fetch.requestPaused') return;
-    if ((params['request'] as { url: string }).url === url) paused.resolve();
+for (const kind of ['agent', 'person', 'pastWarning', 'pastWarning on another host'])
+  test(`removing a route between a request being paused and announced lets it go on (${kind})`, LIMIT, async (t) => {
+    const { browser, test: machine } = here.agent;
+    const start = `form.html?page=${here.name()}`;
+    const page =
+      kind === 'person'
+        ? await browser.connect(await here.persons(start), 'person')
+        : await here.agent.open(here.site.url(start).replace('site.test', '127.0.0.1'));
+    const tab = browser.tabOf(page)!;
+    const path = `/form.html?page=${here.name()}`;
+    const url = new URL(path, page.url()).href;
+    const local = kind === 'pastWarning';
+    const host = local ? url : here.site.url(start);
+    const back = kind.startsWith('pastWarning') ? await browser.pastWarning(tab, host) : undefined;
+    const outside = await machine.outside.session((target) => target.url === page.url());
+    t.after(() => outside.close());
+    t.after(() => page.close());
+    await page.route(url, (route) => route.abort());
+    const late = await machine.host.when({ to: 'program', tab, method: 'Network.requestWillBeSent' }, { does: 'hold' });
+    const paused = Promise.withResolvers<void>();
+    const off = browser.onCdp(({ tab: id, method, params }) => {
+      if (id !== tab || method !== 'Fetch.requestPaused') return;
+      if ((params['request'] as { url: string }).url === url) paused.resolve();
+    });
+    t.after(off);
+    const result = outside.run(`fetch(${JSON.stringify(path)}, { method: 'POST' }).then(r => r.status)`);
+    try {
+      await paused.promise;
+      if (kind === 'person') {
+        assert.equal(browser.does(tab), 'reads');
+        await browser.use(tab, 'acts');
+      }
+      await page.unrouteAll();
+    } finally {
+      late.release();
+    }
+    assert.equal(await result, 200);
+    await back?.();
+    const posts = here.site.requests.filter((request) => request.path === path);
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0]!.method, 'POST');
+    // Chrome adds this header only when it sends the request itself to a trustworthy host.
+    if (kind !== 'person') assert.equal(posts[0]!.headers['sec-fetch-mode'], local ? undefined : 'cors');
   });
-  t.after(off);
-  const result = page.evaluate(async (where) => (await fetch(where)).status, url);
-  try {
-    await paused.promise;
-    await page.unrouteAll();
-  } finally {
-    late.release();
-  }
-  assert.equal(await result, 200);
-  await page.close();
+
+test('removing a route cannot send a POST the page already cancelled', LIMIT, async (t) => {
+  const { browser } = here.agent;
+  const page = await here.agent.open(here.site.url('form.html').replace('site.test', '127.0.0.1'));
+  const path = `/form.html?page=${here.name()}`;
+  const url = new URL(path, page.url()).href;
+  const back = await browser.pastWarning(browser.tabOf(page)!, url);
+  t.after(async () => {
+    await back();
+    await page.close();
+  });
+  await page.route(url, () => page.evaluate(() => void dispatchEvent(new Event('cancel'))));
+  const result = await page.evaluate(async (url) => {
+    const controller = new AbortController();
+    addEventListener('cancel', () => controller.abort(), { once: true });
+    return fetch(url, { method: 'POST', signal: controller.signal }).then(
+      (response) => response.status,
+      (error: DOMException) => error.name,
+    );
+  }, url);
+  assert.equal(result, 'AbortError');
+  await page.unrouteAll();
+  await page.evaluate(() => fetch('/form.html').then((r) => r.status));
+  assert.equal(
+    here.site.requests.some((request) => request.path === path),
+    false,
+  );
 });
 
 test('what the page is asking its server for goes on when the tab is let go', LIMIT, async () => {
