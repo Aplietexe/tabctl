@@ -28,5 +28,6 @@ If the outcome is unclear, check saved state or receipt history before retrying.
 
 - Scroll lists with overlap. Preserve order, deduplicate by stable ID and wait for more rows or an explicit end marker. Check for gaps against the displayed count.
 - Keep loops in the outer script. Use short `page.evaluate()` calls, checkpoint in `store` and `log` progress. Collect a slow job with `job`. After `stop`, code already running inside the page can continue. Check for ongoing changes before reusing it.
-- For PDFs, try the file from `look` first. Set the viewport and capture in the same script. Verify the page number visually. An unchanged text view can hide a different image.
+- For PDFs, try the file from `look` first. In Chrome's page-number field, use Home then Shift+End or triple-click. Ctrl+A can tint the whole viewer gray. In your own PDF tab, if there's no selection to preserve, run `await page.evaluate(() => window.getSelection()?.removeAllRanges())` and retake the screenshot. Verify the page number and colors.
+- Set the viewport and capture in the same script. An unchanged text view can hide a different image.
 - `fs` runs on Chrome’s machine. Use `await fs.promises.writeFile(path, data)`, then `return await give(path)` to bring the file back. Check the returned path before repeating a download. Build reports locally when possible.
