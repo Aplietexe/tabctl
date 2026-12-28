@@ -113,7 +113,7 @@ export class Drawn {
   async push(line: Pick<Line, 'tab' | 'hasDrawn' | 'draws'>): Promise<void> {
     // one after the other, so that each comes back to its place
     const moved = this.#pushing
-      .then(() => !line.hasDrawn && this.#outAndBack(Number(line.tab)))
+      .then(() => !line.hasDrawn && this.#outAndBack(line))
       // the tab can be gone
       .catch(() => false);
     this.#pushing = moved;
@@ -122,14 +122,16 @@ export class Drawn {
     await sleep(SETTLES_MS);
   }
 
-  async #outAndBack(tab: number): Promise<boolean> {
-    const { windowId = null, index = null, active } = await this.#api('tabs.get', tab);
+  async #outAndBack(line: Pick<Line, 'tab' | 'hasDrawn'>): Promise<boolean> {
+    const tab = Number(line.tab);
     const windows = await this.#ask('windows.getAll', { windowTypes: ['normal'] });
+    // While the windows were being looked up, the tab could have drawn or the person could have selected it.
+    const { windowId = null, index = null, active } = await this.#api('tabs.get', tab);
+    if (line.hasDrawn || active) return false;
     const all = Array.isArray(windows) ? windows.filter(isObject) : [];
     const beside = all.find(({ id, incognito }) => id !== windowId && !incognito)?.['id'];
     const own = all.find(({ id }) => id === windowId);
-    // Minimized: nothing is drawn there. Active: another tab would show in its place.
-    if (beside === undefined || !own || own['state'] === 'minimized' || active) return false;
+    if (beside === undefined || !own || own['state'] === 'minimized') return false;
     await this.#api('tabs.move', tab, { windowId: beside, index: -1 });
     // The browser refuses while the person drags a tab. This one must not stay among theirs.
     for (let left = BACK_TRIES; left > 0; left--)

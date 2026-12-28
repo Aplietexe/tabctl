@@ -7,6 +7,21 @@ import type { Json, JsonObject } from '../../../src/shared/channel.ts';
 
 const WORLD = 5;
 
+test('a delayed connection to the page is not evidence that it needs moving', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const listener = Promise.withResolvers<JsonObject>();
+  const push = t.mock.fn(async () => {});
+  const own = new Own(() => listener.promise, push);
+  own.start(null, true);
+  own.listen(null, 'frame', true);
+  t.mock.timers.tick(1_000);
+  assert.equal(push.mock.callCount(), 0);
+  listener.resolve({ executionContextId: WORLD });
+  await turn();
+  t.mock.timers.tick(2_000);
+  assert.equal(push.mock.callCount(), 1);
+});
+
 /** A page that has not drawn for so long that it gets a push, which goes on until `pushed`. */
 async function inThePush() {
   mock.timers.enable({ apis: ['setTimeout'] });

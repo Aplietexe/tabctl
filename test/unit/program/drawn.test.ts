@@ -19,21 +19,27 @@ interface Given {
 }
 
 /** Where the tab was put, one after the other, and when it was asked whether it draws. */
-async function pushed({ active = false, state = 'normal', others, refusals = 0 }: Given, hasDrawn = false) {
+async function pushed(
+  { active = false, state = 'normal', others, refusals = 0 }: Given,
+  drawn: boolean | 'during' = false,
+) {
   const { channel, heard, say } = browser();
   const moves: Json[] = [];
+  const line = { tab: TAB, hasDrawn: drawn === true, draws: async () => moves.push('draws') > 0 };
   let left = refusals;
   const answer = (name: string, to: Json | undefined): JsonObject => {
     if (name === 'tabs.get') return { result: { id: TAB, windowId: AGENTS, index: 3, active } };
-    if (name === 'windows.getAll')
+    if (name === 'windows.getAll') {
+      if (drawn === 'during') line.hasDrawn = true;
       return { result: [{ id: AGENTS, state }, ...(others ?? [{ id: PERSONS, incognito: false }])] };
+    }
     assert.equal(name, 'tabs.move');
     if (moves.length > 0 && left-- > 0) return { error: 'Tabs cannot be edited right now.' };
     moves.push(to ?? null);
     return { result: null };
   };
   const stop = answers({ heard, say }, (name, args) => answer(name, args[1]));
-  await new Drawn(channel).push({ tab: TAB, hasDrawn, draws: async () => moves.push('draws') > 0 }).finally(stop);
+  await new Drawn(channel).push(line).finally(stop);
   return moves;
 }
 
@@ -65,6 +71,7 @@ test('it goes back also when the browser refuses that at first', async () => {
 test('it stays where it is when that would not help or would show', async () => {
   const none: readonly JsonObject[] = [];
   assert.deepEqual(await pushed({}, true), [], 'it draws by now');
+  assert.deepEqual(await pushed({}, 'during'), [], 'it drew while the browser looked up its windows');
   assert.deepEqual(await pushed({ active: true }), [], 'the person can be looking at it');
   assert.deepEqual(await pushed({ state: 'minimized' }), [], 'nothing is drawn there');
   assert.deepEqual(await pushed({ others: none }), [], 'there is no other window');

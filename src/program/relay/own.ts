@@ -212,7 +212,10 @@ export class Own {
     this.#undrawn ??= Promise.withResolvers();
     this.#hasDrawn = false;
     this.#pushes.forEach(clearTimeout);
-    const push = (): void => void (this.#pushed = this.#push());
+    const push = (): void => {
+      // Until the page can tell us it has drawn, a slow connection looks like a page that needs a push.
+      if (this.#top !== undefined) this.#pushed = this.#push();
+    };
     this.#pushes = PUSHES_MS.map((ms) => setTimeout(push, ms).unref());
   }
 
