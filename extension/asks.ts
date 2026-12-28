@@ -18,17 +18,15 @@ export interface Held {
 interface Ask {
   readonly fields?: string;
   readonly click?: true;
+  readonly early?: true;
 }
 const FILES = 'id startIn types excludeAcceptAllOption';
-/**
- * In this order they get their stops, which can take a while. So first what pages ask for while they load, then what takes
- * all clicks from the page.
- */
 export const ASKS: Readonly<Record<string, Ask>> = {
   'CredentialsContainer.prototype.get': {
     fields: 'publicKey mediation signal identity digital federated otp password uiMode',
+    early: true,
   },
-  'MediaDevices.prototype.getUserMedia': { fields: 'video audio' },
+  'MediaDevices.prototype.getUserMedia': { fields: 'video audio', early: true },
   'MediaDevices.prototype.getDisplayMedia': {
     fields:
       'video audio controller preferCurrentTab selfBrowserSurface surfaceSwitching systemAudio windowAudio monitorTypeSurfaces',
@@ -37,8 +35,8 @@ export const ASKS: Readonly<Record<string, Ask>> = {
   'Navigator.prototype.share': { fields: 'files text title url', click: true },
   'Geolocation.prototype.getCurrentPosition': { click: true },
   'Notification.requestPermission': { click: true },
-  'Clipboard.prototype.readText': {},
-  'Clipboard.prototype.read': {},
+  'Clipboard.prototype.readText': { early: true },
+  'Clipboard.prototype.read': { early: true },
   'USB.prototype.requestDevice': { fields: 'filters exclusionFilters', click: true },
   'Serial.prototype.requestPort': { fields: 'filters allowedBluetoothServiceClassIds', click: true },
   'HID.prototype.requestDevice': { fields: 'filters exclusionFilters', click: true },
@@ -57,7 +55,9 @@ export const ASKS: Readonly<Record<string, Ask>> = {
 
 /** What stands in each document, under a name that no page knows. In the copy a file begins with that name. */
 export const inEach = (name: string): string =>
-  `const ${name} = (${String(inPage)})(${JSON.stringify(ASKS)}, '${name}')`;
+  `const ${name} = (${String(inPage)})(${JSON.stringify(ASKS)}, '${name}');
+   if (window === top && ${name}.find() && location.protocol !== 'about:' && document.readyState === 'loading')
+     (function ${name}() { debugger; })()`;
 
 /**
  * Only its text is used. It runs in each document before the first script of the page. After that it runs only while the

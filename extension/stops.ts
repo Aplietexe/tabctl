@@ -5,9 +5,7 @@
 // - The first stop at a function goes through all that the process has in memory, also what the page before left there: 5 ms
 //   in a new tab, but 30 to 100 ms on most pages after the first. So a page gets one or a few at first, and the others
 //   from when something is clicked. A tab of the person gets none before a script acts in it.
-// - The page runs meanwhile, so what it asks for in its first moment is missed, and the browser's window opens. The first
-//   stop was there 30 to 50 ms after the server's answer, or 0.3 s on a slow computer with 6 pages loading at once.
-//   Holding the page until then stops its whole process. Other tabs in it, also the person's, can stay half loaded or crash.
+// - Pausing a document pauses its whole process, including other tabs. Never wait for the page or its frames here.
 // - The browser itself notes when a page asks for the location or for notifications without a click. That costs nothing.
 // - A stop belongs to the function in all pages of the same process, also in tabs that nobody uses. The page is not held
 //   there, but the condition runs. So it looks for a name that only documents of this tab have.
@@ -16,11 +14,11 @@
 // - While there is one stop, the browser goes through all the memory again for each script world that begins, and a frame
 //   has about five. That is 35 to 55 ms each on a large page, and a page of our own with 20 frames took 3 s instead of
 //   0.5 s, some of the web 0.1 to 0.6 s more. A page builds them in one go, and no command reaches it meanwhile. So the
-//   first stop waits a moment, to know how many there are, and a page with many frames gets its stops when something is
+//   other stops wait a moment, to know how many there are, and a page with many frames gets its stops when something is
 //   clicked.
 import type { TabId } from '../src/shared/names.ts';
 import { type Answer, answer, evaluate, newWorld, propertiesOf, type Value } from './answers.ts';
-import { type Held, inEach } from './asks.ts';
+import { ASKS, type Held, inEach } from './asks.ts';
 import { cut } from './debug.ts';
 import { tell } from './port.ts';
 import { type At, isRefused, post, send } from './send.ts';
@@ -29,7 +27,7 @@ type Step = () => Promise<boolean>;
 type Document = {
   readonly world: number;
   ours: Promise<number> | null;
-  steps: readonly Step[];
+  readonly steps: Step[];
   /** What is not set yet. Many pages are only read, so that is done when something is clicked. */
   rest: Step[];
 };
@@ -37,6 +35,7 @@ type Page = {
   readonly documents: Map<string, Document>;
   readonly ids: Set<string>;
   readonly parsed: PromiseWithResolvers<void>;
+  early?: Promise<void>;
   isUsed: boolean;
 };
 type Part = {
@@ -177,7 +176,7 @@ function clear(at: At, page: Page): void {
 }
 
 async function begin(part: Part, frame: string, world: number): Promise<void> {
-  const { at, name } = part;
+  const { at } = part;
   part.root ??= frame;
   const isRoot = frame === part.root;
   if (isRoot) part.page = newPage();
@@ -189,27 +188,11 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   void post(at, 'Log.enable');
   // A request of zero duration needs a negative threshold. Chromium forgets its default of -1 on navigation.
   void post(at, 'Log.startViolationsReport', { config: [{ name: 'discouragedAPIUse', threshold: -2 }] });
-  const found = await evaluate(at, world, `${name}.find()`);
-  if (!found.objectId) return;
-  const all = await propertiesOf(at, found.objectId);
-  const isOurs = ({ name }: { name: string }): boolean => name.startsWith('tool ');
-  // In a tab of the person the page was there first. With what is the page's own nothing can be done unheard.
-  if (all.result.some((one) => isOurs(one) && !isBrowsers(one.value?.description))) return;
-  document.steps = all.result.flatMap((one): Step[] => {
-    const { name: path, value } = one;
-    if (isOurs(one) || !value?.objectId || !isBrowsers(value.description)) return [];
-    const condition = `typeof ${name} !== 'undefined' && ${name}.hear('${path}', arguments[0])`;
-    const { objectId } = value;
-    return [
-      async () => {
-        const said = await post(at, 'Debugger.setBreakpointOnFunctionCall', { objectId, condition });
-        const id = (said as { breakpointId: string } | undefined)?.breakpointId;
-        if (id !== undefined) page.ids.add(id);
-        return id !== undefined;
-      },
-    ];
-  });
-  document.rest = [...document.steps];
+  const isTop = isRoot && !at.sessionId;
+  const early = prepare(part, document, isTop);
+  if (isTop) page.early = early;
+  await early;
+  if (document.rest.length === 0) return;
   await page.parsed.promise;
   // The page stands still for each. So the page itself gets some, and a frame gets one: that is when it gets those of the
   // page too.
@@ -219,6 +202,32 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
     isSet = (await document.rest.shift()?.()) || isSet;
   // also one that was on its way when it became too much
   if (isTooMuch(page)) clear(at, page);
+}
+
+async function prepare({ at, name, page }: Part, document: Document, isTop: boolean): Promise<void> {
+  const found = await evaluate(at, document.world, `${name}.find()`);
+  if (!found.objectId) return;
+  const all = await propertiesOf(at, found.objectId);
+  const isOurs = ({ name }: { name: string }): boolean => name.startsWith('tool ');
+  // In a tab of the person the page was there first. With what is the page's own nothing can be done unheard.
+  if (all.result.some((one) => isOurs(one) && !isBrowsers(one.value?.description))) return;
+  const early: Promise<boolean>[] = [];
+  for (const one of all.result) {
+    const { name: path, value } = one;
+    if (isOurs(one) || !value?.objectId || !isBrowsers(value.description)) continue;
+    const condition = `typeof ${name} !== 'undefined' && ${name}.hear('${path}', arguments[0])`;
+    const { objectId } = value;
+    const step: Step = async () => {
+      const said = await post(at, 'Debugger.setBreakpointOnFunctionCall', { objectId, condition });
+      const id = (said as { breakpointId: string } | undefined)?.breakpointId;
+      if (id !== undefined) page.ids.add(id);
+      return id !== undefined;
+    };
+    document.steps.push(step);
+    if (isTop && ASKS[path]?.early) early.push(step());
+    else document.rest.push(step);
+  }
+  await Promise.all(early);
 }
 
 /** Something is clicked: now all stops have to be there. */
@@ -301,12 +310,17 @@ async function isOpen(what: string, primaryUrl: string | undefined): Promise<boo
   return (await settings[what].get({ primaryUrl })).setting === 'ask';
 }
 
-/** The page is held in a call, and goes on in any case. */
-async function stopped(part: Part, world: number): Promise<void> {
+type CallFrame = { readonly callFrameId: string; readonly functionName: string };
+
+const STARTUP_MS = 180;
+
+async function stopped(part: Part, call: CallFrame | undefined): Promise<void> {
   let then: ((isCut: boolean) => Promise<void>) | undefined;
   let isCut = false;
   try {
-    then = await read(part, world);
+    if (call?.functionName === part.name)
+      await Promise.race([part.page.early, new Promise((done) => setTimeout(done, STARTUP_MS))]);
+    else then = await read(part, Number(call?.callFrameId.split('.')[1]));
   } finally {
     await send(part.at, 'Debugger.resume').catch((error: unknown) => {
       isCut = true;
@@ -347,8 +361,8 @@ export function hears(tabId: number, sessionId: string | undefined, method: stri
     }
   }
   if (method === 'Debugger.paused' && part) {
-    const { callFrames } = params as { callFrames: { callFrameId: string }[] };
-    void stopped(part, Number(callFrames[0]?.callFrameId.split('.')[1])).catch(() => {});
+    const { callFrames } = params as { callFrames: CallFrame[] };
+    void stopped(part, callFrames[0]).catch(() => {});
   }
   if (method === 'Log.entryAdded') {
     const { source, text = '' } = (params as { entry: { source: string; text?: string } }).entry;

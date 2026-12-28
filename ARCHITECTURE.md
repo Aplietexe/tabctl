@@ -195,7 +195,8 @@ What versions agree on for good, because one starts the other: `prepare` and `ta
 
 | | Why |
 |---|---|
-| The extension connects a window that a page opened by itself, at once, and asks what the browser suppressed before that | A question asked before the round trip to the program was over got lost |
+| The extension attaches to a popup as it opens. The program checks Chrome's log and any dialog close event. | Chrome sometimes dismisses a question before sending its text. A missing message must stay distinct from an empty one. |
+| In a secure top-level document the first script can wait briefly for clipboard, media and sign-in checks. | A first-script permission request can start before the debugger learns which functions to watch. Installation and the 180 ms timeout share the normal resume and disconnect path. |
 | Input waits for the page to draw | Chrome can acknowledge an early click even though the page received nothing |
 | A helper keeps track of the app in front while agents work on macOS and Windows | A Chrome popup can take the focus before anyone learns that it opened |
 | The box of a window that asked something too early is closed, and that is told | The page and the one that opened it stood still for ever |
