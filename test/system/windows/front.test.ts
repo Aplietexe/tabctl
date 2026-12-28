@@ -18,8 +18,8 @@ for (const file of ['wants', 'pickers', 'print', 'full', 'looks', 'apps'])
     const first = await open();
     const ways = ((await first.evaluate(BUTTONS)) as string[]).filter((id) => id !== 'count');
     assert.ok(ways.length > 0);
-    await first.close();
-    const pages = await Promise.all(ways.map(async (id) => ({ id, page: await open() })));
+    const pages = [];
+    for (const id of ways) pages.push({ id, page: pages.length ? await open() : first });
     await sleep(4_000);
     const wrong: string[] = [];
     const look = async (when: string): Promise<void> => {
