@@ -80,14 +80,17 @@ function run([browser]) {
   function look() {
     const app = workspace.frontmostApplication;
     const time = Date.now();
+    seeWhereTo(time);
+    const isOnTheWay = time - goes < SOON;
     if (app.processIdentifier === me) {
-      if (had && !had.terminated) had.activateWithOptions(2);
+      if (had && !had.terminated && (!isOnTheWay || goal === 'had')) {
+        had.activateWithOptions(2);
+        gave = time;
+      }
       return;
     }
     const was = isInFront;
-    seeWhereTo(time);
     isInFront = ObjC.unwrap(app.bundleIdentifier) === browser;
-    const isOnTheWay = time - goes < SOON;
     if (isInFront && !was) {
       came = time;
       if (isOnTheWay && goal === 'somewhere') [goal, goes] = ['browser', time];
@@ -127,6 +130,7 @@ function run([browser]) {
           retryAt = time + 600;
         }
         had.activateWithOptions(2);
+        gave = time;
       }
     }
     if (!isInFront && goal === 'browser' && gave <= goes && time - gave < LATE) its.activateWithOptions(2);
