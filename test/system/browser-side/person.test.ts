@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
 import { IS_SLOW } from '../../harness/patience.ts';
-import { cornerOfFront, seen } from './observed.ts';
+import { cornerOfFront, seen, type Seen } from './observed.ts';
 import { LIMIT, oneWorld } from './start.ts';
 
 const here = oneWorld('observe.html?page=hand');
@@ -13,18 +13,19 @@ const here = oneWorld('observe.html?page=hand');
 /** No spaces: one that goes astray would press the button that the agent has just clicked. */
 const TEXT = 'the-person-writes-on-while-somebody-else-types-elsewhere-';
 
+function fromNow(): () => Seen[] {
+  const last = seen(here.site, 'hand').at(-1)?.n ?? -1;
+  return () => seen(here.site, 'hand').filter(({ n }) => n > last);
+}
+
 /** The person clicks into the field in front. */
 async function personClicks(): Promise<void> {
   const { hands } = here.agent.test.display;
   const { x, y } = await cornerOfFront(here, 'hand');
-  const from = seen(here.site, 'hand').length;
+  const events = fromNow();
   await hands.move(x + 140, y + 55);
   await hands.click();
-  await until('the field has the click', () =>
-    seen(here.site, 'hand')
-      .slice(from)
-      .some(({ type, on }) => type === 'click' && on === 'text'),
-  );
+  await until('the field has the click', () => events().some(({ type, on }) => type === 'click' && on === 'text'));
 }
 
 const inFront = async (expression: string): Promise<unknown> => {
@@ -41,7 +42,7 @@ async function whileThePersonTypes(work: () => Promise<void>): Promise<{ lost: n
   const { hands } = here.agent.test.display;
   await inFront("document.getElementById('text').value = ''");
   await personClicks();
-  const from = seen(here.site, 'hand').length;
+  const events = fromNow();
   let on = true;
   const typing = (async () => {
     let typed = '';
@@ -56,7 +57,7 @@ async function whileThePersonTypes(work: () => Promise<void>): Promise<{ lost: n
   const typed = await typing;
   // The last key of all says that the others have arrived, or never will.
   await hands.press('F9');
-  await until('the last key has arrived', () => seen(here.site, 'hand').some(({ key }) => key === 'F9'));
+  await until('the last key has arrived', () => events().some(({ type, key }) => type === 'keyup' && key === 'F9'));
   const arrived = String(await inFront("document.getElementById('text').value"));
   // What is there is what the person typed, with nothing in between.
   let at = 0;
@@ -64,9 +65,7 @@ async function whileThePersonTypes(work: () => Promise<void>): Promise<{ lost: n
     at = typed.indexOf(letter, at) + 1;
     assert.ok(at > 0, `Not typed by the person: "${arrived}"`);
   }
-  const left = seen(here.site, 'hand')
-    .slice(from)
-    .filter((event) => event.type === 'blur' && event.on === 'window');
+  const left = events().filter((event) => event.type === 'blur' && event.on === 'window');
   return { lost: typed.length - arrived.length, left: left.length };
 }
 
