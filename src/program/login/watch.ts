@@ -76,7 +76,7 @@ export class Watch {
       address,
       top,
       places,
-      quietMs: Date.now() - this.#changed,
+      quietMs: Math.max(0, began - this.#changed),
       isBusy: top?.isLoading === true || this.waitsForServer,
       isSilent: !top || all.some(({ isSilent }) => isSilent),
     };

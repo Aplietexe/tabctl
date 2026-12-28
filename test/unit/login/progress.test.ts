@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import test from 'node:test';
+import type { Page } from 'playwright-core';
 import type { Field, Look } from '../../../src/page/login.ts';
+import type { Browser } from '../../../src/program/browser.ts';
 import { isReady, outcome, type Progress, type Shown, turnIn } from '../../../src/program/login/progress.ts';
+import { Watch } from '../../../src/program/login/watch.ts';
 import type { LoginField } from '../../../src/shared/facts/login.ts';
 
 const URL = 'https://uni.example/login';
@@ -141,6 +145,29 @@ for (const [why, now, progress, waited, is] of outcomes)
       typeof got === 'object' && 'missing' in got ? `${got.is} ${got.missing}` : typeof got === 'object' ? got.is : got;
     assert.equal(said, is);
   });
+
+test('a slow reply cannot prove the page was quiet while the next step was appearing', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const frame = { url: () => URL };
+  const page = Object.assign(new EventEmitter(), { url: frame.url, mainFrame: () => frame, frames: () => [frame] });
+  const browser = { findIn: async () => ({ evaluate: async () => look([]), dispose() {} }) };
+  const watch = new Watch(page as unknown as Page, browser as unknown as Browser);
+  t.after(() => watch.end());
+  await watch.look(may);
+  const request = { resourceType: () => 'fetch' };
+  page.emit('request', request);
+  t.mock.timers.tick(2_500);
+  page.emit('requestfinished', request);
+  t.mock.timers.tick(500);
+  const reading = watch.look(may);
+  t.mock.timers.tick(550);
+  assert.equal(outcome(await reading, both, 3_000, may), undefined);
+  assert.deepEqual(outcome(await watch.look(may), both, 3_550, may), {
+    is: 'asks no more',
+    address: URL,
+    title: 'A page',
+  });
+});
 
 test('of the messages of a page only the new ones are told', () => {
   const says = (messages: readonly string[]) =>
