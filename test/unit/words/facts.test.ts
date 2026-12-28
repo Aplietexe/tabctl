@@ -387,6 +387,10 @@ test('a question of a page that nobody could read is told as such, and not as an
   const asked = (question: Extract<PageFact, { is: 'question' }>['question']) =>
     lines({ about: 'page', is: 'question', tab, closed: false, question }).join(' ');
   assert.match(asked({ kind: 'unknown' }), /asked something as it opened, before tabctl could see what\. .*Cancel/);
+  assert.match(asked({ kind: 'confirm' }), /suppressed a confirm dialog.*Cancel/);
+  assert.match(asked({ kind: 'prompt' }), /suppressed a prompt dialog.*Cancel/);
+  assert.doesNotMatch(asked({ kind: 'alert' }), /Cancel|""/);
+  assert.match(asked({ kind: 'confirm', says: '', answer: 'cancel' }), /asked: "" The answer was Cancel/);
   assert.match(
     asked({ kind: 'confirm', says: 'Sure?', answer: 'closed by the browser' }),
     /asked: "Sure\?" The browser/,
