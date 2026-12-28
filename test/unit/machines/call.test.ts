@@ -22,13 +22,17 @@ test('a script runs in the browser of this machine and of another one', async (t
   assert.equal(two.text, 'ran return "ñ€😀"');
   assert.deepEqual([here.ran().length, there.ran().length], [1, 1]);
 
-  assert.match(harness.client.getInstructions() ?? '', /signed-in Chrome/);
+  const instructions = harness.client.getInstructions() ?? '';
+  assert.match(instructions, /signed-in Chrome/);
   const { tools } = await harness.client.listTools();
   assert.deepEqual(
     tools.map(({ name }) => name),
     ['browser'],
   );
-  assert.match(tools[0]?.description ?? '', /\[mac\/chrome:812 "Inbox"\]/);
+  const guide = tools[0]?.description ?? '';
+  assert.match(guide, /\[mac\/chrome:812 "Inbox"\]/);
+  const words = `${instructions} ${guide}`.trim().split(/\s+/).length;
+  assert.ok(words < 500, `the tool instructions have ${words} words`);
 });
 
 test('without a version that works, a harness still starts the connector, and the agent hears what repairs it', async (t) => {
