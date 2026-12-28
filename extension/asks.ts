@@ -58,8 +58,7 @@ export const inEach = (name: string): string =>
   `const ${name} = (${String(inPage)})(${JSON.stringify(ASKS)}, '${name}')`;
 
 /**
- * Only its text is used. It runs in each document before the first script of the page. After that it runs only while the
- * debugger holds the page.
+ * Only its text is used. It runs in each new document before the first script of the page.
  *
  * The page must not hear of it. So nothing of the page's is called, and once it runs, nothing that it may have put in the
  * place of the browser's own: no getter, no Proxy, no method of a list or a text. What cannot be known without that is not

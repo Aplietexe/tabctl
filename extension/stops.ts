@@ -37,8 +37,7 @@ type Page = {
   readonly documents: Map<string, Document>;
   readonly ids: Set<string>;
   readonly parsed: PromiseWithResolvers<void>;
-  /** Inline scripts parsed in the top document before the first stops were in place. */
-  opening?: { readonly world: number; readonly scripts: string[]; collecting: boolean };
+  opening?: { readonly world: number; readonly scriptIds: string[]; collecting: boolean };
   isUsed: boolean;
 };
 type Part = {
@@ -192,7 +191,7 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   // A request of zero duration needs a negative threshold. Chromium forgets its default of -1 on navigation.
   void post(at, 'Log.startViolationsReport', { config: [{ name: 'discouragedAPIUse', threshold: -2 }] });
   const isTop = isRoot && !at.sessionId;
-  if (isTop) page.opening = { world, scripts: [], collecting: true };
+  if (isTop) page.opening = { world, scriptIds: [], collecting: true };
   await prepare(part, document, isTop);
   if (isTop && page.opening) page.opening.collecting = false;
   if (document.rest.length === 0) return;
@@ -318,23 +317,23 @@ export async function earlyPermissions(tab: TabId): Promise<EarlyPermission[]> {
   const part = watched.get(tab)?.parts.get('');
   if (!part?.page.opening) return [];
   const { at, name, page } = part;
-  const { world, scripts } = part.page.opening;
+  const { world, scriptIds } = part.page.opening;
   delete page.opening;
   const current = (): boolean => watched.get(tab)?.parts.get('')?.page === page;
   const source = async (scriptId: string): Promise<string> => {
     const result = await post(at, 'Debugger.getScriptSource', { scriptId });
     return (result as Protocol.Debugger.GetScriptSourceResponse | undefined)?.scriptSource ?? '';
   };
-  const text = (await Promise.all(scripts.map(source))).join('\n');
+  const text = (await Promise.all(scriptIds.map(source))).join('\n');
   const paste = /\bnavigator\s*\??\.\s*clipboard\b/.test(text) && /\.\s*read(?:Text)?\s*\(/.test(text);
   const media = /\bnavigator\s*\??\.\s*mediaDevices\b/.test(text) && /\.\s*getUserMedia\s*\(/.test(text);
   if ((!paste && !media) || !current()) return [];
   const { url, pendingUrl } = await chrome.tabs.get(tab);
   if (!url || pendingUrl || !/^https?:/.test(url)) return [];
 
-  // queryObjects collects garbage. Only ask when the code and site settings allow a request.
+  // Runtime.queryObjects forces garbage collection.
   const objectGroup = newName();
-  const used = async (method: 'readText' | 'getUserMedia'): Promise<boolean> => {
+  const hasLiveInstance = async (method: 'readText' | 'getUserMedia'): Promise<boolean> => {
     const { objectId } = await evaluate(at, world, `${name}.prototypes.${method}`, { objectGroup });
     if (!objectId || !current()) return false;
     const result = await send(at, 'Runtime.queryObjects', { prototypeObjectId: objectId, objectGroup });
@@ -343,8 +342,12 @@ export async function earlyPermissions(tab: TabId): Promise<EarlyPermission[]> {
   };
   try {
     const possible: EarlyPermission[] = [];
-    if (paste && (await isOpen('clipboard', url)) && (await used('readText'))) possible.push('clipboard');
-    if (media && ((await isOpen('camera', url)) || (await isOpen('microphone', url))) && (await used('getUserMedia')))
+    if (paste && (await isOpen('clipboard', url)) && (await hasLiveInstance('readText'))) possible.push('clipboard');
+    if (
+      media &&
+      ((await isOpen('camera', url)) || (await isOpen('microphone', url))) &&
+      (await hasLiveInstance('getUserMedia'))
+    )
       possible.push('media');
     return current() ? possible : [];
   } finally {
@@ -399,14 +402,14 @@ export function hears(tabId: number, sessionId: string | undefined, method: stri
     } else if (
       opening?.collecting &&
       opening.world === world &&
-      opening.scripts.length < 4 &&
+      opening.scriptIds.length < 4 &&
       (script.startLine > 0 || script.startColumn > 0) &&
       !script.hasSourceURL &&
       /^https?:/.test(url) &&
       script.length !== undefined &&
       script.length <= 4096
     )
-      opening.scripts.push(script.scriptId);
+      opening.scriptIds.push(script.scriptId);
   }
   if (method === 'Debugger.paused' && part) {
     delete part.page.opening;
