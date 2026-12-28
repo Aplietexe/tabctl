@@ -1,10 +1,10 @@
 // What the checks of the browser side share: a browser with the test itself as the program, and pages that tell the
 // server what happened to them.
 import assert from 'node:assert/strict';
-import { after, afterEach, before, beforeEach, type TestContext } from 'node:test';
+import { after, afterEach, before, type TestContext } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { BrowserKind, TabId } from '../../../src/shared/names.ts';
-import { type Agent, startAgent } from '../../harness/agent.ts';
+import { type Agent, firstPage, startAgent } from '../../harness/agent.ts';
 import type { Options } from '../../harness/browser.ts';
 import type { Entry } from '../../harness/gate.ts';
 import { fits } from '../../harness/imitation-log.ts';
@@ -107,23 +107,11 @@ function likeTheImitation(log: readonly Entry[]): void {
 /** One browser for a whole file. `front`: the page that the person looks at. `ready`: for what needs the browser first. */
 export function oneWorld(front = 'form.html?page=person', ready?: (here: World) => void, options?: Options): World {
   const here = {} as World;
-  const opened: Page[] = [];
   before(async () => {
     Object.defineProperties(here, Object.getOwnPropertyDescriptors(await world(front, options)));
-    // In Vivaldi connecting to the first tab while its address is still empty can leave it blank forever.
-    const first = here.site.url(front);
-    await until('the first page has loaded', async () =>
-      (await here.agent.browser.call('tabs', {})).some((tab) => tab.complete && tab.url === first),
-    );
-    const { open } = here.agent;
-    here.agent.open = async (url) => {
-      const page = await open(url);
-      opened.push(page);
-      return page;
-    };
+    await firstPage(here.agent, here.site.url(front));
     ready?.(here);
   }, LIMIT);
-  beforeEach(() => void (opened.length = 0));
   recordFailures(
     () => here.agent?.test,
     async () => {
@@ -141,7 +129,10 @@ export function oneWorld(front = 'form.html?page=person', ready?: (here: World) 
   );
   // What a failed test leaves behind makes the next ones slow, or fail too.
   afterEach(async (test) => {
-    if (!(test as TestContext).passed) await Promise.all(opened.map((page) => page.close().catch(() => {})));
+    if ((test as TestContext).passed || !here.agent) return;
+    const { browser } = here.agent;
+    const tabs = await browser.call('tabs', {});
+    await Promise.all(tabs.filter((tab) => tab.agents).map(({ id }) => browser.close(id)));
   }, LIMIT);
   after(async () => {
     here.site?.stop();

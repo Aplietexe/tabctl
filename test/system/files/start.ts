@@ -8,7 +8,7 @@ import type { Files, Script } from '../../../src/program/seams.ts';
 import { Name, write } from '../../../src/shared/answer.ts';
 import { type Fact, sayAll } from '../../../src/shared/facts.ts';
 import type { BrowserKind, JobId, TabId } from '../../../src/shared/names.ts';
-import { type Agent, startAgent } from '../../harness/agent.ts';
+import { type Agent, firstPage, startAgent } from '../../harness/agent.ts';
 import type { Options } from '../../harness/browser.ts';
 import { until } from '../../harness/outside.ts';
 import { LIMIT, PATIENCE_MS } from '../../harness/patience.ts';
@@ -54,7 +54,8 @@ export function oneWorld(options: Options = {}): World {
   const here = {} as World;
   before(async () => {
     const server = await FileServer.start();
-    const agent = await startAgent(KIND, { url: server.page('person'), ...options });
+    const url = options.url ?? server.page('person');
+    const agent = await startAgent(KIND, { ...options, url });
     process.env['TABCTL_HOME'] = agent.test.home;
     const users = new Map<TabId, TestScript>();
     let count = 0;
@@ -103,6 +104,7 @@ export function oneWorld(options: Options = {}): World {
       saved: () => filesIn(path.join(agent.test.home, 'downloads')),
       ours: () => ['coming', 'files'].flatMap((folder) => filesIn(path.join(agent.test.home, folder))),
     } satisfies World);
+    await firstPage(agent, url);
   }, LIMIT);
   recordFailures(() => here.agent?.test);
   after(async () => {

@@ -10,7 +10,7 @@ import { Name, newMark, render, write } from '../../../src/shared/answer.ts';
 import { type Fact, sayAll } from '../../../src/shared/facts.ts';
 import type { LoginFact } from '../../../src/shared/facts/login.ts';
 import type { BrowserKind, JobId, TabId } from '../../../src/shared/names.ts';
-import { type Agent, startAgent } from '../../harness/agent.ts';
+import { type Agent, firstPage, startAgent } from '../../harness/agent.ts';
 import { LIMIT } from '../../harness/patience.ts';
 import { recordFailures } from '../../harness/record.ts';
 import { type Host, LoginSite } from './site.ts';
@@ -71,7 +71,9 @@ export function oneWorld(pages: Parameters<typeof LoginSite.start>[0]): World {
   before(async () => {
     here.site = await LoginSite.start(pages);
     // login() gives up when a browser takes long to answer, and says so.
-    here.agent = await startAgent(KIND, { url: here.site.url('evil.localhost', '/'), lateAtMost: 700 });
+    const url = here.site.url('evil.localhost', '/');
+    here.agent = await startAgent(KIND, { url, lateAtMost: 700 });
+    await firstPage(here.agent, url);
     const { browser, test } = here.agent;
     process.env['TABCTL_HOME'] = test.home;
     writeFileSync(path.join(test.home, 'login.json'), JSON.stringify({ key: 'made up' }));

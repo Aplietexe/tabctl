@@ -7,6 +7,7 @@ import { type Browser, openBrowser, type TabEvent } from '../../src/program/brow
 import { Channel, NoReply, type Passed } from '../../src/program/channel.ts';
 import type { BrowserKind, TabId } from '../../src/shared/names.ts';
 import { type Options, TestBrowser } from './browser.ts';
+import { until } from './outside.ts';
 import { PATIENCE_MS } from './patience.ts';
 
 export interface Agent {
@@ -78,4 +79,11 @@ export async function takeOver(test: TestBrowser): Promise<Agent> {
 
 export async function startAgent(kind: BrowserKind, options: Options = {}): Promise<Agent> {
   return takeOver(await TestBrowser.start(kind, options));
+}
+
+export async function firstPage({ browser }: Agent, url: string): Promise<void> {
+  // In Vivaldi connecting to the first tab while its address is still empty can leave it blank forever.
+  await until('the first page has loaded', async () =>
+    (await browser.call('tabs', {})).some((tab) => tab.complete && tab.url === url),
+  );
 }
