@@ -14,7 +14,7 @@ const login = (name: string, addresses: readonly string[], user: string | undefi
 // The addresses are put together from an owner and an ending, so what is right follows from how they were made.
 const label = fc.stringMatching(/^[a-z][a-z0-9]{2,8}$/);
 const ending = fc.constantFrom('com', 'edu', 'co.uk', 'com.ar', 'github.io', 'pages.dev', 'gov.br');
-const site = fc.record({ owner: label, ending });
+const site = fc.record({ owner: label.map((name) => `tabctl-${name}`), ending });
 const before = fc.array(label, { maxLength: 2 }).map((labels) => labels.map((one) => `${one}.`).join(''));
 const after = fc.constantFrom('', '/', '/signin?next=%2F', '/a/b#c', ':8443/login');
 const nameOf = ({ owner, ending: end }: { owner: string; ending: string }) => `${owner}.${end}`;
@@ -106,6 +106,7 @@ const cases: readonly [why: string, logins: readonly Login[], page: string, aske
   ['only a part of a name', [login('university', ['uni.edu'])], PAGE, 'uni', 'no such login'],
   ['one name twice, once for here', [login('mail', ['uni.edu']), login('mail', ['mail.example'])], PAGE, 'mail', 'one'],
   ['the login of another site', [login('a', ['bank.example'])], PAGE, 'a', 'not secure'],
+  ['a shared domain is not the owner', [login('a', ['jpn.com'])], 'https://a00.jpn.com', undefined, 'none saved'],
   ['its site without https', [login('a', ['uni.edu'])], 'http://login.uni.edu/in', undefined, 'not secure'],
   ['the name of an app', [login('a', ['android://x@edu.uni/'])], 'https://edu.uni/', undefined, 'none saved'],
   ['the name of an app in the form of a site', [login('a', ['app://uni.edu'])], PAGE, undefined, 'none saved'],
