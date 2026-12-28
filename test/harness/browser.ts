@@ -1,7 +1,16 @@
 // Starts a test browser on Linux, Windows and macOS, with a fresh profile of its own, our extension, one that stands for
 // the person's others, and the gate as the program that it starts.
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -85,6 +94,8 @@ export interface Options {
   readonly shares?: boolean;
   /** Where messages are late on purpose: no more than this, in ms. */
   readonly lateAtMost?: number;
+  /** An observer to install in the test worker before the browser starts. */
+  readonly observe?: string;
 }
 
 /** Vivaldi stays when a test ends without closing it, and some of those take all memory. */
@@ -128,7 +139,7 @@ export class TestBrowser {
 
   static async start(
     kind: BrowserKind,
-    { url = 'about:blank', asks = false, shares = false, lateAtMost }: Options = {},
+    { url = 'about:blank', asks = false, shares = false, lateAtMost, observe }: Options = {},
   ): Promise<TestBrowser> {
     const home = mkdtempSync(path.join(process.env['RUNNER_TEMP'] ?? tmpdir(), `tabctl-${kind}-`));
     const profile = path.join(home, 'profile');
@@ -136,8 +147,13 @@ export class TestBrowser {
     for (const folder of [path.join(profile, 'Default'), downloads]) mkdirSync(folder, { recursive: true });
     writeFileSync(path.join(profile, 'Default/Preferences'), JSON.stringify(PREFERENCES(downloads, asks)));
     register(home, profile);
-    const build = [path.join(ROOT, 'scripts/release/build-extension.ts'), path.join(home, 'extension')];
+    const extension = path.join(home, 'extension');
+    const build = [path.join(ROOT, 'scripts/release/build-extension.ts'), extension];
     execFileSync(process.execPath, build, { stdio: ['ignore', 'ignore', 'inherit'] });
+    if (observe) {
+      const { background } = JSON.parse(readFileSync(path.join(extension, 'manifest.json'), 'utf8'));
+      appendFileSync(path.join(extension, background.service_worker), `\n;${observe}\n`);
+    }
     const host = await startHost(path.join(home, 'gate.json'), path.join(home, 'gate.log'), lateAtMost);
     const browser = new TestBrowser(kind, home, host, await startDisplay(), await freePort(), url, shares);
     try {
@@ -270,13 +286,14 @@ export class TestBrowser {
     this.#process = null;
     if (!process || process.exitCode !== null || process.signalCode !== null) return;
     const ended = new Promise((done) => process.once('exit', done));
+    // Asking it to close can itself hang on a browser that has stopped answering.
+    const timer = setTimeout(() => process.kill('SIGKILL'), 15_000);
     if (how === 'killed') process.kill('SIGKILL');
     else
       await this.outside.browser().then(
         (browser) => browser.send('Browser.close'),
         () => process.kill(),
       );
-    const timer = setTimeout(() => process.kill('SIGKILL'), 15_000);
     await ended;
     clearTimeout(timer);
   }

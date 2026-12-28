@@ -72,7 +72,10 @@ export class Outside {
   }
 
   async #ask<T>(path: string, method = 'GET'): Promise<T> {
-    const answer = await fetch(`http://127.0.0.1:${this.#port}/json/${path}`, { method });
+    const answer = await fetch(`http://127.0.0.1:${this.#port}/json/${path}`, {
+      method,
+      signal: AbortSignal.timeout(PATIENCE_MS),
+    });
     return (await answer.json()) as T;
   }
 

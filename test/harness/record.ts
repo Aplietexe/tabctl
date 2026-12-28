@@ -127,7 +127,7 @@ export function recordFailures(browser: () => Recorded | undefined, more?: () =>
     const own = browser();
     const isUp = await Promise.race([own?.outside.version(), sleep(ANSWERS_MS, null, { ref: false })]);
     if (own && !isUp) note('browser', 'does not answer any more');
-    const words = [await more?.().catch(String), own?.errors()].filter(Boolean).join('\n');
+    const words = [isUp && (await more?.().catch(String)), own?.errors()].filter(Boolean).join('\n');
     const file = path.basename(process.argv[1] ?? '', '.test.ts');
     const where = [kind, file, round, ...(seed ? [`slow ${seed}`] : [])].join(' ');
     console.log(writeRecord(where, name, since.get(name) ?? 0, own?.host.log() ?? [], words));

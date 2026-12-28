@@ -34,7 +34,7 @@ async function world(front: string, options: Options = {}): Promise<World> {
   let count = 0;
   const here: World = {
     site,
-    agent: await startAgent(KIND, { ...options, url: first }),
+    agent: await startAgent(KIND, { ...options, url: first, observe: WATCH_FOCUS }),
     name: () => `page${++count}`,
     persons: async (path) => {
       const url = JSON.stringify(site.url(path));
@@ -115,7 +115,6 @@ export function oneWorld(front = 'form.html?page=person', ready?: (here: World) 
     await until('the first page has loaded', async () =>
       (await here.agent.browser.call('tabs', {})).some((tab) => tab.complete && tab.url === first),
     );
-    await here.inExtension(WATCH_FOCUS);
     const { open } = here.agent;
     here.agent.open = async (url) => {
       const page = await open(url);
