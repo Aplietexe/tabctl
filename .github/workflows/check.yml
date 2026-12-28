@@ -199,8 +199,13 @@ jobs:
       - *chrome
       - *vivaldi
       - run: >-
-          node test/end-to-end/run.ts ${{ matrix.browser }} --part ${{ matrix.share }} ${{ inputs.only }}
-          --only "${{ inputs.name }}" --times "${{ inputs.times || 1 }}" --slow "${{ inputs.slow }}"
+          node test/end-to-end/run.ts ${{ matrix.browser }} --part ${{ matrix.share }} "$SETS"
+          --only "$CHECK" --times "$TIMES" --slow "$SLOW"
+        env:
+          SETS: ${{ inputs.only }}
+          CHECK: ${{ inputs.name }}
+          TIMES: ${{ inputs.times || 1 }}
+          SLOW: ${{ inputs.slow }}
       - name: What happened in the checks that failed
         if: failure()
         uses: actions/upload-artifact@v7
