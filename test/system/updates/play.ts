@@ -12,6 +12,7 @@ import type { Site } from './site.ts';
 
 const OLD = '1.0.0';
 const NEW = '1.1.0';
+const HOLD = 'its scripts wait';
 /** No script waits longer for an update, and some time for the way there and back. */
 const LONGEST_WAIT = 35_000;
 const js = (text: string): string => JSON.stringify(text);
@@ -77,6 +78,8 @@ export async function play(pair: Pair, { place, on, dies }: Case, archive: strin
   let sentAt = 0;
   const sendScripts = async (): Promise<void> => {
     if (sentAt) return;
+    if (place === HOLD || far.timesAt(HOLD))
+      await until('both machines to hold new scripts', () => pair.machines.every((one) => one.timesAt(HOLD)));
     sentAt = Date.now();
     const before = pair.machines.map((one) => one.timesAt('a script came'));
     sent.push(ask(agent, { code: ran('far'), on: 'far' }), ask(agent, { code: ran('near'), on: 'near' }));
@@ -85,7 +88,7 @@ export async function play(pair: Pair, { place, on, dies }: Case, archive: strin
     );
   };
   there.stopAt(place);
-  far.stopAt('its scripts wait');
+  far.stopAt(HOLD);
   let first: Ran | undefined;
   let endedAt = Infinity;
   const updating = pair.update(archive).then((end) => {
@@ -94,13 +97,13 @@ export async function play(pair: Pair, { place, on, dies }: Case, archive: strin
   });
   /** What the programs do after the switch goes on without the updater. */
   const isOver = () => Date.now() > endedAt + 10_000;
-  const isMain = on === 'far' && place === 'its scripts wait';
+  const isMain = on === 'far' && place === HOLD;
   const atMain = there.standsAt(place, isOver);
   if (!isMain) {
-    const waits = await Promise.race([far.standsAt('its scripts wait', isOver), atMain.then(() => 0)]);
+    const waits = await Promise.race([far.standsAt(HOLD, isOver), atMain.then(() => 0)]);
     if (waits) {
       await sendScripts();
-      far.goOn('its scripts wait');
+      far.goOn(HOLD);
     }
   }
   const pid = await atMain;
@@ -134,7 +137,7 @@ export async function play(pair: Pair, { place, on, dies }: Case, archive: strin
     case 'power':
       await there.powerCut();
   }
-  far.goOn('its scripts wait');
+  far.goOn(HOLD);
   there.goOn(place);
   for (const one of pair.machines) if (browserDied[one.name]) await one.startBrowser();
 
