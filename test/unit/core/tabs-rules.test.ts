@@ -419,6 +419,27 @@ void describe('after the program ended', () => {
     assert.deepEqual(core.wants(122 * SECOND, a, 2, 8), [{ do: 'create', for: purpose }]);
   });
 
+  void test('the browser restarts again before it announces the copy of a tab we reopened', () => {
+    const core = new Core(write(before().state), [], SECOND).begins(a);
+    const address = 'https://site/1';
+    const again = 62 * SECOND;
+    core.wants(again, a, 1, 7);
+    core.at(again, { on: 'created', for: { is: 'lost', tab: id(1) }, tab: id(3) });
+    core.connects(again, 3, 'about:blank');
+    core.at(again, { on: 'arrived', tab: id(3) }, { on: 'went', tab: id(3), address });
+    const next = new Core(write(core.state), [agents(4, address)], again).begins(a);
+    next.at(
+      123 * SECOND,
+      { on: 'appeared', ...agents(5, address), agents: false },
+      { on: 'appeared', ...agents(6, address) },
+      { on: 'appeared', ...agents(7, address) },
+    );
+    assert.deepEqual(next.time(133 * SECOND), [{ do: 'close', tab: 6 }]);
+    assert.deepEqual([...next.state.open.keys()], [4, 6]);
+    const why = { is: 'reopened', tab: 1, now: 4, because: 'restart', idle: 2 * HOUR, address };
+    assert.deepEqual(next.wants(134 * SECOND, a, 1, 8), [{ do: 'refuse', ask: 8, why }]);
+  });
+
   void test('a browser that quits closes its tabs first, and that was not the person', () => {
     const core = before();
     core.at(SECOND, { on: 'removed', tab: id(1) });

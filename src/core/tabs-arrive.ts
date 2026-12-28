@@ -166,6 +166,20 @@ function adopt(turn: Turn, id: TabId, its: Pick<Tab, 'address' | 'idle' | 'secre
 /** Of a tab that turns out to be ours to know about. */
 const whereItIs = ({ address, meanwhile }: Tab) => meanwhile ?? address;
 
+/** A restart while the browser is still restoring tabs can bring back both the original and the one we opened. */
+function stillComing(turn: Turn, gone: Gone, next: Next): boolean {
+  if (turn.now < gone.at + COMING_BACK) return true;
+  if (next.is !== 'opened' || next.by !== 'tabctl') return false;
+  const other = turn.again.get(next.tab) ?? turn.gone.get(next.tab);
+  return (
+    other?.how.is === 'lost' &&
+    other.how.because === 'restart' &&
+    other.address === gone.address &&
+    other.at < gone.at + COMING_BACK &&
+    turn.now < other.at + COMING_BACK
+  );
+}
+
 /** The last restart first: two can come within minutes. And of those the one that had this number, if there is one. */
 function lostJustNow(turn: Turn, id: TabId, address: string, secretOnly = false) {
   const lost = [...turn.gone, ...turn.again]
@@ -173,7 +187,7 @@ function lostJustNow(turn: Turn, id: TabId, address: string, secretOnly = false)
       gone.how.is === 'lost' && gone.how.because === 'restart' ? [{ tab, gone, how: gone.how }] : [],
     )
     .filter(
-      ({ gone, how }) => gone.address === address && (!secretOnly || how.secret) && turn.now < gone.at + COMING_BACK,
+      ({ gone, how }) => gone.address === address && (!secretOnly || how.secret) && stillComing(turn, gone, how.next),
     )
     .toSorted((a, b) => b.gone.at - a.gone.at || +(b.tab === id) - +(a.tab === id) || a.tab - b.tab);
   return (
