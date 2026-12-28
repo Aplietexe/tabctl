@@ -591,8 +591,24 @@ const delays = fc.array(
   { minLength: 7, maxLength: 40 },
 );
 
+type Order = [Script[], Happens[], number[]];
+
+const SHIFT_RELEASE_AFTER_TURN: Order = [
+  [
+    { frames: [false], ops: [{ does: 'click', doc: 1 }, { does: 'key' }, { does: 'key' }, { does: 'key' }] },
+    { frames: [], ops: [{ does: 'capital' }, { does: 'click', doc: 0 }, { does: 'key' }] },
+    { frames: [], ops: [{ does: 'key' }, { does: 'key' }] },
+  ],
+  [
+    { by: 0, op: 3, ms: 4, tab: 0, is: 'steals' },
+    { by: 0, op: 0, ms: 252, tab: 1, is: 'cut', takes: 60 },
+    { by: 0, op: 0, ms: 449, tab: 0, is: 'cut', takes: 5 },
+  ],
+  [0, 0, 0, 0, 2, 0, 0, 37, 26, 0, 22, 0, 0, 3, 0, 3, 0, 31, 0, 0],
+];
+
 /** Orders that were wrong once and that chance finds only in ten thousands. */
-const RARE: [Script[], Happens[], number[]][] = [
+const RARE: Order[] = [
   // The release of the mouse before its press, which had to go out again. Also when the connection is back just then.
   [
     [
@@ -656,8 +672,9 @@ const RARE: [Script[], Happens[], number[]][] = [
     ],
     [0, 3, 0, 0, 0, 0, 0],
   ],
+  SHIFT_RELEASE_AFTER_TURN,
   // A key and a text in a frame of another tab, which was only just being told that it must hear nothing.
-  ...(['key', 'text'] as const).map((does): [Script[], Happens[], number[]] => [
+  ...(['key', 'text'] as const).map((does): Order => [
     [
       {
         frames: [false],

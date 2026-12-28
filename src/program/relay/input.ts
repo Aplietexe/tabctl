@@ -82,12 +82,12 @@ function asByHand(
   const held = typeof modifiers === 'number' ? modifiers : 0;
   const needsShift = typeof key === 'string' && SHIFTED.test(key) && location !== 3 && (held & SHIFT) === 0;
   if (method !== 'Input.dispatchKeyEvent' || !needsShift) return send(params);
-  const down = type !== 'keyUp';
-  if (isShifted) return send({ ...params, modifiers: held | SHIFT });
-  if (down) void send({ ...SHIFT_KEY, type: 'rawKeyDown', modifiers: held | SHIFT }).catch(() => {});
-  const sent = send({ ...params, modifiers: held | SHIFT });
-  if (!down) void send({ ...SHIFT_KEY, type: 'keyUp', modifiers: held }).catch(() => {});
-  return sent;
+  const shifted = { ...params, modifiers: held | SHIFT };
+  if (isShifted) return send(shifted);
+  const press = type !== 'keyUp' ? send({ ...SHIFT_KEY, type: 'rawKeyDown', modifiers: held | SHIFT }) : undefined;
+  const sent = send(shifted);
+  const shift = press ?? send({ ...SHIFT_KEY, type: 'keyUp', modifiers: held });
+  return Promise.allSettled([sent, shift]).then(() => sent);
 }
 
 /** Who gets it. */
