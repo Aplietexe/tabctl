@@ -4,7 +4,7 @@ import type { ParseArgsOptionsConfig } from 'node:util';
 import { closeLinks } from '../connector/link.ts';
 import { serve } from './serve.ts';
 
-const HELP = `tabctl lets agents use the browsers of this person.
+const HELP = `tabctl lets agents use your Chrome profiles.
 
   tabctl setup                      installs or repairs it on this machine. Safe to repeat
     --machine pc="ssh pc"           also connects another machine. Can be given several times. With the name of this

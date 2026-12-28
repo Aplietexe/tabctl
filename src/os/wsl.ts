@@ -1,4 +1,4 @@
-// Linux inside Windows. Its agents use the browsers of that Windows.
+// Agents in WSL use Chrome on Windows.
 import { existsSync } from 'node:fs';
 import { release } from 'node:os';
 import { output } from './run.ts';
