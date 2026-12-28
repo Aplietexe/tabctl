@@ -121,15 +121,13 @@ export class Judge {
     if (event.on === 'appeared' && event.agents) {
       if (!tab.mine) tab.used ||= now;
       tab.appeared ||= now;
-      const lost = ({ mine, why, orWhy, address, wentAt, back }: Record_) =>
-        mine &&
-        (why === 'restart' || orWhy === 'restart') &&
-        address === event.address &&
-        now - wentAt < 120 * SECOND &&
-        back === undefined;
+      const lost = [...this.tabs.values()].filter(
+        ({ mine, why, orWhy, wentAt }) =>
+          mine && (why === 'restart' || orWhy === 'restart') && now - wentAt < 120 * SECOND,
+      );
       // An empty one is worth nothing to anybody either.
       tab.isCopy ||= !tab.mine && event.address === 'about:blank';
-      const from = [...this.tabs.values()].filter(lost);
+      const from = lost.filter(({ address, back }) => address === event.address && back === undefined);
       if (from[0] && !tab.mine) {
         from[0].back = id;
 
@@ -145,6 +143,14 @@ export class Judge {
             Math.max(...from.map(({ keep }) => keep[1])),
           ];
         }
+      } else if (
+        !tab.mine &&
+        !tab.isCopy &&
+        lost.some((old) => old.secret && reopensAt(old) === siteOf(event.address))
+      ) {
+        tab.mine = true;
+        if (!tab.news) tab.address = event.address;
+        this.isSecretToo(id);
       }
     }
     const isLeaving = tab.closing !== undefined && !isLate(tab, now);

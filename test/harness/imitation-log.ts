@@ -30,7 +30,7 @@ const WITHOUT_THE_PAGE =
 
 /** `before`: tabs that an earlier program had connected. The last words of one can come after the greeting of the next. */
 export function fits(log: readonly Logged[], before: ReadonlySet<TabId> = new Set()): string[] {
-  const check = new Check(before);
+  const check = new Check(before, log);
   for (const { to, message } of log) {
     if (to === 'extension') check.sent(message as ToExtension);
     else check.arrived(message as ToProgram);
@@ -48,13 +48,17 @@ class Check {
   /** What the events say about each tab: how it was after how many of them. */
   private readonly history = new Map<TabId, { readonly after: number; readonly was: TabThen }[]>();
   private readonly connected = new Set<TabId>();
+  private readonly failed = new Set<number>();
+  private readonly away = new Set<TabId>();
+  private readonly gaps = new Map<TabId, number>();
   /** Events of tabs that we did not connect. The extension may have, and then it says so later. */
   private readonly heardFirst = new Map<TabId, number>();
   private count = 0;
   private last: number | undefined;
 
-  constructor(before: ReadonlySet<TabId>) {
+  constructor(before: ReadonlySet<TabId>, log: readonly Logged[]) {
     this.before = before;
+    for (const { message } of log) if ('reply' in message && 'error' in message) this.failed.add(message.reply);
   }
 
   sent(message: ToExtension): void {
@@ -68,7 +72,11 @@ class Check {
     const { id, op, give } = message;
     if (this.requests.has(id)) this.wrong.push(`request ${id}: this number was used before`);
     this.requests.set(id, { op, give, after: this.count });
-    if (op === 'attach') this.connected.add(give['tab'] as TabId);
+    const tab = give['tab'] as TabId;
+    if (op === 'attach') this.connected.add(tab);
+    if (this.failed.has(id)) return;
+    if (op === 'detach' && (this.connected.has(tab) || this.before.has(tab))) this.away.add(tab);
+    if (op === 'attach' && this.away.delete(tab)) this.gaps.set(tab, (this.gaps.get(tab) ?? 0) + 1);
   }
 
   arrived(message: ToProgram): void {
@@ -104,13 +112,21 @@ class Check {
     }
   }
 
+  /** A person can answer while we are away. Even the opening may arrive only after we connect again. */
+  private missed(tab: TabId): boolean {
+    const left = this.gaps.get(tab) ?? 0;
+    if (!left) return false;
+    this.gaps.set(tab, left - 1);
+    return true;
+  }
+
   private dialog(tab: TabId, method: string, now: TabThen, say: (what: string) => void): void {
     if (method === 'Page.javascriptDialogOpening') {
-      if (now.question === 'open') say('it asks something while another question of it is open');
+      if (now.question === 'open' && !this.missed(tab)) say('it asks something while another question of it is open');
       this.became(tab, { ...now, question: 'open' });
     }
     if (method === 'Page.javascriptDialogClosed') {
-      if (now.question === 'none') say('a question was closed, and none was open');
+      if (now.question === 'none' && !this.missed(tab)) say('a question was closed, and none was open');
       this.became(tab, { ...now, question: 'none' });
     }
   }
