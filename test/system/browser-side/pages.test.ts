@@ -255,7 +255,7 @@ test('an address where nobody answers', LIMIT, async () => {
   await page.close();
 });
 
-for (const kind of ['agent', 'person', 'pastWarning', 'pastWarning on another host'])
+for (const kind of ['agent', 'person', 'pastWarning', 'pastWarning on another host', 'pastWarning with a new route'])
   test(`removing a route between a request being paused and announced lets it go on (${kind})`, LIMIT, async (t) => {
     const { browser, test: machine } = here.agent;
     const start = `form.html?page=${here.name()}`;
@@ -266,7 +266,9 @@ for (const kind of ['agent', 'person', 'pastWarning', 'pastWarning on another ho
     const tab = browser.tabOf(page)!;
     const path = `/form.html?page=${here.name()}`;
     const url = new URL(path, page.url()).href;
-    const local = kind === 'pastWarning';
+    const replace = kind === 'pastWarning with a new route';
+    const next = `${url}-next`;
+    const local = kind === 'pastWarning' || replace;
     const host = local ? url : here.site.url(start);
     const back = kind.startsWith('pastWarning') ? await browser.pastWarning(tab, host) : undefined;
     const outside = await machine.outside.session((target) => target.url === page.url());
@@ -287,11 +289,14 @@ for (const kind of ['agent', 'person', 'pastWarning', 'pastWarning on another ho
         assert.equal(browser.does(tab), 'reads');
         await browser.use(tab, 'acts');
       }
-      await page.unrouteAll();
+      const removed = page.unrouteAll();
+      if (replace) await page.route(next, (route) => route.fulfill({ status: 209 }));
+      await removed;
     } finally {
       late.release();
     }
     assert.equal(await result, 200);
+    if (replace) assert.equal(await outside.run(`fetch(${JSON.stringify(next)}).then(r => r.status)`), 209);
     await back?.();
     const posts = here.site.requests.filter((request) => request.path === path);
     assert.equal(posts.length, 1);

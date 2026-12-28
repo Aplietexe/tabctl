@@ -30,7 +30,8 @@ export class Fetched {
   }
 
   async send(method: string, params: JsonObject, child: Child): Promise<JsonObject> {
-    const pending = this.#theirs.get(child)?.pending;
+    const routes = this.#theirs.get(child);
+    const pending = routes?.pending;
     if (method === 'Fetch.enable') {
       this.#theirs.set(child, { params, pending: pending ?? new Map() });
       return this.#say(child);
@@ -39,7 +40,8 @@ export class Fetched {
     // before disabling interception. Drain those events before the program itself could send anything.
     if (pending?.size && this.#hosts.size && (method === 'Fetch.continueRequest' || method === 'Fetch.disable')) {
       await this.#outside.sync();
-      if (this.#theirs.get(child)?.pending !== pending) return {};
+      const current = this.#theirs.get(child);
+      if (current?.pending !== pending || (method === 'Fetch.disable' && current !== routes)) return {};
     }
     if (method === 'Fetch.disable') {
       this.#theirs.delete(child);
