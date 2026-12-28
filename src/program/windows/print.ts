@@ -29,7 +29,7 @@ export class Prints {
   readonly #work = new Map<TabId, Promise<void>>();
   /** When the last window in a tab was closed. Whoever printed before that was in it. */
   readonly #closed = new Map<TabId, number>();
-  readonly #count = new WeakMap<Script, number>();
+  readonly #last = new WeakMap<Script, { count: number; told: Promise<void> }>();
 
   constructor(around: Around, busy: Busy) {
     this.#around = around;
@@ -142,16 +142,22 @@ export class Prints {
 
   async #pdf(tab: TabId, script: Script, taken: Copy): Promise<void> {
     const about = { about: 'window', is: 'printed', tab: this.#around.nameOf(tab) } as const;
-    const count = (this.#count.get(script) ?? 0) + 1;
-    this.#count.set(script, count);
+    const before = this.#last.get(script);
+    const count = (before?.count ?? 0) + 1;
     const file = path.join(inHome('files'), script.job, `printed-${count}.pdf`);
+    const told = Promise.withResolvers<void>();
+    this.#last.set(script, { count, told: told.promise });
     try {
       if (!taken.html) throw Error('The page could not be copied.');
       await replaceFile(file, await pdfOf(this.#around.browser, taken));
+      await before?.told;
       this.#around.gives(script, file);
       script.tell({ ...about, pdf: { known: { path: file } } });
     } catch {
+      await before?.told;
       script.tell({ ...about, pdf: 'unknown' });
+    } finally {
+      told.resolve();
     }
   }
 }
