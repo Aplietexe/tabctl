@@ -188,9 +188,9 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   page.documents.set(frame, document);
   // at once, because each further frame costs less then
   if (isTooMuch(page)) clear(at, page);
-  // it ends with each document
   void post(at, 'Log.enable');
-  void post(at, 'Log.startViolationsReport', { config: [{ name: 'discouragedAPIUse', threshold: -1 }] });
+  // A request of zero duration needs a negative threshold. Chromium forgets its default of -1 on navigation.
+  void post(at, 'Log.startViolationsReport', { config: [{ name: 'discouragedAPIUse', threshold: -2 }] });
   const [found, vivaldi] = await Promise.all([evaluate(at, world, `${name}.find()`), isVivaldi()]);
   if (!found.objectId) return;
   const all = await propertiesOf(at, found.objectId);

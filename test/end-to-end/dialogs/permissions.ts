@@ -29,7 +29,7 @@ export const permissions = set('permissions', {
     ),
     '/asks-at-once': page(
       'Asks at once',
-      `${FILLER}${ASKING}<script>setTimeout(() => ask((say) => Notification.requestPermission().then(say)), 300)</script>`,
+      `${FILLER}${ASKING}<script>ask((say) => Notification.requestPermission().then(say))</script>`,
     ),
   },
   checks: [
@@ -64,8 +64,7 @@ export const permissions = set('permissions', {
         },
       ),
     ),
-    // Not in its first script: SPEC-EXTENDED.md, section 12.
-    check('a page that asks before anyone has clicked: told too', async (t) => {
+    check('a page that asks before anyone has clicked: notifications in its first script', async (t) => {
       await t.run(
         `await chrome('contentSettings.notifications.set', { primaryPattern: ${js(`${t.site.url}/*`)}, setting: 'ask' }); return 1`,
       );
