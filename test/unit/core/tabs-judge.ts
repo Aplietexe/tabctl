@@ -281,6 +281,12 @@ export class Judge {
       }
       // It was closed before it was announced, and a minute later nobody remembered that.
       if (tab.why === 'person' && !tab.wasMine) tab.orWhy = 'restart';
+      // Of a person's tab only the secret mark survives an update. The next script has yet to see its address.
+      if (!tab.mine && this.browser.tabs.has(id)) {
+        tab.address = '';
+        delete tab.itsAddress;
+        delete tab.news;
+      }
       tab.scriptCloses = tab.listened = tab.sawIt = tab.connected = false;
       tab.window = tab.connecting = tab.answered = tab.closing = undefined;
     }

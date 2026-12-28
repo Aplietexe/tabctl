@@ -105,6 +105,11 @@ const FOUND: Readonly<Record<string, readonly [Start, string]>> = {
      wants a tab; work; the person closes a tab; reply; a page asks 1 0; it closes a tab 11 0; it ends 9 0;
      eleven seconds pass; work`,
   ],
+  'the person closes a marked tab after an update, before the next script connects': [
+    [0, true, false],
+    `a script begins; a page opens a window 0 5; the person closes a tab; it wants a tab; everything arrives;
+     it marks a tab secret; the program is replaced; a script begins; the person closes a tab; it wants a tab; event`,
+  ],
 };
 
 const orderOf = (text: string): Order =>
