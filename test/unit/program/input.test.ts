@@ -281,9 +281,10 @@ void describe('input in Vivaldi', { concurrency: true }, () => {
     const { promise, resolve } = Promise.withResolvers<void>();
     const slow = tab('slow', { forWheel: () => promise });
     const all = Promise.all(['mouseWheel', 'mouseMoved', 'mousePressed', 'mouseReleased'].map(slow.mouse));
-    // Longer than others wait for it, so the press has its turn before the wheel is out.
+    const began = performance.now();
     await tab('b').click();
     await tab('b').click();
+    assert.ok(performance.now() - began < 2_500, 'only the wheel can hold up the other tab');
     assert.ok(!got.some((one) => one.startsWith('slow')));
     resolve();
     await all;

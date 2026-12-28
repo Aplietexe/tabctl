@@ -289,15 +289,14 @@ export class Input {
       return done;
     };
     const isBegun = ends(params) || step.isHeld();
+    await step.before;
     if (!this.#outside.vivaldi) {
-      await step.before;
       if (!isBegun) await this.#goesOn(line);
       const to = await this.#to(line, child, method, params);
       return (await may()) ? ((await goes(to)) ?? {}) : {};
     }
     const mouse = method === 'Input.dispatchMouseEvent' ? params['type'] : undefined;
     return this.#whole(line, mouse, async (turn) => {
-      await step.before;
       // Another tab can have printed since it was asked before.
       if (!isBegun) await this.#goesOn(line);
       step.mustBeWanted();
