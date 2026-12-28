@@ -49,7 +49,6 @@ for (const [moment, inFront] of Object.entries(MOMENTS))
           const isBeside = x + 15 < left || x + 15 >= left + width;
           await hands.move(x + 15, isBeside || y + 15 < top ? y + 15 : top + height + 15);
           const name = here.name();
-          // Keep the popup away from the mouse so the click lands in the person's window.
           const place = "'width=300,height=200,left=' + (screen.availWidth - 320)";
           await page.evaluate(`void window.open(${JSON.stringify(site.url(`still.html?page=${name}`))}, '', ${place})`);
           // Not each window brings the browser along.

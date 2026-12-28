@@ -31,7 +31,6 @@ export interface Ran {
   readonly took: number;
 }
 
-/** Called before the command goes to the browser. A silent tab holds it until the test ends. */
 const holds = new Map<TabId, (method: string, asks: string) => Promise<unknown> | undefined>();
 const send = Reflect.get(Channel.prototype, 'ask');
 Channel.prototype.ask = async function <O extends Op>(

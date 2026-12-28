@@ -1,4 +1,3 @@
-// The person's window covers the whole screen, including the agents' window.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';

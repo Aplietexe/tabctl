@@ -210,7 +210,6 @@ test("the person minimizes the agents' window: clicks still arrive and the page 
 
   await page.locator('#save').click();
   await here.site.wait(name, 'clicked');
-  // Left to itself, a page that is not drawn takes a move after a second or never.
   const from = performance.now();
   for (const y of [200, 210, 220, 230, 240]) await page.mouse.move(60, y);
   const took = performance.now() - from;
@@ -280,7 +279,6 @@ test(
   },
 );
 
-/** Moves the tab into a window of the person and back. */
 async function outAndBack(tab: number, other?: number): Promise<void> {
   const { windowId, index } = (await here.inExtension(`chrome.tabs.get(${tab})`)) as {
     windowId: number;

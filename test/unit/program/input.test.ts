@@ -1,4 +1,3 @@
-// What each tab gets when Chrome is busy, the connection breaks or a script stops.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';

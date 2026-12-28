@@ -1,4 +1,3 @@
-// The person goes from one of their windows to another while an agent opens tabs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';

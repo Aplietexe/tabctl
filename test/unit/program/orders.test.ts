@@ -1,6 +1,3 @@
-// Several agents type and click at once. Pages are busy, answers take long and connections are cut. Time in this
-// imitation goes on only when nothing else can happen. What sends the input is the real thing.
-//
 //   ORDERS=50000 node --test test/unit/program/orders.test.ts     more of them. SEED=2 begins somewhere else
 //   EXAMPLE='<the counterexample>' node --test …                  only that one, and all that happens in it
 import assert from 'node:assert/strict';
@@ -350,8 +347,7 @@ const happens: fc.Arbitrary<Happens[]> = fc
     maxLength: 4,
   })
   .map((all) => all.flatMap(({ all, ...at }) => all.map((one) => ({ ...at, ...one }))));
-/** Two of these make a question and its answer. */
-const delays = fc.array(
+const oneWayDelays = fc.array(
   fc.oneof({ weight: 12, arbitrary: fc.nat(3) }, { weight: 2, arbitrary: fc.integer({ min: 5, max: 45 }) }),
   { minLength: 7, maxLength: 40 },
 );
@@ -384,7 +380,7 @@ const RARE: Order[] = [
     [{ by: 0, op: 0, ms: 7, tab: 2, is: 'cut', takes: 5 }],
     [0, 0, 0, 0, 5, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0],
   ],
-  // A key that went out before the extension had its stops in the page: its connection was cut twice.
+  // A second cut invalidates the reply that it was safe to press a key.
   [
     [
       { frames: [], ops: [{ does: 'key' }, { does: 'key' }] },
@@ -416,9 +412,14 @@ test('each key and each click is in its own tab, once and in order, and nothing 
   t.mock.method(performance, 'now', () => clock.now);
   if (EXAMPLE) return assert.deepEqual(wrongs(await play(...(JSON.parse(EXAMPLE) as Parameters<typeof play>))), []);
   await fc.assert(
-    fc.asyncProperty(fc.array(script, { minLength: 2, maxLength: 3 }), happens, delays, async (scripts, all, some) => {
-      assert.deepEqual(wrongs(await play(scripts, all, some)), []);
-    }),
+    fc.asyncProperty(
+      fc.array(script, { minLength: 2, maxLength: 3 }),
+      happens,
+      oneWayDelays,
+      async (scripts, all, some) => {
+        assert.deepEqual(wrongs(await play(scripts, all, some)), []);
+      },
+    ),
     { numRuns: Number(ORDERS), seed: Number(SEED), examples: RARE },
   );
 });

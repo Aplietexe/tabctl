@@ -1,7 +1,4 @@
-// What a script wants clicked and typed in a tab, until it goes out to the page. If a script ends while its click
-// waits for the page, nothing more goes out except the release of a button already down.
-// Playwright sends all three parts of a click at once, and all three again if one fails. So each part waits for the
-// previous one to go out, even when the connection was cut. If that part failed, the rest must stay back.
+// Playwright sends all three parts of a click at once and retries the whole click if one part fails.
 import type { JsonObject } from '../../shared/channel.ts';
 
 const DOWN = /^(mousePressed|keyDown|rawKeyDown)$/;

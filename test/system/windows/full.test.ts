@@ -46,7 +46,6 @@ test('a click asks for it: the browser refuses, and the agent is told', LIMIT, a
   await refused(page, () => page.locator('#full').click());
   const { more } = await here.site.wait(name, 'got');
   assert.deepEqual(more, { heard: ['fullscreenerror'], full: false, can: true, error: 'TypeError: not granted' });
-  // An older name of the function.
   await refused(page, () => page.locator('#old').click(), 2);
   await page.close();
 });

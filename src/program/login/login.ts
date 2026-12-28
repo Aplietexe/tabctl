@@ -35,8 +35,7 @@ const LOOK_EVERY_MS = 100;
 const HELD_BACK_MS = 3_000;
 /** Many pages send a code by themselves when the last digit is there. */
 const SENDS_ITSELF_MS = 400;
-/** A busy browser can keep Enter back. */
-const ARRIVES_MS = 15_000;
+const ENTER_MS = 15_000;
 /** How long the page is looked for that Enter was pressed in. It may show a question now, and answer nothing. */
 const GONE_MS = 5_000;
 const TRIES = 6;
@@ -253,7 +252,7 @@ class SigningIn {
       if (!now) {
         if (await this.#isGone(place)) return sent;
         // It only took too long to answer. Whoever begins again now presses a second one behind the first.
-        if (isOnItsWay && Date.now() - sent < ARRIVES_MS) continue;
+        if (isOnItsWay && Date.now() - sent < ENTER_MS) continue;
         return false;
       }
       if (now.enters > enters || now.leaves > leaves) return sent;
@@ -263,7 +262,7 @@ class SigningIn {
       const mayGoByItself = last?.field === 'code' && (waited < SENDS_ITSELF_MS || this.#watch.waitsForServer);
       if ((mayGoByItself || now.isHeldBack) && waited < HELD_BACK_MS) continue;
       // Never a second one meanwhile: it could reach the page after this one.
-      if (isOnItsWay && Date.now() - sent < ARRIVES_MS) continue;
+      if (isOnItsWay && Date.now() - sent < ENTER_MS) continue;
       // The page gets no keys now. It still asks then, and that is said. To see it takes as long as after an Enter.
       if (isOnItsWay) return Date.now();
       if (presses++ === 3) return sent;

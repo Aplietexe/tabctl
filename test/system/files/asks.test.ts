@@ -1,4 +1,3 @@
-// Chrome is set to ask the person where to save each download.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { download, LIMIT, oneWorld } from './start.ts';

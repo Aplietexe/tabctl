@@ -38,10 +38,9 @@ Object.assign(globalThis, {
   },
 });
 
-// By name: the compiler knows the browser's functions only in the extension.
-const its = <T>(file: string): Promise<T> => import(new URL(`../../../extension/${file}`, import.meta.url).href);
-const agent = await its<{ create(): Promise<{ tab: number }>; all(): Promise<{ id: number }[]> }>('tabs.ts');
-const windows = await its<{ closeWhenEmpty(): Promise<void> }>('windows.ts');
+const extension = <T>(file: string): Promise<T> => import(new URL(`../../../extension/${file}`, import.meta.url).href);
+const agent = await extension<{ create(): Promise<{ tab: number }>; all(): Promise<{ id: number }[]> }>('tabs.ts');
+const windows = await extension<{ closeWhenEmpty(): Promise<void> }>('windows.ts');
 
 beforeEach(() => {
   opened.length = 0;

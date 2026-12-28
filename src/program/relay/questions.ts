@@ -96,7 +96,7 @@ export class Questions {
       const seen = this.#files.get(tab) ?? new Set<number>();
       if (seen.has(timestamp)) return;
       this.#files.set(tab, seen.add(timestamp));
-      // A popup can ask before it has a connection. A personal tab where the script only reads is the person's.
+      // A popup can ask before it has a connection.
       if (acts !== false) this.#report({ on: 'asks', tab, what: 'file without a click', refused: true });
       return;
     }

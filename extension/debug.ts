@@ -10,7 +10,6 @@ import { isMac, sizeOf } from './sizes.ts';
 import * as stops from './stops.ts';
 import { agentsWindow, isShowing, showOnce } from './windows.ts';
 
-/** A tab belongs to the agents or is held for what a script does there (src/program/relay/use.ts). */
 type Hold = 'agents' | Does;
 const held = new Map<number, Hold>();
 const askedAt = new Map<number, number>();

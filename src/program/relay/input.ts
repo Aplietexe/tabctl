@@ -37,8 +37,7 @@ const PASSES_MS = 30;
  * question before each key a text would take a frame for each of its letters.
  */
 const GOES_ON_MS = 100;
-/** How long to look for a frame that may have moved during a drag. */
-const MOVED_MS = 300;
+const DRAG_FRAME_MS = 300;
 
 /** A button of the mouse is down. */
 const isHeld = ({ buttons }: JsonObject): boolean => typeof buttons === 'number' && buttons > 0;
@@ -212,7 +211,7 @@ export class Input {
         };
         return { ...alone, keeps };
       }
-      const now = await within(MOVED_MS, nowOf(line, down.way));
+      const now = await within(DRAG_FRAME_MS, nowOf(line, down.way));
       const { child: inner, x, y } = along(now ?? down.way, at);
       // Kept for the next one: that can come at a moment when the page takes too long to say it.
       const keeps = isOver ?? (now ? (): void => void this.#down.set(line, { ...down, way: now }) : undefined);
@@ -229,7 +228,6 @@ export class Input {
     return { ...alone, passes, keeps: () => this.#over.set(line, { way, world }) };
   }
 
-  /** Ends when the page has Enter. Ask again before sending it on a new connection. */
   async enter(line: Line, may: May): Promise<void> {
     let isPressed = false;
     const down = { ...ENTER, type: 'keyDown', text: '\r', unmodifiedText: '\r' };
