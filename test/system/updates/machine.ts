@@ -128,7 +128,7 @@ export class Machine {
   async killProgram(): Promise<void> {
     for (const { pid } of await this.programs()) await run('sudo', ['-n', 'kill', '-KILL', String(pid)]);
   }
-  async killEverything(): Promise<void> {
+  async turnOff(): Promise<void> {
     await until(
       `everything of ${this.user} to end`,
       async () => (await run('sudo', ['-n', 'pkill', '-KILL', '-u', this.user])).code !== 0,
@@ -136,13 +136,12 @@ export class Machine {
     );
     this.#cdp?.close();
     this.#witness = undefined;
+    if ((await run('mountpoint', ['-q', this.home])).code === 0) await detach(this.home);
   }
 
   /** `from`: what the computer finds on its disk when it starts. */
   async startWith(from: string): Promise<void> {
-    await this.killEverything();
-    if ((await run('mountpoint', ['-q', this.home])).code === 0)
-      await until(`${this.home} to be free`, () => detach(this.home).then(() => true), 40_000);
+    await this.turnOff();
     await sudo('mv', '-f', from, this.disk);
     await attach(this.disk, this.home);
   }

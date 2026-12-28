@@ -63,8 +63,7 @@ export class Pair {
   }
 
   async #makeMachine(one: Machine): Promise<void> {
-    await one.killEverything();
-    await run('sudo', ['-n', 'umount', '-l', one.home]);
+    await one.turnOff();
     await newPerson(one.user);
     await newDisk(one.disk, one.home, 'ext4', 2000, one.user);
     const { version } = process.versions.node === NODE.version ? NODE : { version: '' };
@@ -121,8 +120,7 @@ export class Pair {
   async remove(): Promise<void> {
     await this.#closeAgents();
     for (const one of this.machines) {
-      await one.killEverything();
-      await run('sudo', ['-n', 'umount', '-l', one.home]);
+      await one.turnOff();
       await forget({ name: one.user, home: one.home, does: (script) => one.does(script) });
     }
   }

@@ -225,6 +225,6 @@ try {
   }
 } finally {
   server.close();
-  await sudo('umount', '-R', store).catch(console.error);
+  await detach(store);
   await sudo('rm', '-rf', work);
 }

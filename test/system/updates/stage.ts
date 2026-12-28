@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import type { BrowserKind } from '../../../src/shared/names.ts';
-import { newStore } from '../disks.ts';
-import { run, sudo } from '../person.ts';
+import { detach, newStore } from '../disks.ts';
+import { sudo } from '../person.ts';
 import type { World } from './machine.ts';
 import { Pair, startSsh } from './pair.ts';
 import { startSite } from './site.ts';
@@ -63,9 +63,10 @@ export class Stage {
 
   async close(): Promise<void> {
     this.site.close();
-    await Promise.all(this.pairs.map((pair) => pair.remove().catch(console.error)));
+    const removed = await Promise.allSettled(this.pairs.map((pair) => pair.remove()));
     await this.#ssh.stop();
-    await run('sudo', ['-n', 'umount', '-R', this.#world.store]);
+    for (const result of removed) if (result.status === 'rejected') throw result.reason;
+    await detach(this.#world.store);
     await sudo('rm', '-rf', this.#work);
   }
 }

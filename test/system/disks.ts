@@ -2,6 +2,7 @@
 // its power was cut: what a program wrote and did not make sure of is missing.
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { until } from '../end-to-end/support/wait.ts';
 import { sudo } from './person.ts';
 
 export const KINDS = ['ext4', 'xfs', 'btrfs'] as const;
@@ -34,7 +35,9 @@ export async function attach(file: string, at: string): Promise<void> {
   await sudo('mount', '-o', `loop${same}`, file, at);
 }
 
-export const detach = (at: string): Promise<string> => sudo('umount', at);
+export async function detach(at: string): Promise<void> {
+  await until(`${at} to be free`, () => sudo('umount', '-R', at).then(() => true), 40_000);
+}
 
 /** A place where a copy of a file takes no time and is of one single moment, whatever is written to it meanwhile. */
 export async function newStore(folder: string, owner: string): Promise<string> {
