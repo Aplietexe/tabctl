@@ -2,7 +2,7 @@
 // Of the person's tabs only the mark is kept, never an address.
 import { appeared } from './tabs-arrive.ts';
 import { SECOND, type TabId, type Time } from './names.ts';
-import { whereItWas } from './tabs-secret.ts';
+import { restoredAddress, whereItWas } from './tabs-secret.ts';
 import { wakeAt } from './tabs-time.ts';
 import { begin } from './tabs-turn.ts';
 import { blank } from './tabs-use.ts';
@@ -196,7 +196,7 @@ export function start(
       if (there.has(line.tab)) turn.open.set(line.tab, { ...blank, of: 'person', address: '', user, secret: true });
     } else {
       const { tab, idle, secret, since = now } = line;
-      const address = (same ? there.get(tab)?.address : undefined) ?? line.address;
+      const address = restoredAddress(line, same ? there.get(tab)?.address : undefined);
       const user = { is: 'nobody', since: Math.min(since, now) } as const;
       if (same && there.has(tab)) turn.open.set(tab, { ...blank, of: 'agents', address, user, idle, secret });
       else {

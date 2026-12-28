@@ -1,7 +1,7 @@
 // How tabs come to be known: made for a script, opened by a page, or brought back by the browser after a restart.
 import { type JobId, MINUTE, SECOND, type TabId } from './names.ts';
 import { CLOSED, discard, failed, removed } from './tabs-life.ts';
-import { asSecret, BLANK, siteOf } from './tabs-secret.ts';
+import { asSecret, BLANK, restoredAddress, siteOf } from './tabs-secret.ts';
 import { change, connect, type Turn } from './tabs-turn.ts';
 import { blank, UNUSED } from './tabs-use.ts';
 import type { Event, Gone, Next, Owner, Purpose, Tab } from './tabs.ts';
@@ -94,7 +94,7 @@ export function popup(turn: Turn, event: Event<'popup'>): void {
   const since = turn.now;
   const user = job === undefined ? ({ is: 'nobody', since } as const) : ({ is: 'job', job, since } as const);
   const seen = turn.open.get(id);
-  const known = seen && secret ? asSecret(seen) : seen;
+  const known = seen && secret ? asSecret({ ...seen, address: seen.address || address }) : seen;
   if (known) turn.open.set(id, known);
   const mine = { ...blank, of: from.of, address, user, secret };
   // The person's own business, but for the mark.
@@ -134,6 +134,8 @@ export function appeared(turn: Turn, { tab: id, address, agents }: Event<'appear
   const found = lostJustNow(turn, id, address) ?? (site && site !== address && lostJustNow(turn, id, site, true));
   if (!found) return;
   const { tab: old, gone, how } = found;
+  // Several pages can fit one saved site. Keep the others private too, without changing where the old name leads.
+  if (hasCopy(how.next)) return adopt(turn, id, { address: site, idle: UNUSED, secret: true }, false);
   // Reopening just the site does not replace a page that the browser brought back at a different address.
   const copy = how.next.is !== 'none' && gone.address === address;
   adopt(turn, id, { address: gone.address, idle: how.idle, secret: how.secret }, copy);
@@ -155,7 +157,7 @@ function adopt(turn: Turn, id: TabId, its: Pick<Tab, 'address' | 'idle' | 'secre
   const since = leftover && idle !== 'never' ? turn.now + LEFTOVER - idle : turn.now;
   // A script can have it already, by the number that the person or `tabs()` gave.
   const had = turn.open.get(id);
-  const address = (had && whereItIs(had)) || its.address;
+  const address = restoredAddress(its, had && whereItIs(had));
   const secret = had?.secret || its.secret;
   const user = { is: 'nobody', since } as const;
   turn.open.set(id, { ...blank, user, ...had, of: 'agents', address, meanwhile: undefined, idle, secret });
@@ -174,5 +176,9 @@ function lostJustNow(turn: Turn, id: TabId, address: string, secretOnly = false)
       ({ gone, how }) => gone.address === address && (!secretOnly || how.secret) && turn.now < gone.at + COMING_BACK,
     )
     .toSorted((a, b) => b.gone.at - a.gone.at || +(b.tab === id) - +(a.tab === id) || a.tab - b.tab);
-  return lost.find(({ how }) => how.next.is === 'none') ?? lost.find(({ how }) => !hasCopy(how.next));
+  return (
+    lost.find(({ how }) => how.next.is === 'none') ??
+    lost.find(({ how }) => !hasCopy(how.next)) ??
+    (secretOnly ? lost[0] : undefined)
+  );
 }

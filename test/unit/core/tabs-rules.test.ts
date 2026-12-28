@@ -339,6 +339,18 @@ void describe('windows that pages open', () => {
     assert.doesNotMatch(write(core.state), /KEY/);
   });
 
+  void test('a secret popup can be announced after a script asked for its number and the opener was released', () => {
+    const core = new Core().begins(a, b);
+    core.wants(0, a, 1, 1);
+    core.connects(0, 1);
+    core.at(0, { on: 'marked secret', tab: id(1) });
+    core.wants(0, b, 2, 2);
+    core.over(0, a);
+    core.at(0, { on: 'popup', tab: id(2), opener: id(1), address: 'https://site/private' });
+    const why = { is: 'closed', tab: 2, by: 'person', address: 'https://site/' };
+    assert.deepEqual(core.at(0, { on: 'removed', tab: id(2) }), [{ do: 'refuse', ask: 2, why }]);
+  });
+
   void test('of a secret tab that is gone only the site is told, also by the next program', () => {
     const core = new Core().begins(a);
     for (const tab of [1, 2]) {
@@ -436,13 +448,27 @@ void describe('after the program ended', () => {
       { on: 'appeared', ...agents(50, privatePage), agents: false },
       { on: 'appeared', ...agents(51, 'https://site/1') },
       { on: 'appeared', ...agents(53, privatePage) },
+      { on: 'appeared', ...agents(54, 'https://site/other-private') },
     );
     assert.equal(next.state.open.has(id(50)), false);
     assert.equal(next.state.open.get(id(51))?.secret, false);
     assert.equal(next.state.open.get(id(53))?.secret, true);
-    assert.ok(!write(next.state).includes('private'));
+    assert.equal(next.state.open.get(id(54))?.secret, true);
+    const saved = write(next.state);
+    assert.doesNotMatch(saved, /private/);
+    const updated = new Core(saved, [agents(53, privatePage)], 2 * SECOND);
+    assert.doesNotMatch(write(updated.state), /private/);
     const why = { is: 'reopened', tab: 3, now: 53, because: 'restart', idle: 2 * HOUR, address: 'https://site/' };
     assert.deepEqual(next.wants(SECOND, a, 3, 7), [{ do: 'refuse', ask: 7, why }]);
+  });
+
+  void test('a script found the restored popup before the browser announced it', () => {
+    const next = restartWithPopup();
+    next.wants(SECOND, a, 53, 7);
+    next.connects(SECOND, 53, privatePage);
+    next.at(SECOND, { on: 'appeared', ...agents(53, privatePage) });
+    assert.equal(next.state.open.get(id(53))?.secret, true);
+    assert.doesNotMatch(write(next.state), /private/);
   });
 
   void test('reopening the site does not make the restored private page a spare copy', () => {

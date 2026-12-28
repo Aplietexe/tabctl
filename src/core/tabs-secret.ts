@@ -15,6 +15,12 @@ export const asSecret = (tab: Tab): Tab => ({
   meanwhile: tab.meanwhile === undefined ? undefined : siteOf(tab.meanwhile),
 });
 
+/** The browser can give back an address with more in it than we kept before the restart. */
+export function restoredAddress(saved: Pick<Tab, 'address' | 'secret'>, seen: string | undefined): string {
+  if (!seen || seen === saved.address) return saved.address;
+  return saved.secret ? siteOf(seen) : seen;
+}
+
 /** Where it was, for whoever asks for it. */
 export const whereItWas = ({ address, secret }: Pick<Gone, 'address' | 'secret'>): string =>
   secret ? siteOf(address) : address;
