@@ -1,5 +1,4 @@
-// Requests of a tab that the program answers in place of the browser. The browser has one switch for everyone who wants to
-// see requests, so what Playwright wants of them, for a script's `route`, and what tabctl wants are said to it together.
+// Chrome has one interception setting per session. Playwright's routes and tabctl's pastWarning hosts share it.
 import type { JsonObject } from '../../shared/channel.ts';
 import { isObject, objectIn, textIn } from '../messages.ts';
 import { type Asked, fetchPast } from './past.ts';
@@ -10,40 +9,54 @@ interface Outside {
   setUp(method: string, params: JsonObject): Promise<JsonObject>;
   sessions(): readonly Child[];
   languages(): Promise<string>;
+  sync(): Promise<null>;
 }
 interface Host {
   readonly secure: boolean;
   readonly over: AbortController;
 }
-interface Paused {
-  readonly id: string;
-  readonly child: Child;
-  readonly asked: Asked;
-  readonly host: Host;
+interface Routes {
+  readonly params: JsonObject;
+  readonly pending: Map<string, { readonly network: string; readonly local: Asked | null }>;
 }
 
 export class Fetched {
   readonly #outside: Outside;
-  readonly #theirs = new Map<Child, JsonObject>();
+  readonly #theirs = new Map<Child, Routes>();
   readonly #hosts = new Map<string, Host>();
-  readonly #withPlaywright = new Map<string, Paused>();
 
   constructor(outside: Outside) {
     this.#outside = outside;
   }
 
-  send(method: string, params: JsonObject, child: Child): Promise<JsonObject> {
-    if (method === 'Fetch.enable' || method === 'Fetch.disable') {
-      if (method === 'Fetch.enable') this.#theirs.set(child, params);
-      else this.#theirs.delete(child);
+  async send(method: string, params: JsonObject, child: Child): Promise<JsonObject> {
+    const pending = this.#theirs.get(child)?.pending;
+    if (method === 'Fetch.enable') {
+      this.#theirs.set(child, { params, pending: pending ?? new Map() });
       return this.#say(child);
     }
+    // Chrome can announce a cancellation after the page got AbortError. Playwright may continue the request
+    // before disabling interception. Drain those events before the program itself could send anything.
+    if (pending?.size && this.#hosts.size && (method === 'Fetch.continueRequest' || method === 'Fetch.disable')) {
+      await this.#outside.sync();
+      if (this.#theirs.get(child)?.pending !== pending) return {};
+    }
+    if (method === 'Fetch.disable') {
+      this.#theirs.delete(child);
+      // Playwright can stop routing before Network announces the request.
+      for (const [requestId, paused] of pending ?? [])
+        void this.#continue(child, { requestId }, paused.local).catch(() => {});
+      return this.#say(child);
+    }
+    if (method !== 'Fetch.continueRequest' && method !== 'Fetch.fulfillRequest' && method !== 'Fetch.failRequest')
+      return this.#outside.cdp(method, params, child);
     const id = textIn(params, 'requestId');
-    const paused = this.#withPlaywright.get(id);
-    this.#withPlaywright.delete(id);
-    if (!paused || method !== 'Fetch.continueRequest') return this.#outside.cdp(method, params, child);
-    // It would go on to a server that the browser does not go to.
-    return this.#answer({ ...paused, asked: changed(paused.asked, params) });
+    const paused = pending?.get(id);
+    if (!pending || !paused) throw Error('This request is no longer paused.');
+    pending.delete(id);
+    return method === 'Fetch.continueRequest'
+      ? this.#continue(child, params, paused.local)
+      : this.#outside.cdp(method, params, child);
   }
 
   async past(address: string): Promise<() => Promise<void>> {
@@ -69,18 +82,33 @@ export class Fetched {
     if (this.#hosts.size) void this.#say(child).catch(() => {});
   }
 
-  hear(params: JsonObject, child: Child): boolean {
+  disconnected(): void {
+    for (const [child, routes] of this.#theirs) {
+      if (child === null) routes.pending.clear();
+      else this.#theirs.delete(child);
+    }
+  }
+
+  hear(method: string, params: JsonObject, child: Child): boolean {
+    if (method === 'Target.detachedFromTarget') this.#theirs.delete(textIn(params, 'sessionId'));
+    if (method === 'Network.loadingFailed') {
+      const network = textIn(params, 'requestId');
+      const pending = this.#theirs.get(child)?.pending;
+      if (!pending) return false;
+      for (const [id, paused] of pending) if (paused.network === network) pending.delete(id);
+    }
+    if (method !== 'Fetch.requestPaused') return false;
     const request = objectIn(params, 'request');
     const url = textIn(request, 'url');
-    const host = this.#hosts.get(URL.parse(url)?.host ?? '');
-    if (!host) return false;
-    const paused = { id: textIn(params, 'requestId'), child, host, asked: askedIn(request, url) };
-    if (this.#theirs.has(child)) {
-      this.#withPlaywright.set(paused.id, paused);
+    const local = this.isPast(url) ? askedIn(request, url) : null;
+    const requestId = textIn(params, 'requestId');
+    const routes = this.#theirs.get(child);
+    if (routes) {
+      routes.pending.set(requestId, { network: textIn(params, 'networkId'), local });
       return false;
     }
     // the tab can be gone already
-    void this.#answer(paused).catch(() => {});
+    void this.#continue(child, { requestId }, local).catch(() => {});
     return true;
   }
 
@@ -88,7 +116,7 @@ export class Fetched {
     await Promise.all(this.#outside.sessions().map((child) => this.#say(child)));
   }
   #say(child: Child): Promise<JsonObject> {
-    const theirs = this.#theirs.get(child);
+    const theirs = this.#theirs.get(child)?.params;
     const ours = [...this.#hosts.keys()].map((host) => ({ urlPattern: `*://${host}/*` }));
     const wanted = theirs?.['patterns'];
     // without patterns the browser takes it for all requests
@@ -97,7 +125,11 @@ export class Fetched {
     return child === null ? this.#outside.setUp(method, params) : this.#outside.cdp(method, params, child);
   }
 
-  async #answer({ id: requestId, child, asked, host }: Paused): Promise<JsonObject> {
+  async #continue(child: Child, params: JsonObject, local: Asked | null): Promise<JsonObject> {
+    const asked = local && changed(local, params);
+    const host = asked && this.#hosts.get(URL.parse(asked.url)?.host ?? '');
+    if (!asked || !host) return this.#outside.cdp('Fetch.continueRequest', params, child);
+    const requestId = textIn(params, 'requestId');
     // The browser tries https first, also where the agent wants to do without.
     const url = host.secure ? asked.url : asked.url.replace(/^https:/, 'http:');
     try {

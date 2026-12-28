@@ -1,7 +1,7 @@
 // A request for a personal certificate can wait in a Chrome dialog before the request leaves the browser.
 // Check the server when that happens, then cancel the request and report the refusal.
 import type { TabId } from '../src/shared/names.ts';
-import { isUsed } from './debug.ts';
+import { isRead, isUsed } from './debug.ts';
 import { tell } from './port.ts';
 import { type At, send } from './send.ts';
 import { takeBack } from './focus.ts';
@@ -22,7 +22,7 @@ type Load = {
 };
 type Queue = { first: Load; readonly others: Map<Load, Paused> };
 type Refusal = { readonly told: Set<Tab> };
-type Routes = Map<string, string | undefined>;
+type Routes = Map<string, string>;
 type Tab = {
   readonly id: TabId;
   readonly waiting: Map<string, Load | null>;
@@ -42,12 +42,13 @@ function ended(tab: Tab): void {
 
 export function use(id: number): void {
   const before = tabs.get(id);
+  if (before && isUsed(id)) return;
   if (before) {
     ended(before);
     for (const request of before.waiting.keys()) finish(before, request, 'try next');
     tabs.delete(id);
   }
-  if (isUsed(id)) tabs.set(id, { id: id as TabId, waiting: new Map(), routes: new Map() });
+  if (isRead(id)) tabs.set(id, { id: id as TabId, waiting: new Map(), routes: new Map() });
 }
 
 export function detached(id: number, session: string): void {
@@ -176,7 +177,7 @@ function begin(tab: Tab, id: string, url: string, session: string | undefined): 
   if (before) finish(tab, id, 'try next');
   const load: Load = { tab, id, origin, session, announced: false };
   tab.waiting.set(id, load);
-  watch(load);
+  if (isUsed(tab.id)) watch(load);
   return load;
 }
 
@@ -185,8 +186,8 @@ function stopTimer(load: Load): void {
   delete load.timer;
 }
 
-/** A script can answer a request itself. Only when it continues the request does the browser contact the site. */
 export function paused(id: number, at: At, params: object, ours: boolean): boolean {
+  if (ours && !isUsed(id)) return false;
   const { requestId, networkId, request } = params as {
     requestId: string;
     networkId?: string;
@@ -197,11 +198,11 @@ export function paused(id: number, at: At, params: object, ours: boolean): boole
     tab && networkId && request.url.startsWith('https:') ? begin(tab, networkId, request.url, at.sessionId) : undefined;
   if (load) load.session = at.sessionId;
   if (ours) void proceed(at, { requestId }, load).catch(() => {});
-  else if (tab) {
-    if (load) stopTimer(load);
-    const routes: Routes = tab.routes.get(at.sessionId) ?? new Map();
-    routes.set(requestId, networkId);
-    tab.routes.set(at.sessionId, routes);
+  else if (load) {
+    stopTimer(load);
+    const routes: Routes = load.tab.routes.get(at.sessionId) ?? new Map();
+    routes.set(requestId, load.id);
+    load.tab.routes.set(at.sessionId, routes);
   }
   return ours;
 }
@@ -213,18 +214,13 @@ export function routed(at: At, method: string, params: object): Promise<object |
   const network = routes?.get(requestId);
   routes?.delete(requestId);
   const load = network && tab?.waiting.get(network);
+  if (load && !isUsed(load.tab.id)) {
+    forget(load);
+    return send(at, method, params);
+  }
   if (method !== 'Fetch.continueRequest' || !load) return send(at, method, params);
   const next = url?.startsWith('https:') ? begin(load.tab, load.id, url, at.sessionId) : load;
   return proceed(at, params, next);
-}
-
-export function releaseRoutes(at: At): void {
-  const tab = tabs.get(at.tabId ?? -1);
-  if (!tab) return;
-  const routes = tab.routes.get(at.sessionId);
-  if (!routes) return;
-  for (const requestId of routes.keys()) void routed(at, 'Fetch.continueRequest', { requestId }).catch(() => {});
-  tab.routes.delete(at.sessionId);
 }
 
 function proceed(at: At, params: object, load?: Load): Promise<object | undefined> {

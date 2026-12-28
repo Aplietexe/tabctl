@@ -112,6 +112,7 @@ export class Line {
       setUp: (method, params) => this.#setup.send(method, params, this.#straight),
       sessions: () => [null, ...this.#frames.sessions()],
       languages: () => outside.languages(),
+      sync: () => outside.channel.ask('sync', {}),
     });
     this.use = new Use(owner, does, () => this.#nowUsed());
     this.#own.start(null, this.use.acts);
@@ -358,7 +359,7 @@ export class Line {
     const { method, params, child } = heard;
     // ours: Playwright learns of worlds from worlds.ts
     if (method.startsWith('Runtime.executionContext')) return;
-    if (method === 'Fetch.requestPaused' && this.#fetched.hear(params, child)) return;
+    if (this.#fetched.hear(method, params, child)) return;
     if (method === 'Page.screencastFrame' && this.#setup.get('Page.startScreencast') === TINY) {
       const { sessionId = null } = params;
       void this.cdp('Page.screencastFrameAck', { sessionId }).catch(() => {});
@@ -464,6 +465,7 @@ export class Line {
   async #restore(): Promise<void> {
     // what came so far is still from the connection before
     if (this.#life.is === 'returning') this.#life.later = [];
+    this.#fetched.disconnected();
     for (const child of this.#unknown.keys()) this.#known(child);
     await this.#attach();
     this.#own.start(null, this.use.acts);

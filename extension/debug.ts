@@ -18,13 +18,14 @@ export const stillAsks = (tab: number, heardThrough: number): boolean => (askedA
 const listeners: ((used: readonly number[]) => void)[] = [];
 export const onUsed = (listener: (used: readonly number[]) => void): void => void listeners.push(listener);
 function hold(tab: number, as: Hold | null): void {
-  const before = isUsed(tab);
+  const wasUsed = isUsed(tab);
+  const previous = held.get(tab);
   if (as) held.set(tab, as);
   else if (!held.delete(tab)) return;
   if (!as) certificateSessions.delete(tab);
   else if (!certificateSessions.has(tab)) certificateSessions.set(tab, new Set(['']));
-  if (isUsed(tab) !== before) {
-    certificates.use(tab);
+  if (as !== previous) certificates.use(tab);
+  if (isUsed(tab) !== wasUsed) {
     for (const session of certificateSessions.get(tab) ?? []) intercept(tab, session);
   }
   const used = [...held.keys()].filter(isUsed);
@@ -211,10 +212,7 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
     return certificates.routed(at, method, params);
   if (method === 'Fetch.disable') {
     certificateSessions.get(tab)?.add(session ?? '');
-    if (isUsed(tab)) {
-      certificates.releaseRoutes(at);
-      return send(at, 'Fetch.enable', CERTIFICATES);
-    }
+    if (isUsed(tab)) return send(at, 'Fetch.enable', CERTIFICATES);
   }
   const reply = send(at, method, params, heardThrough);
   if (method === 'Page.printToPDF') return printed(reply);
@@ -291,13 +289,11 @@ export function listen(adopted: (tab: number) => void): void {
       certificates.detached(source.tabId, sessionId);
     }
     if (stops.hears(source.tabId, source.sessionId, method, params)) return;
-    if (isUsed(source.tabId)) {
-      if (method === 'Fetch.requestPaused') {
-        const ours = certificateSessions.get(source.tabId)?.has(source.sessionId ?? '') ?? false;
-        if (certificates.paused(source.tabId, source, params ?? {}, ours)) return;
-      }
-      certificates.hears(source.tabId, source.sessionId, method, params);
+    if (method === 'Fetch.requestPaused') {
+      const ours = certificateSessions.get(source.tabId)?.has(source.sessionId ?? '') ?? false;
+      if (certificates.paused(source.tabId, source, params ?? {}, ours)) return;
     }
+    if (isUsed(source.tabId)) certificates.hears(source.tabId, source.sessionId, method, params);
     if (method === 'Network.requestWillBeSent') requests.hears(source.tabId, params ?? {});
     const event = tell({
       on: 'cdp',
