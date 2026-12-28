@@ -78,14 +78,18 @@ test('the window fits the page, on every page of the tab and in many tabs at onc
 test('a picture is as large as the page, and a size that a script chose is gone after it', LIMIT, async () => {
   const name = here.name();
   const page = await here.agent.open(here.site.url(`observe.html?page=${name}`));
-  const size = (): Promise<unknown> => page.evaluate('[innerWidth, innerHeight, outerWidth, outerHeight]');
-  const before = await size();
+  const size = (): Promise<number[]> => page.evaluate('[innerWidth, innerHeight, outerWidth, outerHeight]');
+  // Before its first paint Vivaldi can give the page an outer size of 0 by 0.
+  const before = await until('the page knows the size of its window', async () => {
+    const dimensions = await size();
+    return dimensions.every((n) => n > 0) && dimensions;
+  });
   const picture = await page.screenshot({ scale: 'css' });
-  assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], (before as number[]).slice(0, 2));
+  assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], before.slice(0, 2));
   await page.setViewportSize({ width: 390, height: 500 });
   // Something else comes to the front there meanwhile.
   await (await here.agent.open(here.site.url('still.html'))).close();
-  assert.deepEqual(((await size()) as number[]).slice(0, 2), [390, 500]);
+  assert.deepEqual((await size()).slice(0, 2), [390, 500]);
   await forgetSize(page);
   assert.deepEqual(await size(), before);
   await page.close();

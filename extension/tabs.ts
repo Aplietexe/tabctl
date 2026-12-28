@@ -4,7 +4,7 @@ import { complete } from './complete.ts';
 import { isUsed, tellOpening } from './debug.ts';
 import { tell } from './port.ts';
 import { isWaiting, take } from './waiting.ts';
-import { agentsWindow, isOurPage } from './windows.ts';
+import { agentsWindow, isOurPage, laidOut } from './windows.ts';
 
 const seen = (tab: chrome.tabs.Tab, agents: number | undefined): BrowserTab => ({
   id: (tab.id ?? chrome.tabs.TAB_ID_NONE) as TabId,
@@ -27,7 +27,9 @@ export async function create(): Promise<{ tab: TabId }> {
   const tab = await take();
   await complete(tab);
   // The browser unloads unused tabs to save memory, and what was typed there would vanish.
-  await chrome.tabs.update(tab, { autoDiscardable: false });
+  const made = await chrome.tabs.update(tab, { autoDiscardable: false });
+  // Vivaldi can finish loading a moved tab while its size is still 0 by 0.
+  if (!made?.width || !made.height) await laidOut(tab);
   return { tab: tab as TabId };
 }
 

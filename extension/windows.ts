@@ -113,11 +113,11 @@ const NO_SIZE_YET = 300;
  * In Vivaldi a tab that comes with the agents' window, or before that is laid out, keeps the wrong size, so that each of
  * its pages hears `resize`. On a busy computer it often never loads at all.
  */
-async function laidOut(): Promise<void> {
+export async function laidOut(tab?: number): Promise<void> {
   if (!(await isVivaldi())) return;
   for (const end = Date.now() + 5_000; Date.now() < end; await new Promise((next) => setTimeout(next, 20))) {
-    const [ours] = await chrome.tabs.query({ url: OUR_PAGE });
-    if (ours?.width && !(ours.width === NO_SIZE_YET && ours.height === NO_SIZE_YET)) return;
+    const page = tab === undefined ? (await chrome.tabs.query({ url: OUR_PAGE }))[0] : await chrome.tabs.get(tab);
+    if (page?.width && page.height && !(page.width === NO_SIZE_YET && page.height === NO_SIZE_YET)) return;
   }
 }
 
