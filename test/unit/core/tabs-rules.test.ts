@@ -373,6 +373,21 @@ void describe('windows that pages open', () => {
     assert.deepEqual(core.at(0, { on: 'removed', tab: id(2) }), [{ do: 'refuse', ask: 2, why }]);
   });
 
+  void test('learning which page opened a window just before quit does not make its old close a restart', () => {
+    const core = new Core().begins(a);
+    core.opens(0, a, 1);
+    const tab = id(2);
+    const address = 'https://site/2';
+    core.at(0, { on: 'suppressed', tab, kind: 'alert', says: 'private' }, { on: 'removed', tab });
+    core.time(61 * SECOND);
+    assert.doesNotMatch(JSON.stringify([...core.state.early]), /private/);
+    assert.deepEqual(core.at(62 * SECOND, { on: 'popup', tab, opener: id(1), address }), []);
+    core.at(63 * SECOND, { on: 'browser ended' });
+    const next = new Core(write(core.state), [], 64 * SECOND).begins(b);
+    const why = { is: 'closed', tab, address, by: 'person' };
+    assert.deepEqual(next.wants(65 * SECOND, b, 2, 8), [{ do: 'refuse', ask: 8, why }]);
+  });
+
   void test('a private popup identified after it closed stays private when the browser quits', () => {
     const core = new Core().begins(a, b);
     core.opens(0, a, 1);

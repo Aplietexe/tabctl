@@ -18,7 +18,7 @@ export function wanted(turn: Turn, { ask, job, tab: name }: Event<'wanted'>): vo
   const one: Waiting = { ask, job, since: turn.now };
   const gone = turn.gone.get(name);
   if (gone) return comeBack(turn, one, name, gone);
-  if (turn.early.get(name)?.removed) return refuse(turn, ask, { is: 'no such tab', tab: name });
+  if (turn.early.get(name)?.removedAt !== undefined) return refuse(turn, ask, { is: 'no such tab', tab: name });
   if (!turn.open.has(name)) {
     // One of the person's, or none at all. Connecting shows which.
     const user = { is: 'nobody', since: turn.now } as const;

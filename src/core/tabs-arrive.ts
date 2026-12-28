@@ -64,7 +64,7 @@ function add(turn: Turn, id: TabId, tab: Tab, isPopup = false): void {
   const { waiting = [] } = asked ?? {};
   const known = { ...tab, address, pageKey: early?.pageKey ?? tab.pageKey, question, untold, waiting };
   turn.open.set(id, known);
-  if (early?.removed) return removed(turn, id);
+  if (early?.removedAt !== undefined) return removed(turn, id, early.removedAt);
   connect(turn, id, isPopup ? { window: windowOf(known) } : {});
   for (const [other, { opener, address: at, pageKey }] of turn.early)
     if (opener === id) popup(turn, { on: 'popup', tab: other, opener, address: at ?? '', pageKey });
@@ -84,7 +84,7 @@ export function popup(turn: Turn, event: Event<'popup'>): void {
   if (!from) {
     if (gone) return;
     // Its opener may itself be a window that has not been announced yet.
-    const early = turn.early.get(id) ?? { untold: [], since: turn.now, removed: false };
+    const early = turn.early.get(id) ?? { untold: [], since: turn.now };
     return void turn.early.set(id, {
       ...early,
       opener,

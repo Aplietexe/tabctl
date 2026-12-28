@@ -256,7 +256,7 @@ export interface Early extends Questions {
   readonly since: Time;
   readonly address?: string | undefined;
   readonly opener?: TabId | undefined;
-  readonly removed: boolean;
+  readonly removedAt?: Time;
 }
 
 export interface Tabs {

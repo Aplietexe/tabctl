@@ -24,7 +24,7 @@ export function asked(turn: Turn, { tab: id, kind, says, heard }: Event<'asked'>
   if (turn.gone.has(id)) return tellOfGone(turn, factOf(id, question));
   // The extension only listens to tabs that agents use, so this is a window that one of their pages opened
   // and that has not been announced yet. If nobody answers, the page that opened it stands still too.
-  const early = turn.early.get(id) ?? { ...NOTHING_ASKED, since: turn.now, removed: false };
+  const early = turn.early.get(id) ?? { ...NOTHING_ASKED, since: turn.now };
   turn.early.set(id, { ...early, question: answered(turn, id, question, false) });
 }
 
@@ -51,7 +51,7 @@ export function suppressed(turn: Turn, { tab: id, kind, says }: Event<'suppresse
   if (tab) change(turn, id, { untold: [...tab.untold, fact] });
   else if (turn.gone.has(id)) tellOfGone(turn, fact);
   else {
-    const known = early ?? { ...NOTHING_ASKED, since: turn.now, removed: false };
+    const known = early ?? { ...NOTHING_ASKED, since: turn.now };
     turn.early.set(id, { ...known, untold: [...known.untold, fact] });
   }
 }

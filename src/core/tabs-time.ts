@@ -4,7 +4,7 @@ import { close, giveUp, letGo, notClosed, startLettingGo, stoodStill } from './t
 
 import { change, jobOf, refuse, type Turn } from './tabs-turn.ts';
 import { serve } from './tabs-use.ts';
-import type { Tab, Tabs } from './tabs.ts';
+import type { Early, Tab, Tabs } from './tabs.ts';
 
 /** How long a script waits for a tab that another one has. */
 const PATIENCE = 10 * SECOND;
@@ -21,6 +21,11 @@ const PROMPT = 10 * SECOND;
 const REMEMBERED = 7 * DAY;
 /** From the first word of a new window to its announcement. */
 const EARLY = MINUTE;
+
+const forgetAt = ({ since, removedAt, address, opener, question, untold }: Early): Time =>
+  removedAt !== undefined && address === undefined && opener === undefined && !question && !untold.length
+    ? removedAt + REMEMBERED
+    : since + EARLY;
 
 interface Plan {
   readonly at: Time;
@@ -66,7 +71,12 @@ export function sweep(turn: Turn): void {
     }
   for (const names of [turn.gone, turn.again])
     for (const [id, { at }] of names) if (at + REMEMBERED <= turn.now) names.delete(id);
-  for (const [id, { since }] of turn.early) if (since + EARLY <= turn.now) turn.early.delete(id);
+  for (const [id, early] of turn.early) {
+    if (forgetAt(early) > turn.now) continue;
+    const { removedAt } = early;
+    if (removedAt === undefined || removedAt + REMEMBERED <= turn.now) turn.early.delete(id);
+    else turn.early.set(id, { since: removedAt, removedAt, untold: [] });
+  }
 }
 
 function due(turn: Turn, id: TabId): Plan | undefined {
@@ -78,6 +88,6 @@ export function wakeAt({ open, gone, early, jobs }: Pick<Tabs, 'open' | 'gone' |
   let first = Infinity;
   for (const [id, tab] of open) for (const { at } of plansOf(id, tab, jobs.size > 0)) first = Math.min(first, at);
   for (const { at } of gone.values()) first = Math.min(first, at + REMEMBERED);
-  for (const { since } of early.values()) first = Math.min(first, since + EARLY);
+  for (const one of early.values()) first = Math.min(first, forgetAt(one));
   return first === Infinity ? undefined : first;
 }

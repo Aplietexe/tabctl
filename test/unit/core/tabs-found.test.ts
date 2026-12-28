@@ -50,6 +50,28 @@ const FOUND: Readonly<Record<string, readonly [Start, string]>> = {
     `a page opens a window; a window is announced; event; event; a page opens a window 9 0; the person closes a
      tab 15 0; event; event; a window is announced; event; a minute passes; event; it closes a tab 5 0`,
   ],
+  'a script closes a late window and asks for it after a restart': [
+    [1, false, false],
+    `a page opens a window; event; the person closes a tab 3 0; a window is announced; a page opens a window;
+     a page opens a window; event; a minute passes; event; it closes a tab 9 0; the browser quits and starts again;
+     a script begins; it wants a tab 0 2`,
+  ],
+  'a person answers a question after the script cancelled its close': [
+    [1, true, false],
+    `the person types something; it wants a tab 0 2; everything arrives; it closes a tab 1 0; everything arrives;
+     it ends; a page asks; the person answers; everything arrives; a script begins; it wants a tab 0 2`,
+  ],
+  'a question about leaving is answered before a separate close, but the answer arrives later': [
+    [1, false, true],
+    `a page asks 0 3; it listens for questions; a script begins; event; its listener answers; it closes a tab;
+     work; its page goes somewhere; it wants a tab 7 0`,
+  ],
+  'a personal window goes elsewhere and closes before a script can get it': [
+    [0, true, true],
+    `a script begins; a page opens a window 0 2; it wants a tab 0 14; it wants a tab; work 5 0;
+     the person goes somewhere 3 0; the person closes a tab 7 0; everything arrives; it opens a tab; work;
+     it wants a tab 0 1`,
+  ],
   'a window asks while it is let go of, and is announced much later': [
     [1, false, false],
     `it wants a tab 0 15; a page opens a window 0 1; the person closes a tab; a script begins; work; reply;

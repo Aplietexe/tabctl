@@ -93,7 +93,7 @@ export class Judge {
       for (const tab of this.tabs.values())
         // Nobody closed it: the browser was about to quit.
         if (tab.sawIt && now - tab.wentAt < 30 * SECOND) {
-          if (tab.why === 'person' && tab.wasMine) tab.why = undefined;
+          if (tab.why === 'person' && (tab.mine || tab.isCopy)) tab.why = undefined;
           if (tab.orWhy === 'person') tab.orWhy = 'restart';
         }
     if (event.on === 'wanted new') this.asks.set(event.ask, { job: event.job, tab: undefined, at: now });
@@ -108,8 +108,7 @@ export class Judge {
     if (event.on === 'connected' && event.attempt === tab.attempt) tab.connected = !tab.givenUp;
     if (event.on === 'cut' || event.on === 'removed') tab.connected = false;
     if (event.on === 'script closes') {
-      // One that is closed already stays as it was. But if that came long before its announcement, it is forgotten.
-      tab.scriptCloses = tab.why === undefined || !tab.wasMine;
+      tab.scriptCloses = tab.why === undefined;
       if (isLate(tab, now)) tab.closing = undefined;
     }
     if (event.on === 'not closed') {
@@ -185,10 +184,11 @@ export class Judge {
     }
 
     const isGone = event.on === 'not connected' && !event.exists;
+    if (isGone && !tab.mine && tab.itsAddress === undefined) delete tab.news;
     if (event.on === 'removed' || (isGone && (tab.mine || this.has.has(id)))) {
       this.opensAgain(id);
       if (tab.why === undefined && isLate(tab, now)) tab.orWhy = 'person';
-      if (tab.why === undefined) [tab.wentAt, tab.wasMine, tab.sawIt] = [now, tab.mine, true];
+      if (tab.why === undefined) [tab.wentAt, tab.sawIt] = [now, true];
       tab.why ??= tab.scriptCloses ? 'script' : tab.closing === undefined ? 'person' : 'idle';
     }
     if (event.on === 'popup') {
@@ -222,7 +222,7 @@ export class Judge {
   private saysWhere(id: TabId, said: string): void {
     const { address, itsAddress = address, secret } = this.tab(id);
     const itWas = [address, itsAddress].some((one) => said === siteOf(one) || (!secret && said === one));
-    must(itWas, 'told a wrong address', this.tab(id));
+    must(itWas, 'told a wrong address', { said, ...this.tab(id) });
   }
 
   private isSecretToo(id: TabId): void {
@@ -302,10 +302,8 @@ export class Judge {
       if (!this.browser.tabs.has(id) && tab.why === undefined) {
         tab.why = byUs !== 'person' || (same && known) ? byUs : 'restart';
         if (isLate(tab, now)) tab.orWhy = same && known ? 'person' : 'restart';
-        [tab.wentAt, tab.wasMine] = [now, tab.mine];
+        tab.wentAt = now;
       }
-      // It was closed before it was announced, and a minute later nobody remembered that.
-      if (tab.why === 'person' && !tab.wasMine) tab.orWhy = 'restart';
       // Of a person's tab only the secret mark survives an update. The next script has yet to see its address.
       if (!tab.mine && this.browser.tabs.has(id)) {
         tab.address = '';
@@ -326,7 +324,7 @@ export class Judge {
     switch (order.do) {
       case 'connect':
         // Of the person's tabs it keeps no record, so there it has to find out.
-        must(!this.tab(order.tab).mine || !this.isClosed(order.tab, now), 'a closed tab is connected again', order);
+        must(!this.tab(order.tab).mine || !this.tab(order.tab).why, 'a closed tab is connected again', order);
         return this.connects(this.tab(order.tab), order.attempt, now);
       case 'let go':
         [this.tab(order.tab).connected, this.tab(order.tab).letGo] = [false, now];
@@ -369,17 +367,12 @@ export class Judge {
     tab.givenUp = false;
   }
 
-  /** What is heard of a tab before the program knows whose it is, it remembers for a minute. */
-  private isClosed(id: TabId, now: number): boolean {
-    const { why, wasMine, wentAt } = this.tab(id);
-    return why !== undefined && (wasMine || now - wentAt < 60 * SECOND);
-  }
-
   /** It did not answer. A window of the person that stood still is left to them. */
   private givesUp(id: TabId, now: number): boolean {
     const tab = this.tab(id);
     const { connecting = now, window, answered } = tab;
     if (window && !tab.mine) this.has.delete(id);
+    tab.window = undefined;
     if (tab.wasCut === now) return true;
     if ((answered !== undefined || now - connecting < 5 * SECOND) && !window) return false;
     tab.givenUp = true;
@@ -403,10 +396,10 @@ export class Judge {
         now,
         ...tab,
       });
+      if (stuck || tab.fresh) tab.scriptCloses = true;
     }
     tab.closing = now;
-    // Both at the same moment, or it was closed so long before it was announced that nobody remembers.
-    if (tab.why === 'person') tab.orWhy = tab.window ? 'script' : 'idle';
+    if (tab.why === 'person') tab.orWhy = tab.scriptCloses ? 'script' : 'idle';
     if (tab.fresh) this.opensAgain(id);
   }
 
@@ -436,6 +429,7 @@ export class Judge {
     const cut = this.browser.events.some((m) => 'event' in m && m.is.on === 'detached' && m.is.tab === id);
     const letGo = this.browser.replies.length > 0;
     must(!page || page.attached || cut || letGo, 'a script gets a tab that is not connected', { asked, id });
+    tab.mine ||= tab.isCopy;
     tab.fresh = tab.givenUp = tab.isCopy = false;
     this.gets(id, asked.job, this.has.get(id)?.job === asked.job ? (this.has.get(id)?.since ?? now) : now);
     this.granted.push({ job: asked.job, tab: id });
@@ -454,7 +448,7 @@ export class Judge {
     must(this.jobs.has(job), 'a script that is over is refused for another reason', why);
     if (why.is === 'no new tab') return;
     must(why.tab === id, 'a refusal about another tab', { why, id });
-    const about = { why, now, ...this.tab(id) };
+    const about = { refusal: why, now, ...this.tab(id) };
     if (why.is === 'in use') {
       must(now - at >= 10 * SECOND, 'refused before 10 s', about);
       must(why.by !== job && this.jobs.has(why.by), 'the named job does not have the tab', about);

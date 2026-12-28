@@ -8,8 +8,6 @@ export interface Record_ {
   readonly ours: boolean;
   /** The program knows that it is the agents'. */
   mine: boolean;
-  /** It knew so when it was told that the tab is closed. */
-  wasMine: boolean;
   /** When a script last had it, or when it was made. */
   used: number;
   address: string;
@@ -65,7 +63,6 @@ export interface Record_ {
 export const record = (ours: boolean, address: string): Record_ => ({
   ours,
   mine: false,
-  wasMine: false,
   used: 0,
   address,
   keep: [2 * HOUR, 2 * HOUR],

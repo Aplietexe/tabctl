@@ -1,5 +1,5 @@
 // How a tab is connected, let go of, closed and lost.
-import { SECOND, type TabId } from './names.ts';
+import { SECOND, type TabId, type Time } from './names.ts';
 import { concluded, factOf } from './tabs-questions.ts';
 import { change, connect, jobOf, refuse, type Turn } from './tabs-turn.ts';
 import { blank, comeBack, tellAtEnd } from './tabs-use.ts';
@@ -48,7 +48,7 @@ function neverSeen(turn: Turn, id: TabId, tab: Tab): void {
   for (const { ask } of tab.waiting) refuse(turn, ask, { is: 'no such tab', tab: id });
   // If it asked something, it may be a window that is yet to be announced.
   const untold = leftOf(id, tab);
-  if (untold.length) turn.early.set(id, { untold, since: turn.now, removed: true });
+  if (untold.length) turn.early.set(id, { untold, since: turn.now, removedAt: turn.now });
 }
 
 const leftOf = (id: TabId, { question, untold }: Tab): readonly AskedFact[] =>
@@ -150,12 +150,12 @@ const QUITTING = 30 * SECOND;
 
 export const CLOSED = 'it was closed while it was being opened';
 
-export function removed(turn: Turn, id: TabId): void {
+export function removed(turn: Turn, id: TabId, at = turn.now): void {
   const tab = turn.open.get(id);
   if (!tab || !isKnown(tab)) {
     if (tab) neverSeen(turn, id, tab);
     const early = turn.early.get(id) ?? { untold: [], since: turn.now };
-    if (!turn.gone.has(id)) turn.early.set(id, { ...early, ...concluded(id, early), removed: true });
+    if (!turn.gone.has(id)) turn.early.set(id, { ...early, ...concluded(id, early), removedAt: early.removedAt ?? at });
     return;
   }
   const { untold } = concluded(id, tab);
@@ -163,13 +163,13 @@ export function removed(turn: Turn, id: TabId): void {
   turn.open.delete(id);
   // Without a script it may be a window that is yet to be announced, as somebody's.
   const left = tab.user.is === 'nobody' ? leftOf(id, tab) : [];
-  const gone = { ...goneFrom(turn, tab), ...(left.length ? { untold: left } : {}) };
+  const gone = { ...goneFrom(at, tab), ...(left.length ? { untold: left } : {}) };
   turn.gone.set(id, gone);
   if (tab.user.is === 'tabctl') failed(turn, tab.user.for, CLOSED);
   for (const one of tab.waiting) comeBack(turn, one, id, gone);
 }
 
-function goneFrom(turn: Turn, { of, address, pageKey, closing, idle, secret, user }: Tab): Gone {
+function goneFrom(at: Time, { of, address, pageKey, closing, idle, secret, user }: Tab): Gone {
   const job = user.is === 'job' ? user.job : undefined;
   const how: Gone['how'] =
     closing?.by === 'idle'
@@ -177,7 +177,7 @@ function goneFrom(turn: Turn, { of, address, pageKey, closing, idle, secret, use
       : closing
         ? { is: 'closed', by: 'script' }
         : { is: 'closed', by: 'person', idle };
-  return { of, address, pageKey, at: turn.now, job, secret, how };
+  return { of, address, pageKey, at, job, secret, how };
 }
 
 /** What outlives a tab that the browser closes because it quits. A script can say it a moment later. */
