@@ -124,6 +124,21 @@ async function open(path: string): Promise<At> {
 /** A form that was sent is at the server long before this. */
 const aMoment = (): Promise<void> => new Promise((done) => setTimeout(done, 1_000));
 
+test('a visible form waits for the browser to confirm the page', LIMIT, async (t) => {
+  const { page, name } = await open('/one');
+  const tab = here.agent.browser.tabOf(page);
+  assert.ok(tab);
+  const pending = await here.agent.test.host.when(
+    { tab, method: 'Page.getFrameTree', to: 'program' },
+    { does: 'delay', ms: 2_300, times: 4 },
+  );
+  t.after(() => pending.release());
+  const done = await here.login(page, { vault: inMemory(here) });
+  assert.equal(here.site.sent(name).length, 1, done.text);
+  assert.equal(done.error, undefined, done.text);
+  await page.close();
+});
+
 test('the form turns while two Enters are on their way: neither sends it', LIMIT, async () => {
   const { page, turn, caught } = await open('/one');
   let presses = 0;

@@ -144,7 +144,8 @@ class SigningIn {
       // Again at each look: a script may call login() while the page is still on its way there.
       if (this.#filled.size === 0) this.#choose(waited);
       this.#isKnown = !this.#login || (await this.#isVouched());
-      const seen = await this.#watch.look(this.#may);
+      const looked = await this.#watch.look(this.#may);
+      const seen = this.#isKnown ? looked : { ...looked, isSilent: true };
       const turn = turnIn(seen, this.#progress);
       if (turn && isReady(turn, seen, waited)) return turn;
       const end = turn || !this.#login ? undefined : outcome(seen, this.#progress, waited, this.#may);
