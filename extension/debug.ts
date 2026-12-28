@@ -231,10 +231,14 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
   if ('userGesture' in params && params['userGesture'] === true) await mayOpen(tab);
   if (isUsed(tab)) closesPrint(method, params);
   const at = session ? { tabId: tab, sessionId: session } : { tabId: tab };
-  if (method === 'Fetch.continueRequest') return certificates.continuing(at, params);
+  if (method === 'Fetch.continueRequest' || method === 'Fetch.fulfillRequest' || method === 'Fetch.failRequest')
+    return certificates.routed(at, method, params);
   if (method === 'Fetch.disable') {
     certificateSessions.get(tab)?.add(session ?? '');
-    if (isUsed(tab)) return send(at, 'Fetch.enable', CERTIFICATES);
+    if (isUsed(tab)) {
+      certificates.releaseRoutes(at);
+      return send(at, 'Fetch.enable', CERTIFICATES);
+    }
   }
   const goes = (): Promise<object | undefined> => send(at, method, params, give.heardThrough);
   const reply = method === 'Page.printToPDF' ? prints(tab, goes) : goes();

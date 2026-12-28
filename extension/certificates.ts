@@ -20,14 +20,15 @@ type Load = {
   readonly origin: string;
   session: string | undefined;
   announced: boolean;
-  route?: string;
   timer?: ReturnType<typeof setTimeout>;
 };
 type Queue = { first: Load; readonly others: Map<Load, Paused> };
 type Refusal = { readonly told: Set<Tab> };
+type Routes = Map<string, string | undefined>;
 type Tab = {
   readonly id: TabId;
   readonly waiting: Map<string, Load | null>;
+  readonly routes: Map<string | undefined, Routes>;
   ending?: Refusal;
 };
 const tabs = new Map<number, Tab>();
@@ -48,12 +49,13 @@ export function use(id: number): void {
     for (const request of before.waiting.keys()) finish(before, request, 'try next');
     tabs.delete(id);
   }
-  if (isUsed(id)) tabs.set(id, { id: id as TabId, waiting: new Map() });
+  if (isUsed(id)) tabs.set(id, { id: id as TabId, waiting: new Map(), routes: new Map() });
 }
 
 export function detached(id: number, session: string): void {
   const tab = tabs.get(id);
   if (!tab) return;
+  tab.routes.delete(session);
   for (const load of tab.waiting.values()) if (load?.session === session) finish(tab, load.id, 'try next');
 }
 
@@ -212,25 +214,34 @@ export function paused(id: number, at: At, params: object, ours: boolean): boole
     tab && networkId && request.url.startsWith('https:') ? begin(tab, networkId, request.url, at.sessionId) : undefined;
   if (load) load.session = at.sessionId;
   if (ours) void proceed(at, { requestId }, load).catch(() => {});
-  else if (load) {
-    stopTimer(load);
-    load.route = requestId;
+  else if (tab) {
+    if (load) stopTimer(load);
+    const routes: Routes = tab.routes.get(at.sessionId) ?? new Map();
+    routes.set(requestId, networkId);
+    tab.routes.set(at.sessionId, routes);
   }
   return ours;
 }
 
-export function continuing(at: At, params: object): Promise<object | undefined> {
+export function routed(at: At, method: string, params: object): Promise<object | undefined> {
   const { requestId, url } = params as { requestId: string; url?: string };
   const tab = tabs.get(at.tabId ?? -1);
-  if (tab) {
-    for (const load of tab.waiting.values()) {
-      if (!load || load.route !== requestId || load.session !== at.sessionId) continue;
-      delete load.route;
-      const next = url?.startsWith('https:') ? begin(tab, load.id, url, at.sessionId) : load;
-      return proceed(at, params, next);
-    }
-  }
-  return send(at, 'Fetch.continueRequest', params);
+  const routes = tab?.routes.get(at.sessionId);
+  const network = routes?.get(requestId);
+  routes?.delete(requestId);
+  const load = network && tab?.waiting.get(network);
+  if (method !== 'Fetch.continueRequest' || !load) return send(at, method, params);
+  const next = url?.startsWith('https:') ? begin(load.tab, load.id, url, at.sessionId) : load;
+  return proceed(at, params, next);
+}
+
+export function releaseRoutes(at: At): void {
+  const tab = tabs.get(at.tabId ?? -1);
+  if (!tab) return;
+  const routes = tab.routes.get(at.sessionId);
+  if (!routes) return;
+  for (const requestId of routes.keys()) void routed(at, 'Fetch.continueRequest', { requestId }).catch(() => {});
+  tab.routes.delete(at.sessionId);
 }
 
 function proceed(at: At, params: object, load?: Load): Promise<object | undefined> {
