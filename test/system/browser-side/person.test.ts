@@ -140,9 +140,10 @@ test("a page of an agent opens a window of its own, and the person's keeps the k
     onCreated.addListener(function once({ id }) {
       onCreated.removeListener(once);
       const isAgain = (window) => { globalThis.cameAgain ||= window === id; };
-      setTimeout(() => {
+      setTimeout(async () => {
         onFocusChanged.addListener(isAgain);
-        chrome.windows.update(id, { focused: true });
+        const window = await chrome.windows.update(id, { focused: true });
+        if (window.focused) isAgain(window.id);
       }, 1_000);
       setTimeout(() => onFocusChanged.removeListener(isAgain), 5_000);
     });
