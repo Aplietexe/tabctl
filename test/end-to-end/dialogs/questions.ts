@@ -1,10 +1,25 @@
 // alert, confirm and prompt, also of new windows that ask as they open. Nobody looks at the tab, so none may wait for
 // an answer.
-import { check, js, set } from '../support/checks.ts';
+import { check, js, set, type Test } from '../support/checks.ts';
 import { PATIENCE_MS } from '../../harness/patience.ts';
 import { AFTER, FILLER, goesOn, page, press } from '../support/site/kit.ts';
 
 const NEW = (id: string, code: string) => `<button id="${id}" onclick="${code}">${id}</button>`;
+
+/** Chrome can cancel a question it never announced. Check both the page's answer and what Chrome sent for that tab. */
+function cancelledEarly(t: Test, report: string): boolean {
+  const tab = Number(
+    /asked something as it opened.*The answer was Cancel.*\(in here\/chrome:(\d+)\)/.exec(report)?.[1],
+  );
+  if (!tab || !t.told('answer').some(({ data }) => data === false)) return false;
+  for (const { message } of t.bench.gate.log()) {
+    if (!('event' in message) || message.is.on !== 'cdp' || message.is.tab !== tab) continue;
+    if (message.is.method === 'Page.javascriptDialogOpening') return false;
+    if (message.is.method === 'Page.javascriptDialogClosed') return message.is.params['result'] === false;
+  }
+  return false;
+}
+
 export const questions = set('questions', {
   options: { atOnce: 3 },
   pages: {
@@ -50,12 +65,8 @@ export const questions = set('questions', {
         // by itself and shows nothing, also when a person clicks.
         const unseen = way === 'written' && t.kind === 'vivaldi';
         // One that the page writes itself has no address that could be opened again.
-        // Chrome can show its question before tabctl is there. Then nothing says any more what it was.
-        const other =
-          way === 'written'
-            ? /stood still.*It was closed|asked something as it opened.*The answer was Cancel/
-            : /opened again/;
-        const told = /Is order 12 yours\?/.test(r.told) || other.test(r.told);
+        const other = way === 'written' ? /stood still.*It was closed/ : /opened again/;
+        const told = /Is order 12 yours\?/.test(r.told) || other.test(r.told) || cancelledEarly(t, r.told);
         t.is(told || unseen, 'the question, or what became of it', r.told);
       }),
     ),
@@ -75,7 +86,9 @@ export const questions = set('questions', {
           'all went on',
           all.map((r) => r.text),
         );
-        const untold = all.filter((r) => !/Is order 12 yours\?|opened again/.test(r.told));
+        const untold = all.filter(
+          (r) => !/Is order 12 yours\?|opened again/.test(r.told) && !cancelledEarly(t, r.told),
+        );
         t.is(
           untold.length === 0,
           'all were told',
