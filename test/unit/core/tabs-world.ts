@@ -54,7 +54,8 @@ export class World {
     }));
     for (const { tab, address, agents } of seen) {
       this.judge.heard({ on: 'appeared', tab, address, agents }, this.now);
-      if (agents) this.judge.tab(tab).address = address;
+      const prior = this.judge.tab(tab);
+      if (prior.mine || prior.isCopy) prior.address = address;
     }
     const [state, orders] = this.core.start(this.core.read(this.saved), seen, this.now, this.run);
     this.state = state;

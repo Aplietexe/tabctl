@@ -110,6 +110,16 @@ const FOUND: Readonly<Record<string, readonly [Start, string]>> = {
     `a script begins; a page opens a window 0 5; the person closes a tab; it wants a tab; everything arrives;
      it marks a tab secret; the program is replaced; a script begins; the person closes a tab; it wants a tab; event`,
   ],
+  'a marked popup in the agents’ window was never announced before the update': [
+    [1, false, false],
+    `a page opens a window 0 1; event; it wants a tab; work; reply; it marks a tab secret 1 0;
+     the program is replaced; a script begins; the person closes a tab 1 0; it wants a tab; event`,
+  ],
+  'a blank tab left by an update is still known when the browser quits': [
+    [1, false, false],
+    `it opens a tab; work; event; the program is replaced; the browser quits and starts again;
+     a script begins; it wants a tab`,
+  ],
 };
 
 const orderOf = (text: string): Order =>
