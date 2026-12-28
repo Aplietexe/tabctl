@@ -9,6 +9,7 @@ import * as fullScreen from './full-screen.ts';
 import * as port from './port.ts';
 import * as requests from './requests.ts';
 import * as serverPassword from './server-password.ts';
+import { earlyPermissions } from './stops.ts';
 import * as tabs from './tabs.ts';
 import * as windows from './windows.ts';
 
@@ -101,6 +102,7 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
   cdp: async (give) => ((await focus.pressing(give.tab, give.params, () => debug.command(give))) ?? {}) as JsonObject,
   api,
   closedParts,
+  earlyPermissions: ({ tab }) => earlyPermissions(tab),
   reload: async () => {
     // The one on disk can be from before the browser was started again.
     await windows.remember();

@@ -53,6 +53,12 @@ export class Report {
     const value = end.how === 'finished' ? this.notesOf(script, [end.gave]) : [];
     const unused = script.blank && browser.tabOf(script.blank);
     const remaining = () => tabsOf(script.job).filter((tab) => tab !== unused);
+    const early = remaining().map(async (tab) => {
+      if (browser.does(tab) !== 'acts') return;
+      const possible = await within(READING, browser.call('earlyPermissions', { tab }));
+      for (const permission of possible ?? [])
+        script.tell({ about: 'window', tab: names(script).tab(tab), is: 'possible permission', permission });
+    });
     const pages = remaining().flatMap((tab) => browser.pageOf(tab) ?? []);
     // A page that prints stands still, and could not be read. Whoever stopped the script does not wait for a long PDF.
     const printed = (): Promise<unknown> => (isOver ? windowsOver(script) : within(READING, windowsOver(script)));
@@ -61,6 +67,7 @@ export class Report {
     // Its last click may have printed only now, or saved a file.
     await printed();
     await filesOver(script);
+    await Promise.all(early);
     await script.allFinished();
     const facts = this.#withoutSecret(script, [
       ...howItEnded(script, end, names(script)),

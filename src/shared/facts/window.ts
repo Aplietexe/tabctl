@@ -1,12 +1,14 @@
 // What would open a window of the browser or of the system. Nobody looks at the tab, so it would wait there for ever.
 import { Address, Exact, line, PageText } from '../answer.ts';
 import type { Draft, Name, Said } from '../answer.ts';
+import type { EarlyPermission } from '../channel.ts';
 import { withoutLogin } from '../login-in-address.ts';
 import type { Known } from './common.ts';
 
 export type WindowFact = { readonly about: 'window'; readonly tab: Name } & (
   | { readonly is: 'app'; readonly address: string }
   | { readonly is: 'permission'; readonly permission: Permission }
+  | { readonly is: 'possible permission'; readonly permission: EarlyPermission }
   /** `waits`: it could not be told no, and the window stays open. */
   | { readonly is: 'only a person'; readonly asks: ForPerson; readonly waits?: true }
   | { readonly is: 'printed'; readonly pdf: Known<{ readonly path: string }> }
@@ -83,6 +85,16 @@ export function sayWindow(fact: WindowFact): readonly Draft[] {
       return [
         line`The page in ${tab} asks for permission: ${fact.permission}. Nobody sees that question, so it waits. To allow it for this site from now on: await chrome('contentSettings.${fact.permission}.set', {primaryPattern: new URL(page.url()).origin + '/*', setting: 'allow'}). That does not answer this request, so then load the page again.`,
       ];
+    case 'possible permission': {
+      const paste = fact.permission === 'clipboard';
+      const what = paste ? 'read the clipboard' : 'use the camera or microphone';
+      const setting = paste
+        ? 'contentSettings.clipboard.set'
+        : 'contentSettings.camera.set or contentSettings.microphone.set';
+      return [
+        line`The page in ${tab} may have asked for permission to ${what} as it loaded. tabctl did not grant access or retry. Verify the site and what the task needs first. Only if authorized, use chrome() with ${setting} for that site, then reload the page to try again. The setting stays in effect until changed.`,
+      ];
+    }
     case 'only a person':
       return [
         fact.waits

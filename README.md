@@ -4,7 +4,7 @@ Claude Code, Codex and Antigravity use your signed-in Chrome profiles on any of 
 
 [SPEC.md](SPEC.md) says what it does, what always holds, what you may notice and what it cannot do.
 
-A page can ask a question before Chrome lets the agent see it. If Chrome already dismissed it, the agent gets the outcome and whatever Chrome reported. When a site needs a permission or a file, the answer explains how to try again. A step that requires a person, such as using a passkey, can fail while the rest of the job continues.
+If Chrome already dismissed a question, the agent gets the outcome and whatever Chrome reported. When a page asks for a file or permission as it opens, the answer explains how to try again. If tabctl can only tell that a permission request was possible, it says so. A step that requires a person, such as using a passkey, can fail while the rest of the job continues.
 
 ## Install
 

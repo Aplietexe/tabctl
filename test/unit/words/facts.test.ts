@@ -199,6 +199,7 @@ const each = (x: string): Record<Kind<Fact>, Fact> => {
     },
     'window: app': { about: 'window', is: 'app', tab, address: `zoommtg:${x}` },
     'window: permission': { about: 'window', is: 'permission', tab, permission: 'location' },
+    'window: possible permission': { about: 'window', is: 'possible permission', tab, permission: 'clipboard' },
     'window: only a person': { about: 'window', is: 'only a person', tab, asks: 'passkey' },
     'window: printed': { about: 'window', is: 'printed', tab, pdf: { known: { path: `/home/me/${x}.pdf` } } },
     'window: wants a file': { about: 'window', is: 'wants a file', tab },
@@ -404,6 +405,13 @@ test('a stalled popup is distinct from a known question, and its replacement can
   assert.match(opened(), /opened again in mac\/chrome:812.*may have happened twice/);
   assert.doesNotMatch(opened(), /question|Cancel/);
   assert.match(opened('net::ERR_FAILED'), /failed with "net::ERR_FAILED"/);
+});
+
+test('possible permissions say what is uncertain and how to recover', () => {
+  const early = (permission: 'clipboard' | 'media') =>
+    lines({ about: 'window', is: 'possible permission', tab, permission }).join();
+  assert.match(early('clipboard'), /may have asked.*clipboard.*contentSettings\.clipboard\.set.*reload/);
+  assert.match(early('media'), /may have asked.*camera or microphone.*contentSettings\.camera.*microphone.*reload/);
 });
 
 test('an early file request says how to handle the next one and reports only a known Cancel', () => {

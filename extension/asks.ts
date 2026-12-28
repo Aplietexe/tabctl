@@ -55,9 +55,7 @@ export const ASKS: Readonly<Record<string, Ask>> = {
 
 /** What stands in each document, under a name that no page knows. In the copy a file begins with that name. */
 export const inEach = (name: string): string =>
-  `const ${name} = (${String(inPage)})(${JSON.stringify(ASKS)}, '${name}');
-   if (window === top && ${name}.find() && location.protocol !== 'about:' && document.readyState === 'loading')
-     (function ${name}() { debugger; })()`;
+  `const ${name} = (${String(inPage)})(${JSON.stringify(ASKS)}, '${name}')`;
 
 /**
  * Only its text is used. It runs in each document before the first script of the page. After that it runs only while the
@@ -219,12 +217,16 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
 
   // All of it now: later the page could have changed what is used here.
   const found: Record<string, unknown> = own({});
+  const prototypes: Record<string, unknown> = own({});
   const kinds: Record<string, { readonly fields: readonly string[] | null; readonly click: boolean }> = own({});
   const hasAny = canAsk();
   if (hasAny)
     for (const [path, { fields, click = false }] of Object.entries(asks)) {
       let at: unknown = globalThis;
-      for (const step of path.split('.')) at = (at as Record<string, unknown> | undefined)?.[step];
+      for (const step of path.split('.')) {
+        if (step === 'readText' || step === 'getUserMedia') prototypes[step] = at;
+        at = (at as Record<string, unknown> | undefined)?.[step];
+      }
       if (typeof at === 'function') found[path] = at;
       kinds[path] = own({ fields: fields?.split(' ') ?? null, click });
     }
@@ -245,6 +247,7 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
   const beside: Record<number, object | null> = own({});
   let count = 0;
   return {
+    prototypes,
     /**
      * Those that are here, in the same order, and what is used here. Whether they are the browser's own can be seen from
      * outside. Null: none can be asked.

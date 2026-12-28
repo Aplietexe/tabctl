@@ -16,6 +16,8 @@
 //   0.5 s, some of the web 0.1 to 0.6 s more. A page builds them in one go, and no command reaches it meanwhile. So the
 //   other stops wait a moment, to know how many there are, and a page with many frames gets its stops when something is
 //   clicked.
+import type { Protocol } from 'devtools-protocol';
+import type { EarlyPermission } from '../src/shared/channel.ts';
 import type { TabId } from '../src/shared/names.ts';
 import { type Answer, answer, evaluate, newWorld, propertiesOf, type Value } from './answers.ts';
 import { ASKS, type Held, inEach } from './asks.ts';
@@ -35,7 +37,8 @@ type Page = {
   readonly documents: Map<string, Document>;
   readonly ids: Set<string>;
   readonly parsed: PromiseWithResolvers<void>;
-  early?: Promise<void>;
+  /** Inline scripts parsed in the top document before the first stops were in place. */
+  opening?: { readonly world: number; readonly scripts: string[]; collecting: boolean };
   isUsed: boolean;
 };
 type Part = {
@@ -189,9 +192,9 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   // A request of zero duration needs a negative threshold. Chromium forgets its default of -1 on navigation.
   void post(at, 'Log.startViolationsReport', { config: [{ name: 'discouragedAPIUse', threshold: -2 }] });
   const isTop = isRoot && !at.sessionId;
-  const early = prepare(part, document, isTop);
-  if (isTop) page.early = early;
-  await early;
+  if (isTop) page.opening = { world, scripts: [], collecting: true };
+  await prepare(part, document, isTop);
+  if (isTop && page.opening) page.opening.collecting = false;
   if (document.rest.length === 0) return;
   await page.parsed.promise;
   // The page stands still for each. So the page itself gets some, and a frame gets one: that is when it gets those of the
@@ -310,17 +313,50 @@ async function isOpen(what: string, primaryUrl: string | undefined): Promise<boo
   return (await settings[what].get({ primaryUrl })).setting === 'ask';
 }
 
-type CallFrame = { readonly callFrameId: string; readonly functionName: string };
+/** An unused function can mention a call and a feature check can leave an instance. Even both are only a hint. */
+export async function earlyPermissions(tab: TabId): Promise<EarlyPermission[]> {
+  const part = watched.get(tab)?.parts.get('');
+  if (!part?.page.opening) return [];
+  const { at, name, page } = part;
+  const { world, scripts } = part.page.opening;
+  delete page.opening;
+  const current = (): boolean => watched.get(tab)?.parts.get('')?.page === page;
+  const source = async (scriptId: string): Promise<string> => {
+    const result = await post(at, 'Debugger.getScriptSource', { scriptId });
+    return (result as Protocol.Debugger.GetScriptSourceResponse | undefined)?.scriptSource ?? '';
+  };
+  const text = (await Promise.all(scripts.map(source))).join('\n');
+  const paste = /\bnavigator\s*\??\.\s*clipboard\b/.test(text) && /\.\s*read(?:Text)?\s*\(/.test(text);
+  const media = /\bnavigator\s*\??\.\s*mediaDevices\b/.test(text) && /\.\s*getUserMedia\s*\(/.test(text);
+  if ((!paste && !media) || !current()) return [];
+  const { url, pendingUrl } = await chrome.tabs.get(tab);
+  if (!url || pendingUrl || !/^https?:/.test(url)) return [];
 
-const STARTUP_MS = 180;
+  // queryObjects collects garbage. Only ask when the code and site settings allow a request.
+  const objectGroup = newName();
+  const used = async (method: 'readText' | 'getUserMedia'): Promise<boolean> => {
+    const { objectId } = await evaluate(at, world, `${name}.prototypes.${method}`, { objectGroup });
+    if (!objectId || !current()) return false;
+    const result = await send(at, 'Runtime.queryObjects', { prototypeObjectId: objectId, objectGroup });
+    const { objects } = result as Protocol.Runtime.QueryObjectsResponse;
+    return /^Array\([1-9]\d*\)$/.test(objects.description ?? '');
+  };
+  try {
+    const possible: EarlyPermission[] = [];
+    if (paste && (await isOpen('clipboard', url)) && (await used('readText'))) possible.push('clipboard');
+    if (media && ((await isOpen('camera', url)) || (await isOpen('microphone', url))) && (await used('getUserMedia')))
+      possible.push('media');
+    return current() ? possible : [];
+  } finally {
+    void post(at, 'Runtime.releaseObjectGroup', { objectGroup });
+  }
+}
 
-async function stopped(part: Part, call: CallFrame | undefined): Promise<void> {
-  let then: ((isCut: boolean) => Promise<void>) | undefined;
+async function stopped(part: Part, callFrameId: string | undefined): Promise<void> {
+  let then: (isCut: boolean) => Promise<void>;
   let isCut = false;
   try {
-    if (call?.functionName === part.name)
-      await Promise.race([part.page.early, new Promise((done) => setTimeout(done, STARTUP_MS))]);
-    else then = await read(part, Number(call?.callFrameId.split('.')[1]));
+    then = await read(part, Number(callFrameId?.split('.')[1]));
   } finally {
     await send(part.at, 'Debugger.resume').catch((error: unknown) => {
       isCut = true;
@@ -328,7 +364,7 @@ async function stopped(part: Part, call: CallFrame | undefined): Promise<void> {
       if (isRefused(error)) void cut(part.at.tabId as TabId, 'The page could not go on.');
     });
   }
-  await then?.(isCut);
+  await then(isCut);
 }
 
 export function hears(tabId: number, sessionId: string | undefined, method: string, params: object = {}): boolean {
@@ -344,25 +380,38 @@ export function hears(tabId: number, sessionId: string | undefined, method: stri
   if (method === 'Page.frameDetached') part?.page.documents.delete((params as { frameId: string }).frameId);
   if (method === 'Page.frameNavigated' && part) {
     const { frame } = params as { frame: { id: string; parentId?: string } };
-    if (frame.parentId === undefined) part.root = frame.id;
+    if (frame.parentId === undefined) {
+      delete part.page.opening;
+      part.root = frame.id;
+    }
   }
   if (method === 'Debugger.scriptParsed' && part) {
-    const {
-      url,
-      executionContextId: world,
-      executionContextAuxData: { frameId } = {},
-    } = params as { url: string; executionContextId: number; executionContextAuxData?: { frameId?: string } };
+    const script = params as Protocol.Debugger.ScriptParsedEvent;
+    const { url, executionContextId: world } = script;
+    const { frameId } = (script.executionContextAuxData ?? {}) as { frameId?: string };
+    const { opening } = part.page;
     if (url === part.source && frameId !== undefined) {
       // It fails when the document is gone.
       void starts(
         tab,
         begin(part, frameId, world).catch(() => {}),
       );
-    }
+    } else if (
+      opening?.collecting &&
+      opening.world === world &&
+      opening.scripts.length < 4 &&
+      (script.startLine > 0 || script.startColumn > 0) &&
+      !script.hasSourceURL &&
+      /^https?:/.test(url) &&
+      script.length !== undefined &&
+      script.length <= 4096
+    )
+      opening.scripts.push(script.scriptId);
   }
   if (method === 'Debugger.paused' && part) {
-    const { callFrames } = params as { callFrames: CallFrame[] };
-    void stopped(part, callFrames[0]).catch(() => {});
+    delete part.page.opening;
+    const { callFrames } = params as { callFrames: { callFrameId: string }[] };
+    void stopped(part, callFrames[0]?.callFrameId).catch(() => {});
   }
   if (method === 'Log.entryAdded') {
     const { source, text = '' } = (params as { entry: { source: string; text?: string } }).entry;

@@ -28,6 +28,7 @@ export interface BrowserTab {
 }
 
 export type Does = 'nothing' | 'reads' | 'acts';
+export type EarlyPermission = 'clipboard' | 'media';
 
 export interface Ops {
   hello: { give: object; get: Hello };
@@ -59,6 +60,7 @@ export interface Ops {
   detach: { give: { readonly tab: TabId }; get: null };
   /** The reply comes after any events already on their way from the extension. */
   sync: { give: object; get: null };
+  earlyPermissions: { give: { readonly tab: TabId }; get: readonly EarlyPermission[] };
   ready: { give: { readonly tab: TabId }; get: null };
   cdp: {
     give: {
