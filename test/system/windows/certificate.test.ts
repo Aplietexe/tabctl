@@ -166,27 +166,45 @@ test('a window that a page opens', LINUX, async () => {
   await closes(page);
 });
 
-test('a frame, and what a page loads by itself', LINUX, async () => {
+test('a page and a frame from another site each start several loads at once', LINUX, async () => {
   const page = await here.agent.open(here.site.url('form.html?page=frames'));
+  const other = await here.agent.open(here.site.url('form.html?page=other'));
+  const child = here.site.url('still.html', 'other');
+  await other.setContent(`<iframe src="${child}"></iframe>`);
+  const nested = await until('the other site loads', () => other.frame({ url: child }));
+  await other.route('**/*', (request) => request.continue());
   const start = await screen();
-  // A page that is busy ends its loads later than the browser ends the frame. The images then went out without a certificate,
-  // and the browser did not ask the person for this server again.
-  await page.evaluate((src) => {
+  const load = (src: string): void => {
     const work = (): void => {
       for (const end = performance.now() + 20; performance.now() < end;);
       setTimeout(work, 4);
     };
     work();
-    for (const kind of ['iframe', 'img', 'img'] as const)
-      document.body.append(Object.assign(document.createElement(kind), { src }));
-  }, `${asks}/frame`);
+    for (const [i, kind] of ['iframe', 'img', 'img', 'iframe', 'img', 'img'].entries())
+      document.body.append(Object.assign(document.createElement(kind), { src: `${src}?${i}` }));
+  };
+  await Promise.all([page.evaluate(load, `${asks}/page`), nested.evaluate(load, `${asks}/frame`)]);
+  await Promise.all([told(page, start), told(other, start)]);
+  await later(() => Promise.all([page.close(), other.close()]));
+});
+
+test('a script can supply a response before the site asks for a certificate', LINUX, async () => {
+  const page = await here.agent.open(here.site.url('form.html?page=fetches'));
+  const start = await screen();
+  const local = `${await serve(true)}/local`;
+  await page.route(local, async (request) => {
+    const longerThanProbe = 2_000;
+    await new Promise((over) => setTimeout(over, longerThanProbe));
+    await request.fulfill({ body: 'from the script', headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  const answer = await page.evaluate(async (url) => (await fetch(url)).text(), local);
+  assert.equal(answer, 'from the script');
+  assert.deepEqual(here.factsOf(here.tabOf(page)), []);
+  await page.unrouteAll();
+  const end = page.evaluate((url) => fetch(url).catch(String), `${asks}/data`);
   await told(page, start);
-  await closes(page);
-  const other = await here.agent.open(here.site.url('form.html?page=fetches'));
-  const end = other.evaluate((url) => fetch(url).catch(String), `${asks}/data`);
-  await told(other, start);
   assert.equal(await end, 'TypeError: Failed to fetch');
-  await closes(other);
+  await closes(page);
 });
 
 test('a server that is slow, and one that takes long to be reached, are left alone', LINUX, async () => {
