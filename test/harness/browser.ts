@@ -290,12 +290,15 @@ export class TestBrowser {
     const timer = setTimeout(() => process.kill('SIGKILL'), 15_000);
     if (how === 'killed') process.kill('SIGKILL');
     else
-      await this.outside.browser().then(
-        (browser) => browser.send('Browser.close'),
+      // Vivaldi on Windows can close the connection before it answers. The process tells us how it ended.
+      void this.outside.browser().then(
+        (browser) => browser.send('Browser.close').catch(() => {}),
         () => process.kill(),
       );
     await ended;
     clearTimeout(timer);
+    if (how === 'closed' && process.exitCode !== 0)
+      throw Error(`The browser did not close normally (${process.signalCode ?? process.exitCode}).`);
   }
 
   async stop(): Promise<void> {
