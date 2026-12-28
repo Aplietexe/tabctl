@@ -454,12 +454,15 @@ void describe('what the script is told', () => {
     users.set(tab, script);
     const url = 'https://a.example/receipt';
     Object.assign(arrived, { address: url, status: 409, says: 'No seats left' });
+    happens({ on: 'opening', tab });
+    const over = script.allFinished();
+    const early = () => new Promise((later) => setImmediate(later, 'waits'));
+    happens({ on: 'popup', tab: 22 as TabId, opener: other, url: 'about:blank', attached: true });
+    assert.equal(await Promise.race([over, early()]), 'waits');
     pages.set(other, { address: 'about:blank', closed: false });
     loading.add(other);
     happens({ on: 'popup', tab: other, opener: tab, url: 'about:blank', attached: true });
-    const over = script.allFinished();
-    const early = new Promise((later) => setImmediate(later, 'waits'));
-    assert.equal(await Promise.race([over, early]), 'waits');
+    assert.equal(await Promise.race([over, early()]), 'waits');
     pages.set(other, { address: url, closed: false });
     assert.partialDeepStrictEqual(told()[0], { address: url, isKnown: false });
     happens({ on: 'went', tab: other, url });

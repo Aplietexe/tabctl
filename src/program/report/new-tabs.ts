@@ -33,6 +33,16 @@ export function tellNewTabs(around: Around): void {
     if (tab !== undefined) unknown.delete(tab);
   });
   browser.onEvent((event) => {
+    if (event.on === 'opening') {
+      const script = around.userOf(event.tab);
+      if (!script) return;
+      const announced = Promise.withResolvers<void>();
+      const off = browser.onEvent((next) => {
+        if (next.on === 'popup' && next.opener === event.tab) announced.resolve();
+      });
+      script.unfinished.add(within(ARRIVES, announced.promise, script.stopped).finally(off));
+      return;
+    }
     if (event.on === 'removed') unknown.delete(event.tab);
     if (event.on !== 'popup') return;
     const { tab, opener, url } = event;
