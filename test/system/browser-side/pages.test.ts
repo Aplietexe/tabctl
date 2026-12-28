@@ -257,6 +257,30 @@ test('an address where nobody answers', LIMIT, async () => {
   await page.close();
 });
 
+test('removing a route between a request being paused and announced lets it go on', LIMIT, async (t) => {
+  const { browser, test: machine } = here.agent;
+  const page = await here.agent.open(here.site.url('form.html'));
+  const tab = browser.tabOf(page)!;
+  const url = here.site.url('form.html?page=routed');
+  await page.route(url, (route) => route.abort());
+  const late = await machine.host.when({ to: 'program', tab, method: 'Network.requestWillBeSent' }, { does: 'hold' });
+  const paused = Promise.withResolvers<void>();
+  const off = browser.onCdp(({ tab: id, method, params }) => {
+    if (id !== tab || method !== 'Fetch.requestPaused') return;
+    if ((params['request'] as { url: string }).url === url) paused.resolve();
+  });
+  t.after(off);
+  const result = page.evaluate(async (where) => (await fetch(where)).status, url);
+  try {
+    await paused.promise;
+    await page.unrouteAll();
+  } finally {
+    late.release();
+  }
+  assert.equal(await result, 200);
+  await page.close();
+});
+
 test('what the page is asking its server for goes on when the tab is let go', LIMIT, async () => {
   const name = here.name();
   const { browser } = here.agent;
