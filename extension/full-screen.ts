@@ -104,7 +104,7 @@ async function check(tab: number, window: number, before: number | undefined, si
       .catch(() => {})
       .then(() => goOn());
     if (before !== undefined) await chrome.tabs.update(before, { active: true });
-    if (window === (await agentsWindow())) await takeBack(since);
+    if (window === (await agentsWindow())) await takeBack(since, SETTLES_MS);
     tell({ on: 'asks', tab: tab as TabId, what: 'full screen', refused: true });
   } finally {
     if (!hasLeft) goOn(earlier);

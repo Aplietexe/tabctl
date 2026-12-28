@@ -5,6 +5,8 @@ import { beforeEach, mock, test } from 'node:test';
 
 type Listener = (what: object) => void;
 let activated: Listener = () => {};
+let focused: (window: number) => void = () => {};
+const brought: unknown[] = [];
 let size = { width: 1231, height: 780 };
 let hasScreen = false;
 let drawings: (() => void)[] = [];
@@ -24,7 +26,13 @@ Object.assign(globalThis, {
 
 async function answer(name: string, [first]: readonly unknown[]): Promise<unknown> {
   if (name === 'tabs.get') return { id: 1, status: 'complete', discarded: false, ...size };
-  if (name === 'windows.getAll') return [{ id: 1, vivExtData: '' }];
+  if (name === 'windows.getAll')
+    return [
+      { id: 1, vivExtData: '' },
+      { id: 2, focused: true },
+    ];
+  if (name === 'tabs.query') return [{ windowId: 1 }];
+  if (name === 'windows.update') brought.push(first);
   if (name === 'scripting.executeScript') {
     const { func, args = [] } = first as { func?: (...given: unknown[]) => unknown; args?: unknown[] };
     return [{ result: await func?.(...args) }];
@@ -37,6 +45,7 @@ const api = (name = ''): unknown =>
     get: (_, key) => api(name ? `${name}.${String(key)}` : String(key)),
     apply: (_, __, given: unknown[]) => {
       if (name === 'tabs.onActivated.addListener') activated = given[0] as Listener;
+      if (name === 'windows.onFocusChanged.addListener') focused = given[0] as typeof focused;
       return name === 'runtime.getURL' ? String(given[0]) : answer(name, given);
     },
   });
@@ -47,8 +56,10 @@ const its = <T>(file: string): Promise<T> => import(new URL(`../../../extension/
 const debug = await its<{ attach(give: object): Promise<unknown> }>('debug.ts');
 const fullScreen = await its<{ listen(): void; settled(tab: number): Promise<void> | undefined }>('full-screen.ts');
 const windows = await its<{ listen(): void }>('windows.ts');
+const focus = await its<{ listen(): void }>('focus.ts');
 await debug.attach({ tab: 1, agents: true, does: 'acts' });
 windows.listen();
+focus.listen();
 fullScreen.listen();
 
 async function pass(ms: number): Promise<void> {
@@ -74,6 +85,7 @@ beforeEach(async () => {
   mock.timers.reset();
   mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   size = NORMAL;
+  brought.length = 0;
   drawings = [];
   changes = [];
 });
@@ -166,4 +178,23 @@ test('the browser tells of it twice: the second time ends no wait', async () => 
   const isThrough = await click();
   await pass(60);
   assert.equal(isThrough(), false);
+});
+
+test('the agents’ window comes forward again as the screen returns to its old size', async () => {
+  await pass(4_000);
+  hasScreen = true;
+  activated({ tabId: 1, windowId: 1 });
+  await pass(60);
+  size = { width: 1400, height: 1000 };
+  await pass(1_040);
+  focused(1);
+  await pass(20);
+  assert.deepEqual(brought, [2]);
+  size = NORMAL;
+  await draws();
+  await draws();
+  await pass(4_000);
+  focused(1);
+  await pass(20);
+  assert.deepEqual(brought, [2], 'the person can go there afterwards');
 });

@@ -196,11 +196,11 @@ async function hasFocus(window: number, at: number): Promise<void> {
  * Something that the browser opened for an agent's page may have brought the agents' window to the front, after `moment`.
  * That was taken for the person's doing.
  */
-export async function takeBack(moment: number): Promise<void> {
+export async function takeBack(moment: number, ms = 1_000): Promise<void> {
   const window = await agentsWindow();
   if (window === undefined) return;
-  if (since < moment || !isPersonIn(window)) return mayCome(window, 1_000);
-  markAgents(window, 1_000);
+  if (since < moment || !isPersonIn(window)) return mayCome(window, ms);
+  markAgents(window, ms);
 }
 
 const empty = new Set<number>();
