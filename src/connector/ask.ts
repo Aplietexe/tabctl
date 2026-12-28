@@ -56,7 +56,8 @@ export const instructions = (): string =>
 export async function tool(): Promise<object> {
   const guide = await readFile(new URL('guide.txt', import.meta.url), 'utf8');
   const config = await readConfig();
-  const here = config.start ?? `${config.name}/${(await browsersHere())[0] ?? 'chrome'}`;
+  const browser = config.start ? 'chrome' : ((await browsersHere())[0] ?? 'chrome');
+  const here = `${startMachine(config)}/${browser}`;
   const word = (description: string) => ({ type: 'string', description });
   return {
     name: 'browser',
@@ -66,7 +67,7 @@ export async function tool(): Promise<object> {
       properties: {
         code: word('The script: the body of an async function'),
         tab: word(`The tab to continue in, such as "${here}:812". Leave out to start in a new one`),
-        on: word(`The browser to start in, such as "${here}". Optional. Machines: ${allMachines(config).join(', ')}`),
+        on: word(`Where to start, such as "${here}". Machines: ${allMachines(config).join(', ')}`),
         files: {
           type: 'array',
           items: { type: 'string' },

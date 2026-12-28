@@ -240,7 +240,7 @@ test('inside WSL, scripts start in the browser of its Windows', async (t) => {
   t.after(() => there.close());
   const wsl = newMachine('wsl', { pc: serveCommand(far) });
   const config = JSON.parse(readFileSync(path.join(wsl.home, 'config.json'), 'utf8')) as object;
-  writeFileSync(path.join(wsl.home, 'config.json'), JSON.stringify({ ...config, start: 'pc/chrome' }));
+  writeFileSync(path.join(wsl.home, 'config.json'), JSON.stringify({ ...config, start: 'pc/old-browser' }));
   const { harness } = await start(t, wsl);
   assert.equal((await harness.call({ code: 'x' })).text, 'ran x');
   assert.equal(there.ran().length, 1);

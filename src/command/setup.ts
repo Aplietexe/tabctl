@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { linkTo } from '../connector/link.ts';
 import { FINISH } from '../core/rollout.ts';
 import { system } from '../os/system.ts';
 import { isWsl } from '../os/wsl.ts';
@@ -16,7 +15,6 @@ import { prepare, RELEASE, takeOver } from './install.ts';
 import { whyNotStarted } from './launchers.ts';
 import { saveLoginKey } from './login-key.ts';
 import { fromWindows, introduce, parseMachine, reach, windowsAround } from './meet.ts';
-import type { Met } from './meet.ts';
 import { forPerson } from './person.ts';
 import { hold, programs, replaceAll } from './step.ts';
 
@@ -48,7 +46,7 @@ export async function setup(options: Options): Promise<{ readonly text: string; 
     ...before,
     name,
     machines: { ...before.machines, ...Object.fromEntries(reached.map((one) => [one.name, one.command])) },
-    ...(around && !around.why && { start: await startIn(around) }),
+    ...(around && !around.why && { start: around.name }),
   };
   await writeConfig(config);
   const wayHere = given.find(([other]) => other === name)?.[1];
@@ -104,11 +102,6 @@ async function useThisVersion(): Promise<string> {
   return replaceAll({ to: VERSION, update, reloadExtension: !sameFiles, takeOver }).catch((error: unknown) => {
     throw new Error(`nothing was changed: ${error instanceof Error ? error.message : 'unknown'}`);
   });
-}
-
-async function startIn({ name, command }: Met): Promise<string> {
-  const [first = 'chrome'] = await linkTo(name, command).browsers();
-  return `${name}/${first}`;
 }
 
 function aboutHarness(told: Told): string {
