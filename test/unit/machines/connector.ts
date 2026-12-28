@@ -10,7 +10,7 @@ export const repository = path.resolve(import.meta.dirname, '../../..');
 
 const folders: string[] = [];
 process.on('exit', () => {
-  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 });
 
 /** Gone when the tests of this file are over. */
