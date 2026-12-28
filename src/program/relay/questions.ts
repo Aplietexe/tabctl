@@ -22,6 +22,7 @@ export class Questions {
   readonly #comes = new Map<TabId, PromiseWithResolvers<void>>();
   /** Tabs being closed on our order: "Leave?" is answered with yes and not reported. */
   readonly #leaving = new Set<TabId>();
+  readonly #early = new Set<TabId>();
   /** Windows opened by pages, and what was already reported of them. The browser writes the same out for each who asks. */
   readonly #opened = new Map<TabId, Set<unknown>>();
   #count = 0;
@@ -32,12 +33,17 @@ export class Questions {
 
   opened(tab: TabId): void {
     this.#opened.set(tab, new Set());
+    this.#early.add(tab);
+  }
+  known(tab: TabId): void {
+    this.#early.delete(tab);
   }
   leaving(tab: TabId): void {
+    this.#early.delete(tab);
     this.#leaving.add(tab);
   }
   gone(tab: TabId): void {
-    for (const about of [this.#open, this.#comes, this.#leaving, this.#opened]) about.delete(tab);
+    for (const about of [this.#open, this.#comes, this.#leaving, this.#opened, this.#early]) about.delete(tab);
   }
 
   asked(tab: TabId, params: JsonObject): 'yes' | null {
@@ -56,7 +62,9 @@ export class Questions {
   closed(tab: TabId, params: JsonObject): void {
     const open = this.#open.get(tab);
     this.#open.delete(tab);
+    const early = this.#early.delete(tab);
     if (open) this.#report({ on: 'answered', tab, question: open.question.id, accepted: params['result'] === true });
+    else if (early && params['result'] === false) this.#report({ on: 'suppressed', tab, kind: 'unknown' });
   }
 
   again(tab: TabId): void {

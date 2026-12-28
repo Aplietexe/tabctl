@@ -6,11 +6,10 @@ import { AFTER, FILLER, goesOn, page, press } from '../support/site/kit.ts';
 
 const NEW = (id: string, code: string) => `<button id="${id}" onclick="${code}">${id}</button>`;
 
-/** Chrome can cancel a question it never announced. Check both the page's answer and what Chrome sent for that tab. */
 function cancelledEarly(t: Test, report: string): boolean {
-  const tab = Number(
-    /asked something as it opened.*The answer was Cancel.*\(in here\/chrome:(\d+)\)/.exec(report)?.[1],
-  );
+  const first = /asked something as it opened.*The answer was Cancel.*\(in here\/(chrome|vivaldi):(\d+)\)/.exec(report);
+  if (first?.[1] !== t.kind) return false;
+  const tab = Number(first[2]);
   if (!tab || !t.told('answer').some(({ data }) => data === false)) return false;
   for (const { message } of t.bench.gate.log()) {
     if (!('event' in message) || message.is.on !== 'cdp' || message.is.tab !== tab) continue;

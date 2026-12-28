@@ -15,6 +15,27 @@ const note = (kind: string, timestamp: number) => ({
   },
 });
 
+test('an unannounced Cancel counts only while the window is opening', () => {
+  const events: TabEvent[] = [];
+  const questions = new Questions((event) => events.push(event));
+  const cancel = () => questions.closed(tab, { result: false });
+  cancel();
+  questions.opened(tab);
+  questions.known(tab);
+  cancel();
+  questions.opened(tab);
+  questions.leaving(tab);
+  cancel();
+  questions.gone(tab);
+  questions.opened(tab);
+  questions.closed(tab, { result: true });
+  assert.deepEqual(events, []);
+  questions.opened(tab);
+  cancel();
+  cancel();
+  assert.deepEqual(events, [{ on: 'suppressed', tab, kind: 'unknown' }]);
+});
+
 test('a question that the browser closed is reported once, and only of windows that pages open', () => {
   const events: TabEvent[] = [];
   const questions = new Questions((event) => events.push(event));

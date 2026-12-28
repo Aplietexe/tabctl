@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { JsonObject } from '../../shared/channel.ts';
 import type { TabId } from '../../shared/names.ts';
-import type { TabEvent } from '../browser.ts';
 import type { Channel } from '../channel.ts';
 import { objectIn, textIn } from '../messages.ts';
 
@@ -15,14 +14,12 @@ const NOWHERE = `https://${randomUUID()}.invalid/`;
 export class Boxes {
   readonly #channel: Channel;
   readonly #isAsking: (tab: TabId) => boolean;
-  readonly #report: (event: TabEvent) => void;
   readonly #looking = new Map<TabId, Promise<void>>();
   readonly #paused = new Map<TabId, (request: string) => void>();
 
-  constructor(channel: Channel, isAsking: (tab: TabId) => boolean, report: (event: TabEvent) => void) {
+  constructor(channel: Channel, isAsking: (tab: TabId) => boolean) {
     this.#channel = channel;
     this.#isAsking = isAsking;
-    this.#report = report;
   }
 
   opened(tab: TabId): void {
@@ -36,12 +33,6 @@ export class Boxes {
   looked = (tab: TabId): Promise<void> | undefined => this.#looking.get(tab);
 
   hear(tab: TabId, method: string, params: JsonObject): boolean {
-    // Chrome tells us when its box closes even though we missed it opening.
-    if (method === 'Page.javascriptDialogClosed') {
-      if (params['result'] === false && this.#paused.has(tab) && !this.#isAsking(tab))
-        this.#report({ on: 'suppressed', tab, kind: 'unknown' });
-      return false;
-    }
     if (method !== 'Fetch.requestPaused' || textIn(objectIn(params, 'request'), 'url') !== NOWHERE) return false;
     this.#paused.get(tab)?.(textIn(params, 'requestId'));
     return true;

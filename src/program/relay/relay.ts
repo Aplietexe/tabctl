@@ -87,7 +87,7 @@ export class Relay implements ConnectOverCDPTransport {
     this.#visits = new Visits(channel);
     void this.#visits.start().catch(() => {});
     this.#warnings = new Warnings(channel, report);
-    this.#boxes = new Boxes(channel, (tab) => this.questions.get(tab) !== undefined, report);
+    this.#boxes = new Boxes(channel, (tab) => this.questions.get(tab) !== undefined);
     const isConnected = (tab: TabId): boolean => this.#lines.get(tab)?.connected === true || this.#opening.has(tab);
     this.#drawn = new Drawn(channel);
     const lines = (): Iterable<Line> => this.#lines.values();
@@ -222,6 +222,7 @@ export class Relay implements ConnectOverCDPTransport {
   }
 
   known(tab: TabId): void {
+    this.questions.known(tab);
     for (const heard of this.#requests.known(tab)) {
       if ('on' in heard) this.#report(heard);
       else this.#lines.get(tab)?.hear(heard);
