@@ -2,6 +2,7 @@
 // allow it.
 import { check, js, set } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
+import { until } from '../support/wait.ts';
 
 const ask = (id: string, code: string) => `<button id="${id}" onclick="ask((say) => ${code})">${id}</button>`;
 /** The page's own record: which load of it, which request, what came of it. */
@@ -27,9 +28,17 @@ export const permissions = set('permissions', {
        ${ask('paste', "navigator.clipboard.readText().then(() => say('read'), (e) => say('refused ' + e.name))")}
        <button id="after" onclick="tell('after')">After</button>`,
     ),
-    '/early-paste': page(
-      'Early paste',
-      `${FILLER}${ASKING}<script>ask(say => navigator.clipboard.readText().then(() => say("read"), e => say(e.name)))</script>`,
+    '/early-paste': {
+      title: 'Early paste',
+      bare: true,
+      body: `<!doctype html><title>Starting</title><script>
+        navigator.clipboard.readText().then(() => document.title = 'Read', e => document.title = e.name);
+        document.title = 'Waiting';
+      </script>${FILLER}`,
+    },
+    '/paste-later': page(
+      'Paste later',
+      `<script>function paste() { return navigator.clipboard.readText() }</script>${FILLER}`,
     ),
     '/asks-at-once': page(
       'Asks at once',
@@ -42,16 +51,22 @@ export const permissions = set('permissions', {
       const change = (setting: string) =>
         `await chrome('contentSettings.clipboard.set', { primaryPattern: ${origin}, setting: ${js(setting)} })`;
       await t.run(change('ask'));
-      const r = await t.run(`await page.goto(${js(t.page('/early-paste'))}); await sleep(600)`);
-      t.has(r.told, /permission: clipboard.*contentSettings.*again/, 'permission and recovery');
-      t.is(t.told('state').length === 1, 'the page has asked', t.told('state'));
-      await t.run(`${change('allow')}; await page.reload()`, { tab: r.tab });
-      t.is(
-        (await t.heard('state', 3)) && String(t.told('state')[2]?.data).endsWith('read'),
-        'read after reload',
-        t.told('state'),
-      );
-      await t.run(change('ask'));
+      const r = await t.run(`await page.goto(${js(t.page('/early-paste'))})`);
+      t.has(r.told, /clipboard.*contentSettings.*(?:again|reload)/i, 'permission and recovery');
+      const title = async () => (await t.witness.tab(r.tab))?.title;
+      t.is((await title()) === 'Waiting', 'the page has asked and is waiting', r.text);
+      try {
+        const next = await t.run(`${change('allow')}; await page.reload()`, { tab: r.tab });
+        await until('the page read the clipboard after reload', async () => (await title()) === 'Read');
+        t.hasNot(next.told, /contentSettings\.clipboard/, 'no question after allowing the read');
+      } finally {
+        await t.run(change('ask'));
+      }
+    }),
+    check('defining a clipboard read without calling it raises no warning', async (t) => {
+      const r = await t.run(`await page.goto(${js(t.page('/paste-later'))})`);
+      t.is(r.ok && (await t.witness.tab(r.tab))?.title.startsWith('Paste later') === true, 'the page loaded', r.text);
+      t.hasNot(r.told, /clipboard/i, 'the page did not ask');
     }),
     ...WHAT.map(({ id, setting, words, right }) =>
       check(
