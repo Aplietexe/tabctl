@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FrontWatch } from '../../../src/os/system.ts';
 import { Front } from '../../../src/program/front.ts';
+import { Relay } from '../../../src/program/relay/relay.ts';
 import type { Json } from '../../../src/shared/channel.ts';
+import type { TabId } from '../../../src/shared/names.ts';
 import { browser } from './played.ts';
 
 const HELLO = { profile: 'p', vivaldi: true, userAgent: '', extension: '', version: '1', front: true };
@@ -34,7 +36,8 @@ function played(shows: boolean | 'no answer') {
           message.op === 'wouldShow' ? `wouldShow, away: ${JSON.stringify(message.give['away'])}` : message.op,
         );
         if (message.op === 'wouldShow' && shows === 'no answer') continue;
-        const result: Json = message.op === 'wouldShow' ? shows : { tab: message.id };
+        const result: Json =
+          message.op === 'wouldShow' ? shows : message.op === 'attach' ? { target: 'page' } : { tab: message.id };
         say({ reply: message.id, result });
       }
     }
@@ -101,6 +104,20 @@ test('a page of an agent opens a tab by itself', async () => {
   say({ event: 1, is: { on: 'popup', tab: 2, opener: 1, url: 'http://a.test/', attached: true } });
   await settled();
   assert.deepEqual(happened, ['watch chrome', 'give back']);
+});
+
+test('the opener warns before the popup connects, unless the agent is only reading a personal tab', async () => {
+  for (const owner of ['person', 'agents'] as const) {
+    const { channel, happened, watchFront, say, settled, answers } = played(true);
+    const relay = new Relay(channel, HELLO, () => {}, new Front(channel, HELLO, { watchFront }));
+    const tab = 1 as TabId;
+    const connecting = relay.openTab(tab, owner);
+    await answers();
+    await connecting;
+    say({ event: 1, is: { on: 'cdp', tab, method: 'Page.windowOpen', params: {} } });
+    await settled();
+    assert.equal(happened.includes('give back'), owner === 'agents');
+  }
 });
 
 test('nobody watches when the agents have been gone for a while, and again when one comes back', async (t) => {
