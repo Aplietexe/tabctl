@@ -56,11 +56,6 @@ const PASSES_MS = 30;
  * question before each key a text would take a frame for each of its letters.
  */
 const GOES_ON_MS = 100;
-/**
- * To look which frame the mouse is over. On a very busy computer it takes a second. Longer, and a frame with another one
- * in it is stuck. Then the browser finds the place alone.
- */
-const LOOKS_MS = 3_000;
 /** While a button is down: the longest click, and how long to look where the frame is now. A page that is busy moved nothing. */
 const [CLICK_MS, MOVED_MS] = [100, 300];
 
@@ -346,7 +341,7 @@ export class Input {
       if (isAlone) {
         // The browser can have brought it into another frame.
         const world = line.top?.world;
-        const way = isUp && hasMoved ? await within(LOOKS_MS, wayTo(line, at)) : undefined;
+        const way = isUp && hasMoved ? await wayTo(line, at).catch(() => undefined) : undefined;
         const keeps = (): void => {
           isOver?.();
           if (way) this.#over.set(line, { way, world });
@@ -363,14 +358,14 @@ export class Input {
     // Of a frame that cannot scroll the page around it takes the wheel, and only the browser gives it to both.
     if (type === 'mouseWheel' || (type !== 'mousePressed' && type !== 'mouseMoved' && !vivaldi)) return alone;
     const world = line.top?.world;
-    const way = await within(LOOKS_MS, wayTo(line, at));
+    const way = await wayTo(line, at).catch(() => undefined);
     const to = way && vivaldi ? directly(way) : alone;
     if (type === 'mousePressed')
       return { ...to, keeps: () => this.#down.set(line, { at, way, when: performance.now() }) };
     if (type !== 'mouseMoved' || !way) return to;
     const last = this.#over.get(line);
     const before: Way = last && last.world === world ? last.way : [way[0]];
-    const passes = (await within(LOOKS_MS, passed(line, before, way))) ?? [];
+    const passes = await passed(line, before, way);
     return { ...to, passes, keeps: () => this.#over.set(line, { way, world }) };
   }
 

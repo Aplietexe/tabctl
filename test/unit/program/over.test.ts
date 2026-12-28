@@ -271,6 +271,20 @@ const click = async (send: ReturnType<typeof mouse>, x: number, y: number): Prom
 const BOTH = [true, false] as const;
 const nameOf = (vivaldi: boolean): string => (vivaldi ? 'Vivaldi' : 'Chrome');
 
+test('Chrome: slow frames hear the mouse come over the frame inside', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const outer = { ...inner, id: 'outer', inner: [inner] };
+  const { line, got } = browserWith({ ...around, inner: [outer] });
+  const cdp = line.cdp.bind(line);
+  line.cdp = async (method, params, child) => {
+    const reply = await cdp(method, params, child);
+    if (method === 'DOM.getNodeForLocation') mock.timers.tick(2_000);
+    return reply;
+  };
+  await mouse(line, false)('mouseMoved', 230, 230);
+  assert.ok(got.some((event) => event.startsWith('outer mouseMoved ')));
+});
+
 test('Vivaldi: a frame went away before it got its press: the page gets it, where it was aimed', async () => {
   const { line, got } = browserWith(around, async (child, { type }) => {
     if (child !== null && type === 'mousePressed') throw Error('Session with given id not found.');

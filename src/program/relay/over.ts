@@ -10,6 +10,7 @@
 import { beside } from '../../page/beside.ts';
 import type { Json, JsonObject } from '../../shared/channel.ts';
 import { objectIn } from '../messages.ts';
+import { within } from '../within.ts';
 import type { Line } from './line.ts';
 import type { Child } from './worlds.ts';
 
@@ -145,10 +146,22 @@ export async function nowOf(line: Line, way: Way): Promise<Way> {
 
 const SIZE = '[innerWidth, innerHeight, scrollX, scrollY, devicePixelRatio]';
 
+/** A stuck frame gets no more questions. A slow one can take this long for a single answer, even before
+ * we get to the frame inside it. */
+const ANSWER_MS = 3_000;
+async function look(line: Line, child: Child, method: string, params: JsonObject): Promise<JsonObject> {
+  const reply = await within(ANSWER_MS, line.cdp(method, params, child));
+  if (!reply) throw Error('The frame did not answer.');
+  return reply;
+}
+
 async function ask(line: Line, child: Child, expression: string): Promise<JsonObject> {
   const contextId = line.ownWorld(child);
   if (contextId === undefined) throw Error('It is not known yet.');
-  return objectIn(await line.cdp('Runtime.evaluate', { contextId, expression, returnByValue: true }, child), 'result');
+  return objectIn(
+    await look(line, child, 'Runtime.evaluate', { contextId, expression, returnByValue: true }),
+    'result',
+  );
 }
 
 async function sizeOf(line: Line, child: Child): Promise<Size> {
@@ -157,7 +170,7 @@ async function sizeOf(line: Line, child: Child): Promise<Size> {
 }
 
 async function modelOf(line: Line, child: Child, node: number): Promise<Model> {
-  const said = objectIn(await line.cdp('DOM.getBoxModel', { backendNodeId: node }, child), 'model');
+  const said = objectIn(await look(line, child, 'DOM.getBoxModel', { backendNodeId: node }), 'model');
   const [content, border] = ['content', 'border'].map((name) => numbersIn(said, name) as unknown as Quad);
   if (!content || !border) throw Error('A frame without corners.');
   return { content, border, width: Number(said['width']), height: Number(said['height']) };
@@ -176,8 +189,8 @@ async function frameAt(
   { scrolled }: Size,
 ): Promise<{ readonly node: number; readonly child: string } | undefined> {
   const at = { x: Math.floor(x + scrolled.x), y: Math.floor(y + scrolled.y) };
-  const { backendNodeId = null } = await line.cdp('DOM.getNodeForLocation', at, child);
-  const { node = null } = await line.cdp('DOM.describeNode', { backendNodeId }, child);
+  const { backendNodeId = null } = await look(line, child, 'DOM.getNodeForLocation', at);
+  const { node = null } = await look(line, child, 'DOM.describeNode', { backendNodeId });
   const { frameId } = objectIn({ node }, 'node');
   // a document says its own frame
   const inner = typeof frameId === 'string' ? line.childOf(frameId) : undefined;
