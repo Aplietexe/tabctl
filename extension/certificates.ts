@@ -24,7 +24,7 @@ type Load = {
   timer?: ReturnType<typeof setTimeout>;
 };
 type Queue = { first: Load; readonly others: Map<Load, Paused> };
-type Refusal = { readonly origin: string; readonly told: Set<Tab> };
+type Refusal = { readonly told: Set<Tab> };
 type Tab = {
   readonly id: TabId;
   readonly waiting: Map<string, Load | null>;
@@ -36,7 +36,8 @@ const connecting = new Map<string, Queue | Refusal>();
 
 function ended(tab: Tab): void {
   const refusal = tab.ending;
-  if (refusal && connecting.get(refusal.origin) === refusal) connecting.delete(refusal.origin);
+  if (!refusal) return;
+  for (const [origin, decision] of connecting) if (decision === refusal) connecting.delete(origin);
   delete tab.ending;
 }
 
@@ -128,16 +129,16 @@ async function look(now: Tab, origin: string, since: number, still: () => boolea
   const tab = now.id;
   if ((await endOf(origin)) !== ASKS || !still() || tabs.get(tab) !== now) return;
   const queue = connecting.get(origin);
-  const refusal = { origin, told: new Set([now]) };
+  const refusal = now.ending ?? { told: new Set([now]) };
   // A popup can ask on its own while another tab has the first intercepted request.
   if (queue && 'first' in queue && queue.first.tab === now) {
     connecting.delete(origin);
     forget(queue.first);
     for (const [other, paused] of queue.others) refuse(other, paused, refusal.told);
   }
+  if (!connecting.has(origin)) connecting.set(origin, refusal);
   if (now.ending) return;
   now.ending = refusal;
-  if (!connecting.has(origin)) connecting.set(origin, refusal);
   try {
     // A window that shows nothing yet has to show something, or Playwright never hands it to the script.
     const shows = (await chrome.tabs.get(tab)).url !== '';
