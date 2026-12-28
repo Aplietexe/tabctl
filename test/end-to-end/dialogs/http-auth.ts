@@ -213,9 +213,9 @@ export const httpAuth = set('http-auth', {
           const r = await t.run(`await page.goto('http://far.test/whole?k=${t.k}', { timeout: ${PATIENCE_MS} })`);
           t.is(!r.ok, 'the page did not come', r.text);
           t.has(r.told, /far\.test\/whole.*the proxy server "127\.0\.0\.1:\d+".*Only the person/, 'why');
-          const part = 'http://far.test/part';
+          const part = `http://far.test/part?k=${t.k}`;
           const reading = t.run(`await page.goto(${js(t.page('/asks'))});
-            await page.evaluate(() => { void fetch('${part}') });
+            await page.evaluate(() => { void fetch(${js(part)}) });
             await page.waitForFunction(() => window.asked); return page.innerText('h1')`);
           const tab = await until('the proxy asks for the part', () => {
             for (const { message } of t.bench.gate.log())
@@ -225,6 +225,7 @@ export const httpAuth = set('http-auth', {
           });
           await t.witness.page(tab, 'window.asked = true');
           const s = await reading;
+          t.has(s.rest, /Asks/, 'the page still answers');
           t.has(s.told, /far\.test\/part.*the proxy server/, 'also for a part of a page');
           t.hasNot(r.told + s.told, /server of http/, 'the site is not blamed');
           t.is(given.length === 0, 'nobody gave a password', given);
