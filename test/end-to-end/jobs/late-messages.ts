@@ -43,6 +43,29 @@ export const lateMessages = set('late-messages', {
   },
   routes: { '/stock': (_, res) => reply(res, 200, 'twelve') },
   checks: [
+    check('a window silent until the script ends is reopened and named in the answer', async (t) => {
+      const { tab, number } = await ready(t, '/shop');
+      const held = await t.bench.gate.when({ to: 'program', op: 'attach' }, { does: 'hold', times: 1 });
+      try {
+        const url = t.page('/shop', { next: 1 });
+        const result = t.run(
+          `await page.evaluate(() => new Promise(done => { window.finish = done; window.open(${js(url)}) }))`,
+          { tab },
+        );
+        await held.caught;
+        await t.witness.page(number, 'window.finish()');
+        const answer = await result;
+        t.has(answer.told, /opened again/, 'what became of the window');
+        const other = answer.tabs.find((name) => name !== tab);
+        t.is(
+          other !== undefined && (await t.witness.tab(other))?.url === url,
+          'the new name belongs to the right page',
+          answer.text,
+        );
+      } finally {
+        held.release();
+      }
+    }),
     check(
       'stopped while the browser still has to say that the mouse moved: nothing is clicked after that',
       async (t) => {

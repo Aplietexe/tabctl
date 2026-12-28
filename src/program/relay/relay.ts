@@ -260,8 +260,8 @@ export class Relay implements ConnectOverCDPTransport {
       await line.whenConnected(() => line.cdp('Page.close'));
       return;
     }
-    this.questions.leaving(tab);
-    if (line) {
+    const opening = this.questions.leaving(tab);
+    if (line && !(opening && this.#hello.vivaldi)) {
       const isReady = line.whenConnected(async () => this.beforeClosing(tab));
       await within(2_000, isReady);
       await this.#empty(line);

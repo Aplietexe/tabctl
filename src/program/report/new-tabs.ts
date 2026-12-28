@@ -18,7 +18,7 @@ interface Around {
 }
 
 /** So long the answer waits for the page of a tab that opened in the script's last moment. A busy computer took 2.1 s. */
-const ARRIVES = 4_000;
+export const ARRIVES = 4_000;
 const WARNS = 300;
 const isPage = (address: string): boolean => !/^(about:blank|chrome-error:.*|)$/.test(address);
 

@@ -47,13 +47,13 @@ export class Report {
   async make(script: Script, end: End): Promise<Final> {
     const { browser, doings, filesOver, names, tabsOf, windowsOver } = this.#around;
     const isOver = end.how === 'finished' || end.how === 'failed';
+    await script.allFinished();
     // What the page itself has put into a password field was typed by nobody.
     const silent = await learnAll(this.#around, tabsOf(script.job), isOver ? PASSWORDS : READING);
     const value = end.how === 'finished' ? this.notesOf(script, [end.gave]) : [];
     const unused = script.blank && browser.tabOf(script.blank);
-    const open = tabsOf(script.job).filter((tab) => tab !== unused);
-    await script.allFinished();
-    const pages = open.flatMap((tab) => browser.pageOf(tab) ?? []);
+    const remaining = () => tabsOf(script.job).filter((tab) => tab !== unused);
+    const pages = remaining().flatMap((tab) => browser.pageOf(tab) ?? []);
     // A page that prints stands still, and could not be read. Whoever stopped the script does not wait for a long PDF.
     const printed = (): Promise<unknown> => (isOver ? windowsOver(script) : within(READING, windowsOver(script)));
     await printed();
@@ -72,6 +72,7 @@ export class Report {
     ]);
     if (end.how === 'finished' && end.gave === undefined && !facts.length)
       facts.push({ about: 'job', is: 'returned nothing' });
+    const open = remaining();
     facts.push(await this.#left(script, open));
     const lines: readonly Note[] = write(sayAll(facts), this.#clean(script));
     const kept = hasSecret(script) ? lines.map(unsaved) : lines;

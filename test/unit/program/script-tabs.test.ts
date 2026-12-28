@@ -78,3 +78,15 @@ test('a window of a secret page is secret also once it has closed, and so is wha
     }
   }
 });
+
+test('stopping a script ends its wait for a silent window', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { hear, script } = secretPage();
+  hear(opens(popup, opener));
+  let answered = false;
+  const answer = script.allFinished().then(() => (answered = true));
+  await new Promise<void>((next) => setImmediate(next));
+  assert.equal(answered, false);
+  script.cutOff();
+  await answer;
+});

@@ -3,6 +3,7 @@
 import type { Page } from 'playwright-core';
 import type { Saved, SeenTab } from '../core/tabs-saved.ts';
 import { start, write } from '../core/tabs-saved.ts';
+import { CONNECT, SILENT } from '../core/tabs-time.ts';
 import { useOf } from '../core/tabs.ts';
 import type { BrowserRun } from '../core/tabs.ts';
 import { Name } from '../shared/answer.ts';
@@ -13,6 +14,7 @@ import { settled } from './pages.ts';
 import type { Requests } from './pages.ts';
 import { sayer } from './of-tab.ts';
 import { pageAround } from './relay/inside.ts';
+import { ARRIVES } from './report/new-tabs.ts';
 import { factOfWindow, factsOf, questionFact } from './report/refusals.ts';
 import type { Names, Now } from './report/refusals.ts';
 import { ENDED } from './scripts/ended.ts';
@@ -26,6 +28,7 @@ import type { Disk } from './shell/disk.ts';
 import type { Queue } from './shell/queue.ts';
 import type { Handover } from './update/handover.ts';
 import { Refused, TabShell } from './shell/tabs.ts';
+import { within } from './within.ts';
 
 export interface Around {
   readonly browser: Browser;
@@ -75,13 +78,27 @@ export class ScriptTabs {
         tell: (job, fact) => {
           const script = around.scriptOf(job);
           if (!script) return;
-          if (fact.is === 'stood still') return script.tell(factOfWindow(fact, namesFor(script)));
+          if (fact.is === 'stood still') {
+            if (fact.became.is === 'opened again') this.#got(job, fact.became.now);
+            return script.tell(factOfWindow(fact, namesFor(script)));
+          }
           const typed = this.#answeredWith.get(fact.tab) ?? '';
           script.tellLater(() => questionFact(fact, namesFor(script), typed, !this.shell.state.open.has(fact.tab)));
         },
         answers: (tab) => this.listeners.has(tab, 'dialog', (script) => !script.over),
         hears: (tab) => this.listeners.has(tab, 'dialog'),
         got: (job, tab) => this.#got(job, tab),
+        opening: (job, work, again) => {
+          const script = around.scriptOf(job);
+          if (!script) return;
+          if (again === undefined) return void script.unfinished.add(within(SILENT + ARRIVES, work, script.stopped));
+          let pending = true;
+          const done = work.finally(() => (pending = false));
+          script.unfinished.add(within(CONNECT + ARRIVES, done, script.stopped));
+          script.tellLater(() =>
+            pending ? { about: 'tab', is: 'window stood still', address: again, became: 'opening' } : undefined,
+          );
+        },
       },
       start(saved, open, Date.now(), run),
     );

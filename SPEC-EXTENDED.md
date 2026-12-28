@@ -35,10 +35,11 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 - **Worked:** `autoDiscardable: false` on agents' tabs, so the browser does not unload one and lose what was typed.
 - Two scripts that need the first agents' window at the same moment get the same one.
 - While a tab is being connected it can close, ask something, or open another. A closed one must not come back as open. A question must be answered and told, or the page that opened the tab stops too.
-- **Seen:** a window that a page opens can ask something before the debugger is there. Mostly Chrome on Windows, with the first window after the browser has started: 3 of 4 starts on a slow machine. Vivaldi was never late there.
+- **Seen** in Chrome on Windows. On 3 of 4 starts on a slow machine the first new window asked a question before the debugger was there. This happened in Vivaldi on Linux too when the extension was paused for half a second.
   - Either the browser closes the question by itself, as with Cancel, and notes that in the console (not for `alert`). Or it shows a box of its own in the agents' window. The debugger cannot answer that one, and the page and the one that opened it stand still.
   - **Worked** in Chrome: setting off for another address closes the box, as with Cancel. If that request gets an empty reply (204, through `Fetch`), the page stays and goes on, and its server hears nothing.
-  - In Vivaldi only closing the tab closes the box.
+  - In Vivaldi, closing the tab closes the box. Loading a blank page first can leave the opener stuck even after the tab has closed. Close a window that has not answered yet directly and tell the agent what became of its replacement.
+  - When several windows ask at once, closing one can cancel a question in another. The browser tells of the Cancel even if it never said what the page asked.
   - `Performance.getMetrics` tells the two apart: a page that is busy with a script answers it, one with a box does not.
 - **Seen:** a window that is only there for a download can be refused its page, and be gone, before the debugger is there: on a slow Windows one of ten. Then the debugger never says that the page started a download, and nobody can tell whose the file is.
   - **Worked:** the extension tells of the window before anything else about it, also when it is gone already. From the refusal and the new entry in the browser's list of downloads the program makes the missing word.

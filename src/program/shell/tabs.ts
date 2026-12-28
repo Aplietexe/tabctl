@@ -21,6 +21,7 @@ export interface Around {
   answers(tab: TabId): boolean;
   hears(tab: TabId): boolean;
   got(job: JobId, tab: TabId): void;
+  opening(job: JobId, work: Promise<void>, again?: string): void;
 }
 
 export class Refused extends Error {
@@ -123,7 +124,8 @@ export class TabShell {
         const connecting = this.#connect(order).finally(() => {
           if (this.#connecting.get(order.tab) === connecting) this.#connecting.delete(order.tab);
         });
-        return void this.#connecting.set(order.tab, connecting);
+        this.#connecting.set(order.tab, connecting);
+        return this.#window(order.tab, connecting);
       }
       case 'let go':
         this.#guarded.delete(order.tab);
@@ -135,9 +137,9 @@ export class TabShell {
           this.#core.send({ on: 'not closed', tab: order.tab });
         });
       case 'create':
-        return void this.#create(order.for);
+        return this.#window(order.for, this.#create(order.for));
       case 'go':
-        return void this.#go(order.tab, order.address);
+        return this.#window(order.tab, this.#go(order.tab, order.address));
       case 'answer':
         return this.#answer(order);
       case 'grant':
@@ -152,6 +154,19 @@ export class TabShell {
       case 'wake':
         return this.#alarm.set(order.at);
     }
+  }
+
+  #window(forWhom: Purpose | TabId, work: Promise<void>): void {
+    if (typeof forWhom === 'number') {
+      const tab = this.state.open.get(forWhom);
+      if (!tab) return;
+      const { user, link } = tab;
+      if (user.is === 'job' && link.is === 'connecting' && link.window === 'silent')
+        return this.#around.opening(user.job, work);
+      if (user.is !== 'tabctl') return;
+      forWhom = user.for;
+    }
+    if (forWhom.is === 'window') this.#around.opening(forWhom.job, work, forWhom.address);
   }
 
   async #connect({ tab, agents, attempt }: TabOrder & { do: 'connect' }): Promise<void> {

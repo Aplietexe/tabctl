@@ -42,7 +42,7 @@ export type TabFact = { readonly about: 'tab' } & (
   | {
       readonly is: 'window stood still';
       readonly address: string;
-      readonly became: 'left' | 'closed' | { readonly notOpenedAgain: string };
+      readonly became: 'left' | 'closed' | 'opening' | { readonly notOpenedAgain: string };
     }
   | { readonly is: 'busy'; readonly ran: Ran; readonly tab: Name; readonly job: Name; readonly forMs: number }
   | { readonly is: 'left open'; readonly tabs: readonly Left[] }
@@ -146,6 +146,7 @@ export function sayTab(fact: TabFact): readonly Draft[] {
 function stoodStill(became: Extract<TabFact, { is: 'window stood still' }>['became']): Said {
   if (became === 'left') return line`It is one of the person's, so it was left as it is.`;
   if (became === 'closed') return line`It was closed.`;
+  if (became === 'opening') return line`It was closed. Tabctl tried to open it again and has no answer yet.`;
   return line`It was closed, and opening it again failed: ${new PageText(became.notOpenedAgain)}.`;
 }
 

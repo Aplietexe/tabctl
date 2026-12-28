@@ -38,9 +38,9 @@ export class Questions {
   known(tab: TabId): void {
     this.#early.delete(tab);
   }
-  leaving(tab: TabId): void {
-    this.#early.delete(tab);
+  leaving(tab: TabId): boolean {
     this.#leaving.add(tab);
+    return this.#early.delete(tab);
   }
   gone(tab: TabId): void {
     for (const about of [this.#open, this.#comes, this.#leaving, this.#opened, this.#early]) about.delete(tab);
