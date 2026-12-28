@@ -10,8 +10,9 @@ export type WindowFact = { readonly about: 'window'; readonly tab: Name } & (
   /** `waits`: it could not be told no, and the window stays open. */
   | { readonly is: 'only a person'; readonly asks: ForPerson; readonly waits?: true }
   | { readonly is: 'printed'; readonly pdf: Known<{ readonly path: string }> }
-  /** No script waited for that. `cannot`: one did, but it was asked for in a way that tabctl cannot answer. */
-  | { readonly is: 'wants a file'; readonly cannot?: true }
+  /** `true`: a script waited but could not answer. `no click`: Chrome blocked the chooser. */
+  | { readonly is: 'wants a file'; readonly cannot?: true | 'no click' }
+  | { readonly is: 'early file request'; readonly what: 'file' | 'save'; readonly refused: boolean }
   /** With the newer file windows, a page can write to a file it was given. */
   | { readonly is: 'file written' | 'file deleted'; readonly name: string }
   | {
@@ -41,21 +42,15 @@ export type WindowFact = { readonly about: 'window'; readonly tab: Name } & (
       readonly isThere: boolean;
       readonly isKnown: boolean;
     }
-  /** It asked for a window before tabctl reached it. `tab` is where it is now. */
-  | {
-      readonly is: 'opened again';
-      readonly what: 'page' | 'window';
-      readonly stuckOn: StuckOn;
-      readonly address: string;
-    }
+  /** A new window stopped responding before tabctl could connect. `tab` is its replacement. */
+  | { readonly is: 'opened again'; readonly address: string; readonly trouble: string | undefined }
   | { readonly is: 'no full screen' }
-  /** One of the person's tabs. `no way back`: in Vivaldi the keyboard could not be given back to the tab in front. */
-  | { readonly is: 'no input'; readonly why: 'asleep' | 'no way back'; readonly address: string }
+  /** Chrome put this tab to sleep, and the person has not gone back to it yet. */
+  | { readonly is: 'no input'; readonly address: string }
 );
 export type Warning = keyof typeof WARNS_OF;
 export const PERMISSIONS = ['location', 'notifications', 'camera', 'microphone', 'clipboard'] as const;
 export type Permission = (typeof PERMISSIONS)[number];
-type StuckOn = 'print' | 'question' | 'other';
 
 const PERSON = {
   passkey: 'a passkey or security key',
@@ -77,12 +72,6 @@ const WARNS_OF = {
   other: '',
 } as const;
 
-const STUCK = {
-  print: 'it printed',
-  question: 'it asked a question',
-  other: 'a window of the browser was open',
-} as const;
-
 export function sayWindow(fact: WindowFact): readonly Draft[] {
   const { tab } = fact;
   switch (fact.is) {
@@ -102,7 +91,19 @@ export function sayWindow(fact: WindowFact): readonly Draft[] {
       ];
     case 'printed':
       return [line`The page in ${tab} printed. Nothing came out of a printer. ${pdf(fact.pdf)}`];
+    case 'early file request': {
+      const answer = fact.refused ? line`The page got Cancel.` : line`tabctl did not choose a file.`;
+      return [
+        fact.what === 'save'
+          ? line`The page in ${tab} asked to save a file before tabctl was ready. ${answer} Start page.waitForEvent('download') before the page asks again. Use give(download) to get the file.`
+          : line`The page in ${tab} asked for a file or folder before tabctl was ready. ${answer} Start page.waitForEvent('filechooser') before the page asks again, then use chooser.setFiles('/path').`,
+      ];
+    }
     case 'wants a file':
+      if (fact.cannot === 'no click')
+        return [
+          line`Chrome blocked the file chooser in ${tab} because the page asked without a real click. No file was selected. Use page.locator('input[type=file]').setInputFiles('/path') or start page.waitForEvent('filechooser') before page.click('…').`,
+        ];
       return [
         fact.cannot
           ? line`The page in ${tab} asked for a file or folder and got none. Your script waited for it, but could not get this one: a frame asked, or the page had kept the function of the browser from before. For a frame, open its address in a tab of its own. Else listen for 'filechooser' and 'download' first, then load the page again.`
@@ -143,21 +144,18 @@ export function sayWindow(fact: WindowFact): readonly Draft[] {
       ];
     case 'opened again':
       return [
-        line`A ${fact.what} stood still while it was loading, because ${STUCK[fact.stuckOn]} before tabctl was ready for that. It has been opened again in ${tab}, and there this does not stop it: ${new Address(fact.address)}. What it did before may have happened twice.`,
+        fact.trouble === undefined
+          ? line`A window stood still while it was loading. Its page has been opened again in ${tab} at ${new Address(fact.address)}. What it did before may have happened twice.`
+          : line`A window stood still while it was loading. Opening ${new Address(fact.address)} again in ${tab} failed with ${new PageText(fact.trouble)}. Check the tab before trying again.`,
       ];
     case 'no full screen':
       return [
         line`The page in ${tab} asked for full screen and the browser refused, because the tab is not in front. The page goes on without it.`,
       ];
-    case 'no input': {
-      const why =
-        fact.why === 'asleep'
-          ? line`Chrome had put this tab to sleep. Its page is loaded again and can be read, but takes no clicks and no keys until the person has gone to it.`
-          : line`the keyboard could not have been given back to the person after it. In front in that window is a page of the browser itself, a page with developer tools, or a pop-up of another extension.`;
+    case 'no input':
       return [
-        line`Nothing was clicked or typed in ${tab}: ${why} To act there now, use a tab of your own: open("${new Address(fact.address)}")`,
+        line`Nothing was clicked or typed in ${tab}: Chrome had put this tab to sleep. Its page is loaded again and can be read, but takes no clicks and no keys until the person has gone to it. To act there now, use a tab of your own: open("${new Address(fact.address)}")`,
       ];
-    }
   }
 }
 

@@ -50,7 +50,7 @@ function sentence(fact: CallFact): Said {
     case 'no script':
       return line`Nothing was done, because there was no script. Give it as \`code\`.`;
     case 'no browser name':
-      return line`Nothing was done. ${new PageText(fact.given)} is not the name of a browser. Such names look like "${fact.such}". Machines: ${list(fact.machines, 20)}. Browsers: chrome, vivaldi.`;
+      return line`Nothing was done. ${new PageText(fact.given)} is not the name of a browser. Such names look like "${fact.such}". Machines: ${list(fact.machines, 20)}. Only Chrome is supported.`;
     case 'no tab name':
       return line`Your script did not run. ${new PageText(fact.given)} is not the name of a tab. Such names look like "${fact.such}". Leave out \`tab\` to start in a new one. To choose the browser for it, use \`on\`.`;
     case 'two browsers':

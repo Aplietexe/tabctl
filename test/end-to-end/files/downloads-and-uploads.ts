@@ -1,7 +1,7 @@
 // Files in both directions: whole, with a safe name, on the agent's machine, and only at the script that asked. The
 // server compares hashes, and it cuts some files in the middle.
 import { createHash } from 'node:crypto';
-import { IS_SLOW, PATIENCE_MS } from '../../harness/patience.ts';
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { check, field, js, set, type Test } from '../support/checks.ts';
@@ -10,9 +10,8 @@ import { reply, type Hit } from '../support/site/server.ts';
 import { allFiles, hashOf, sha256, size, textIn } from '../support/system.ts';
 import { sleep, until, word } from '../support/wait.ts';
 
+const MANY = 12;
 /** What the server sent, by the page that asked for it. */
-/** In Vivaldi one clicks after the other. Where each click takes long, the last of twelve would have no time left. */
-const MANY = IS_SLOW ? 4 : 12;
 const sent = new Map<string, string>();
 const who = (hit: Hit) => new URL(hit.headers.referer ?? 'http://x').searchParams.get('who') ?? 'nobody';
 

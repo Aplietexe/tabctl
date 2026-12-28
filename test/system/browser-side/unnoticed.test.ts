@@ -6,7 +6,7 @@ import type { FrameLocator, Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
 import { IS_SLOW } from '../../harness/patience.ts';
 import { cornerOfFront, onlyOf, type Seen, seen, steps, withoutFlicker } from './observed.ts';
-import { LIMIT, oneWorld, VIVALDI } from './start.ts';
+import { LIMIT, oneWorld } from './start.ts';
 
 const here = oneWorld('observe.html?page=hand');
 
@@ -51,7 +51,6 @@ async function byHand(at: { x: number; y: number }, name: string): Promise<void>
         .some(({ type }) => type === 'mousemove');
     });
   };
-  // Vivaldi can hand a key to the page before the click that came first. No person is that fast.
   const click = async (times = 1): Promise<void> => {
     const heard = (): number => seen(here.site, name).filter(({ type }) => type === 'click').length;
     const before = heard();
@@ -134,15 +133,15 @@ test('clicks, keys and the wheel say the same as by hand, also in a frame of ano
     const [, , , , wx = 0, wy = 0] = sizes as number[];
     return [px - wx, py - wy];
   };
-  const [left = 0, top = 0] = corner(seen(site, 'hand').slice(from), byPerson);
+  const [left = 0] = corner(seen(site, 'hand').slice(from), byPerson);
   // Around the page is what the window has there. By hand a little more: Chrome's "… started debugging this browser".
   const frame = ({ sizes }: Seen): readonly [number, number] => {
     const [innerWidth = 0, innerHeight = 0, outerWidth = 0, outerHeight = 0] = sizes as number[];
     return [outerWidth - innerWidth, outerHeight - innerHeight];
   };
   // Chrome counts the place of a click in a tab behind from the corner of the window, and on Linux without its edges.
-  const chromes = { linux: [0, 0], darwin: frame(byAgents) }[process.platform as string] ?? [left, 0];
-  assert.deepEqual(corner(seen(site, 'agent'), byAgents), VIVALDI ? [left, top] : chromes);
+  const expected = { linux: [0, 0], darwin: frame(byAgents) }[process.platform as string] ?? [left, 0];
+  assert.deepEqual(corner(seen(site, 'agent'), byAgents), expected);
   const [[side, bars], [sideByHand, barsByHand]] = [frame(byAgents), frame(byPerson)];
   assert.equal(side, sideByHand);
   assert.ok(bars <= barsByHand && bars >= barsByHand - 60, `${bars} above the page, ${barsByHand} by hand`);
@@ -165,29 +164,18 @@ test('connecting, reading, a picture and letting go look like a glance at the ta
 
   const glanced = await here.persons('observe.html?page=glance');
   const [front] = (await browser.call('tabs', {})).filter(({ active, agents }) => active && !agents);
-  const glance = async (): Promise<number> => {
+  const byPerson = await during('glance', async () => {
     for (const [tab, now] of [
       [glanced, 'visible'],
       [front!.id, 'hidden'],
     ] as const) {
       await here.inExtension(`chrome.tabs.update(${tab}, { active: true }).then(() => 0)`);
-      if (!VIVALDI)
-        await until(`the page is ${now}`, () =>
-          seen(site, 'glance').some(({ type, visible }) => type === 'visibilitychange' && visible === now),
-        );
-    }
-    return Date.now();
-  };
-  const byPerson = await during('glance', async () => {
-    let last = await glance();
-    // Vivaldi tells the page of both only afterwards. If it was too short for it, not at all.
-    await until('the page has heard of it', async () => {
-      if (Date.now() - last > 2_000) last = await glance();
-      return ['visibilitychange', 'focus', 'blur'].every((what) =>
-        seen(site, 'glance').some(({ type }) => type === what),
+      await until(`the page is ${now}`, () =>
+        seen(site, 'glance').some(({ type, visible }) => type === 'visibilitychange' && visible === now),
       );
-    });
+    }
   });
+  for (const what of ['visibilitychange', 'focus', 'blur']) assert.ok(byPerson.has(what), what);
 
   const tab = await here.persons('observe.html?page=read');
   const byAgent = await during('read', async () => {

@@ -62,16 +62,15 @@ const LEAVES: readonly { readonly code: string; readonly says?: RegExp; readonly
 ];
 
 const setUp = (t: Test, n: number) => `const URL = ${js(t.page('/busy', { n }))}; await page.goto(URL); `;
-const seenJobs = (text: string) => [...text.matchAll(/[\w.-]+\/(?:chrome|vivaldi)[^\s"']*\/job-\w+/g)].map(([x]) => x);
 
 /** Starts one script and learns its name from the list. One after the other: the list does not say whose a job is. */
 async function begin(t: Test, code: string, tab?: string): Promise<{ job: string; answer: Promise<Said | string> }> {
-  const before = new Set(seenJobs((await t.ask({ job: 'list' })).text));
+  const before = new Set((await t.ask({ job: 'list' })).listedJobs);
   const agent = await t.agent();
   const answer = agent.tryTo({ code, ...(tab && { tab }) });
   const job = await until(
     'the job',
-    async () => seenJobs((await t.ask({ job: 'list' })).text).find((j) => !before.has(j)),
+    async () => (await t.ask({ job: 'list' })).listedJobs.find((j) => !before.has(j)),
     10_000,
     20,
   );

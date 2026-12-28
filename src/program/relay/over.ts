@@ -3,10 +3,6 @@
 // When a real mouse comes over a frame of another site, the page around it hears that. When it leaves, the frame does.
 // Browsers tell them only of the real one, so they are told here. What begins with a press in such a frame stays with it
 // until the button is up, wherever the mouse is by then. Browsers do that only for the real one too.
-//
-// In Vivaldi all that the mouse does goes to the frame directly. Given to the page, it is for the browser to find the
-// frame, and while a tab opens or closes in the same window Vivaldi hands up to a third of it to the page around the frame
-// and reports that all went well. A click was lost that way. (test/system/browser-side/over.test.ts)
 import { beside } from '../../page/beside.ts';
 import type { Json, JsonObject } from '../../shared/channel.ts';
 import { objectIn } from '../messages.ts';

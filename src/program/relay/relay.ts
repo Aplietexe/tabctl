@@ -2,11 +2,9 @@
 // it out tab by tab. https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
 import type { ConnectOverCDPTransport } from 'playwright-core';
-import { loaded } from '../../page/loaded.ts';
 import { opensApp } from '../../page/own-world/apps.ts';
-import type { BrowserEvent, Does, Hello, Json, JsonObject } from '../../shared/channel.ts';
+import type { BrowserEvent, Does, Json, JsonObject } from '../../shared/channel.ts';
 import type { TabId } from '../../shared/names.ts';
 import type { Owner, TabEvent } from '../browser.ts';
 import { type Channel, TabGone } from '../channel.ts';
@@ -16,7 +14,6 @@ import { Boxes } from './boxes.ts';
 import { credentialsIn } from './credentials.ts';
 import { EarlyRequests } from './early-requests.ts';
 import { EarlyDownloads } from './early.ts';
-import { Drawn } from './drawn.ts';
 import { folderIn, handOver } from './folder.ts';
 import { Input } from './input.ts';
 import { Line } from './line.ts';
@@ -51,12 +48,11 @@ export class Relay implements ConnectOverCDPTransport {
   onmessage?: (message: object) => void;
   onclose?: (reason?: string) => void;
   readonly #channel: Channel;
-  readonly #hello: Hello;
+  readonly #userAgent: string;
   readonly #report: (event: TabEvent) => void;
   /** What has to be done in the page of an agent's tab as long as it is there. */
   beforeClosing: (tab: TabId) => Promise<unknown> | undefined = () => undefined;
   readonly #input: Input;
-  readonly #drawn: Drawn;
   readonly #front: Front;
   readonly #lines = new Map<TabId, Line>();
   readonly #known = new WeakSet<Line>();
@@ -75,9 +71,9 @@ export class Relay implements ConnectOverCDPTransport {
   #languages: Promise<string> | undefined;
   #sessions = 0;
 
-  constructor(channel: Channel, hello: Hello, report: (event: TabEvent) => void, front: Front) {
+  constructor(channel: Channel, userAgent: string, report: (event: TabEvent) => void, front: Front) {
     this.#channel = channel;
-    this.#hello = hello;
+    this.#userAgent = userAgent;
     this.#report = report;
     this.#front = front;
     this.questions = new Questions(report);
@@ -89,10 +85,7 @@ export class Relay implements ConnectOverCDPTransport {
     void this.#visits.start().catch(() => {});
     this.#warnings = new Warnings(channel, report);
     this.#boxes = new Boxes(channel, (tab) => this.questions.get(tab) !== undefined);
-    const isConnected = (tab: TabId): boolean => this.#lines.get(tab)?.connected === true || this.#opening.has(tab);
-    this.#drawn = new Drawn(channel);
-    const lines = (): Iterable<Line> => this.#lines.values();
-    this.#input = new Input({ vivaldi: hello.vivaldi, channel, isConnected, lines, drawn: this.#drawn, report });
+    this.#input = new Input({ channel, report });
     channel.onEvent((event) => this.#hear(event));
     // Everything that still waits inside Playwright ends with it.
     void channel.closed.then(() => this.onclose?.('The browser is gone.'));
@@ -127,11 +120,6 @@ export class Relay implements ConnectOverCDPTransport {
     this.#emit(null, 'Browser.downloadProgress', { guid, totalBytes: 0, receivedBytes: 0, state });
   }
 
-  async draws(tab: TabId): Promise<void> {
-    const line = this.#lines.get(tab);
-    if (line && this.#hello.vivaldi && line.owner === 'agents') await this.#drawn.mustDraw(line);
-  }
-
   async pastWarning(tab: TabId, address: string): Promise<() => Promise<void>> {
     const line = this.#lines.get(tab);
     if (!line) throw new TabGone(tab);
@@ -139,8 +127,8 @@ export class Relay implements ConnectOverCDPTransport {
     return line.pastWarning(address);
   }
 
-  prints(until: Promise<unknown> | undefined): void {
-    this.#input.prints(until);
+  prints(): void {
+    this.#input.prints();
   }
   callOffInput(tab: TabId): void {
     const line = this.#lines.get(tab);
@@ -190,14 +178,10 @@ export class Relay implements ConnectOverCDPTransport {
       report: this.#report,
       askAgain: (tab) => this.questions.again(tab),
       asks: (tab) => this.questions.comes(tab),
-      notAfter: (line, method, params) => this.#input.notAfter(line, method, params),
       emit: (session, method, params) => this.#emit(session, method, params),
       languages: () => (this.#languages ??= this.#askLanguages()),
       numbers: this.numbers,
       mark: this.mark,
-      push: async (line) => {
-        if (this.#hello.vivaldi && owner === 'agents') await this.#drawn.push(line);
-      },
     });
     this.#lines.set(tab, line);
     this.#emit(null, 'Target.attachedToTarget', {
@@ -263,27 +247,15 @@ export class Relay implements ConnectOverCDPTransport {
       await line.whenConnected(() => line.cdp('Page.close'));
       return;
     }
-    const opening = this.questions.leaving(tab);
-    if (line && !(opening && this.#hello.vivaldi)) {
-      const isReady = line.whenConnected(async () => this.beforeClosing(tab));
-      await within(2_000, isReady);
-      await this.#empty(line);
+    this.questions.leaving(tab);
+    if (line) {
+      await within(
+        2_000,
+        line.whenConnected(async () => this.beforeClosing(tab)),
+      );
+      if (this.questions.get(tab)) await line.cdp('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
     }
     await this.#channel.ask('close', { tab });
-  }
-
-  /**
-   * Vivaldi crashes when it closes a tab whose page asks "Leave?" for the second time. A blank page never asks. It has to
-   * be there with all that belongs to it: a tab that is still on its way is not closed at all, or the browser crashes. A
-   * page that is stuck does not make room for it. Then the tab is closed as it is.
-   */
-  async #empty(line: Line): Promise<void> {
-    if (this.questions.get(line.tab)) await line.cdp('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
-    let failed = false;
-    line.send(null, 'Page.navigate', { url: 'about:blank' }).catch(() => (failed = true));
-    for (const end = Date.now() + 2_000; !failed && line.url !== 'about:blank' && Date.now() < end;) await sleep(10);
-    if (line.url === 'about:blank')
-      await within(1_000, line.cdp('Runtime.evaluate', { expression: `(${String(loaded)})()`, awaitPromise: true }));
   }
 
   #hear(event: BrowserEvent): void {
@@ -302,7 +274,7 @@ export class Relay implements ConnectOverCDPTransport {
       if (line && this.#known.has(line)) this.questions.known(event.tab);
       else if (event.attached) {
         this.#requests.opened(event.tab);
-        if (!this.#hello.vivaldi) this.#boxes.opened(event.tab);
+        this.#boxes.opened(event.tab);
       }
     } else if (event.on === 'removed') this.#removed(event.tab);
     else if (event.on === 'refused') {
@@ -339,7 +311,7 @@ export class Relay implements ConnectOverCDPTransport {
     }
     if (this.#boxes.hear(tab, method, params)) return;
     if (method === 'Page.javascriptDialogClosed') this.questions.closed(tab, params);
-    if (method === 'Log.entryAdded') this.questions.noted(tab, params);
+    if (method === 'Log.entryAdded') this.questions.noted(tab, params, this.#lines.get(tab)?.use.acts);
     this.trust.hear(tab, session, method, params);
     const heard = { method, params, child: session ?? null };
     if (!this.#requests.hear(tab, heard)) this.#lines.get(tab)?.hear(heard);
@@ -415,8 +387,6 @@ export class Relay implements ConnectOverCDPTransport {
     if (method === 'Page.reload') return this.#visits.again(line.tab, line.url, () => line.send(child, method, params));
     if (method.startsWith('Input.dispatch') || method === 'Input.insertText')
       return line.whenConnected(() => this.#input.send(line, child, method, params));
-    if (method === 'Page.captureScreenshot' && this.#hello.vivaldi)
-      return this.#drawn.picture(line, () => line.send(child, method, params));
     const folder = folderIn(method, params);
     if (folder !== undefined)
       return handOver((does, given) => line.send(child, does, given), folder, textIn(params, 'objectId'));
@@ -462,7 +432,7 @@ export class Relay implements ConnectOverCDPTransport {
 
   readonly #browser: { readonly [method: string]: (params: JsonObject) => Promise<Json | void> } = {
     'Browser.getVersion': async () => {
-      const { userAgent } = this.#hello;
+      const userAgent = this.#userAgent;
       const product = `Chrome/${/Chrome\/([\d.]+)/.exec(userAgent)?.[1] ?? '0'}`;
       return { protocolVersion: '1.3', product, userAgent, revision: '', jsVersion: '' };
     },

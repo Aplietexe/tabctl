@@ -56,7 +56,7 @@ const NO_TOKEN: No = { name: 'NetworkError', message: 'Error retrieving a token.
 const ONLY_SOUND: No = { name: 'NotSupportedError', message: 'Not supported' };
 const WAYS: Readonly<Record<string, Way>> = {
   identity: { what: 'signin', no: NO_TOKEN },
-  // Vivaldi has no window for it, and Chrome none in a tab behind. This is what they say then.
+  // Chrome shows no window for this in a tab behind.
   digital: { what: 'signin', no: NO_TOKEN, click: 'last', uses: true },
   'MediaDevices.prototype.getDisplayMedia': {
     what: 'screen',
@@ -167,7 +167,6 @@ function calls(what: string, given: Options, file: string): Promise<unknown>[] {
     ],
     digital: () => ['credentials', 'get', { digital: { requests: [{ protocol: 'a', data: {} }] } }, []],
     'Navigator.prototype.share': () => ['shares', 'share', { text: 'a' }, []],
-    'Element.prototype.requestFullscreen': () => ['nowhere', 'requestFullscreen', {}, []],
     // `file` is no name of a service either, and none that a page would give
     'Bluetooth.prototype.requestDevice': () => [
       'bluetooth',
@@ -177,15 +176,13 @@ function calls(what: string, given: Options, file: string): Promise<unknown>[] {
     ],
   };
   const [on, does, right, mistakes] = tries[what]?.() ?? ['window', what, {}, []];
-  // An element that is nowhere cannot fill the screen. Its own document hears that, and not the page's.
-  const nowhere = document.implementation.createHTMLDocument('').body;
   // It looks for a click before anything else, uses it up, and has a function that only says whether it likes something.
   const shares = {
     share: async (of: ShareData) => {
       if (!navigator.canShare(of)) throw new Error('no');
     },
   };
-  const others: Readonly<Record<string, unknown>> = { window, navigator, nowhere, shares };
+  const others: Readonly<Record<string, unknown>> = { window, shares };
   const at = (others[on] ?? navigator[on as keyof Navigator]) as Record<string, (of: unknown) => Promise<unknown>>;
   const { files } = given;
   const like = (one: unknown): unknown => {
@@ -404,11 +401,7 @@ export async function answer(
     what = has('identity') ? 'identity' : 'digital';
   }
   const world = await ours();
-  const way = WAYS[what];
-  if (!way) {
-    if (!isKnown || (await isRight(at, world, what, options, page.name))) await useClick(at, world);
-    return NOTHING;
-  }
+  const way = WAYS[what]!;
   // Without a click the browser says no by itself.
   if (way.click && !(await evaluate(at, world, 'navigator.userActivation.isActive', BY_VALUE)).value) return NOTHING;
   const refused: Answer = { words: [way.what, 'refused'] };

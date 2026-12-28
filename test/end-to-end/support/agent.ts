@@ -14,8 +14,8 @@ export interface Ask {
   readonly stop?: string;
 }
 
-const TAB = /\[([\w.-]+\/(?:chrome|vivaldi)(?:\/[^\n:"\]]+)?:\d+)(?: "|\])/g;
-const JOB = /([\w.-]+\/(?:chrome|vivaldi)(?:\/[^\s"'/]+)?\/job-\w+(?:@\d+)?)/;
+const TAB = /\[([\w.-]+\/chrome(?:\/[^\n:"\]]+)?:\d+)(?: "|\])/g;
+const JOB = /([\w.-]+\/chrome(?:\/[^\s"']+)?\/job-\w+)(?:@\d+)?/g;
 
 /** One answer, read the way its first lines say it should be read. */
 export class Said {
@@ -61,8 +61,12 @@ export class Said {
     if (!first) throw new Error(`the answer names no tab:\n${this.text.slice(0, 600)}`);
     return first;
   }
+  /** Names in a job list, without the position of a reader. */
+  get listedJobs(): string[] {
+    return [...this.text.matchAll(JOB)].map((m) => m[1] ?? '');
+  }
   get job(): string | undefined {
-    return JOB.exec(this.told)?.[1];
+    return this.told.match(JOB)?.[0];
   }
   get running(): boolean {
     return this.job !== undefined && /\brunning\b/i.test(this.told);

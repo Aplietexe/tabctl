@@ -9,7 +9,7 @@ export function opensApp(url: string): boolean {
 }
 /** The browser shows these or refuses them, and asks nobody. */
 export function noApps(): readonly string[] {
-  return 'http https ws wss data blob about file filesystem javascript view-source devtools vivaldi chrome chrome-extension chrome-untrusted chrome-search chrome-error chrome-native chrome-distiller chrome-devtools chrome-guest'.split(
+  return 'http https ws wss data blob about file filesystem javascript view-source devtools chrome chrome-extension chrome-untrusted chrome-search chrome-error chrome-native chrome-distiller chrome-devtools chrome-guest'.split(
     ' ',
   );
 }

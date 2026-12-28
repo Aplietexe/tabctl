@@ -110,7 +110,7 @@ async function withEverything(t: Test, extension: boolean): Promise<void> {
   t.is((await t.witness.tab(atWork))?.active === true, 'the person’s tab is still in front');
   t.is((await t.witness.page(atWork, 'document.hasFocus()')) === true, 'and has the focus');
   const front = (await t.witness.tabs()).find((x) => x.active && x.windowId === window);
-  if (t.kind === 'chrome') t.has(front?.url ?? '', /agents\.html$/, 'in the agents’ window it is our own page again');
+  t.has(front?.url ?? '', /agents\.html$/, 'in the agents’ window it is our own page again');
 
   const kept = await t.run(
     `await page.click('#count'); return [await page.innerText('#out'), store.n + 1, store.list[1].a].join(' ')`,

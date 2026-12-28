@@ -6,6 +6,8 @@ import { ScriptTabs } from '../../../src/program/script-tabs.ts';
 import type { Around } from '../../../src/program/script-tabs.ts';
 import { Script } from '../../../src/program/scripts/script.ts';
 import { Queue } from '../../../src/program/shell/queue.ts';
+import { openWindows } from '../../../src/program/windows/windows.ts';
+import { Name } from '../../../src/shared/answer.ts';
 import type { JobId, TabId } from '../../../src/shared/names.ts';
 import { Secrets } from '../../../src/shared/secrets.ts';
 
@@ -51,7 +53,7 @@ function secretPage(close: Browser['close'] = async () => {}) {
   shell.send({ on: 'connected', tab: opener, attempt: shell.state.tries, address: 'about:blank' });
   shell.send({ on: 'marked secret', tab: opener });
   const hear = (...events: readonly TabEvent[]) => events.forEach((event) => heard.forEach((listen) => listen(event)));
-  return { tabs, script, hear };
+  return { tabs, script, hear, browser: browser as Browser };
 }
 
 const opens = (tab: TabId, by: TabId): TabEvent => ({
@@ -100,6 +102,34 @@ test('a window of a secret page is secret also once it has closed, and so is wha
       assert.equal(script.secretTabs.has(tab), true, what);
     }
   }
+});
+
+test('a popup asks for files and permission before it connects: only its script is told', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { tabs, script, hear, browser } = secretPage();
+  const nameOf = (id: TabId) => Name.tab('here/chrome', id);
+  const cdp: Parameters<Browser['onCdp']>[0][] = [];
+  browser.onCdp = (listener) => (cdp.push(listener), () => {});
+  browser.beforeClosing = () => {};
+  openWindows(
+    { browser, userOf: (id) => tabs.userOf(id), nameOf, isSecret: tabs.isSecret, secret: () => {}, gives: () => {} },
+    { saved: async () => {} },
+  );
+  hear(opens(popup, opener));
+  for (const tab of [popup, inIt]) {
+    hear({ on: 'asks', tab, what: 'notifications', refused: false });
+    hear({ on: 'asks', tab, what: 'save', refused: true });
+    hear({ on: 'asks', tab, what: 'file without a click', refused: true });
+    for (const send of cdp) send({ on: 'cdp', tab, method: 'Page.fileChooserOpened', params: { backendNodeId: 1 } });
+  }
+  const here = { about: 'window', tab: 'here/chrome:2' };
+  const told = script.facts.map((fact) => fact.about === 'window' && { ...fact, tab: fact.tab.written() });
+  assert.deepEqual(told, [
+    { ...here, is: 'permission', permission: 'notifications' },
+    { ...here, is: 'early file request', what: 'save', refused: true },
+    { ...here, is: 'wants a file', cannot: 'no click' },
+    { ...here, is: 'early file request', what: 'file', refused: false },
+  ]);
 });
 
 test('stopping a script ends its wait for a silent window', async (t) => {

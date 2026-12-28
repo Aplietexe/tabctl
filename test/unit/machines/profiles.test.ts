@@ -24,24 +24,26 @@ const b = 'bbb' as ProfileId;
 const at = (folder: string, name: string) => ({ data: '/data', folder, name });
 
 test('a profile that gets another name: agents learn the new one, and the old one still means it', async () => {
-  await remember(a, 'chrome', at('Default', 'Person 1'));
-  const now = await remember(a, 'chrome', at('Default', 'Work'));
+  await remember(a, at('Default', 'Person 1'));
+  const now = await remember(a, at('Default', 'Work'));
   assert.deepEqual(now.labels, ['Person 1', 'Work']);
   // Back again, and nothing is said twice.
-  assert.deepEqual((await remember(a, 'chrome', at('Default', 'Person 1'))).labels, ['Work', 'Person 1']);
+  assert.deepEqual((await remember(a, at('Default', 'Person 1'))).labels, ['Work', 'Person 1']);
 });
 
 test('two profiles never have the same name, also not one the other had before', async () => {
-  await remember(a, 'chrome', at('Default', 'Me'));
-  await remember(a, 'chrome', at('Default', 'Work'));
-  const second = await remember(b, 'chrome', at('Profile 1', 'me'));
+  await remember(a, at('Default', 'Me'));
+  await remember(a, at('Default', 'Work'));
+  const second = await remember(b, at('Profile 1', 'me'));
   assert.deepEqual(second.labels, ['me (Profile 1)']);
-  // The same name in another browser is another name.
-  assert.deepEqual((await remember('ccc' as ProfileId, 'vivaldi', at('Default', 'Me'))).labels, ['Me']);
+  writeFileSync(
+    path.join(home, 'profiles', 'ccc.json'),
+    JSON.stringify({ profile: 'ccc', browser: 'other', labels: ['Me'] }),
+  );
   const all = await allKnown();
   assert.deepEqual(
     all.map((one) => browserName(one, all)),
-    ['chrome/Work', 'chrome/me (Profile 1)', 'vivaldi'],
+    ['chrome/Work', 'chrome/me (Profile 1)'],
   );
 });
 
@@ -52,7 +54,7 @@ test('programs that start in the same moment', async () => {
     process.env['TABCTL_HOME'] = path.join(home, String(round));
     const start = async (id: ProfileId, turns: number) => {
       for (let i = 0; i < turns; i += 1) await new Promise((later) => setImmediate(later));
-      await remember(id, 'chrome', at(`Profile ${id}`, 'Work'));
+      await remember(id, at(`Profile ${id}`, 'Work'));
     };
     await Promise.all(names.map((id, i) => start(id, i * (round % 20))));
     const labels = (await allKnown()).map((one) => one.labels.at(-1));
@@ -75,7 +77,7 @@ test('the browser says which folder has the profile, and the extension’s stora
   assert.equal(await findProfile([data], a, 'ext'), undefined);
   assert.equal((await localState(data))?.lastUsed, 'Default');
   // A profile without a name of its own yet is called what its folder is called.
-  assert.deepEqual((await remember(b, 'chrome', { data, folder: 'Profile 1', name: '' })).labels, ['Profile 1']);
+  assert.deepEqual((await remember(b, { data, folder: 'Profile 1', name: '' })).labels, ['Profile 1']);
   for (const damaged of ['', '{"profile":', '{"profile":{"info_cache":[]}}', '[]']) {
     writeFileSync(path.join(data, 'Local State'), damaged);
     assert.equal(await localState(data), undefined);

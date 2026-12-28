@@ -125,8 +125,7 @@ export function lookForLogin(): Found {
       if (event.key !== 'Enter' || !event.isTrusted) return;
       const isOurs = heard.due > 0;
       if (isOurs) heard.due--;
-      // One that was meant for another tab can come here: in Vivaldi all tabs of a window share a keyboard. Later it is the
-      // person's.
+      // Also guard an unexpected Enter just after a fill. Later the person can submit their own form again.
       const isOver = !isOurs && Date.now() - (heard.last ?? 0) > 10_000;
       if (isOver || (heard.isRight() && !(isOurs && heard.enters !== heard.before))) heard.enters++;
       else {

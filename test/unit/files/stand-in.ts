@@ -43,10 +43,7 @@ export class StandIn {
   #count = 0;
 
   /** `leftBehind` is what an earlier program left among the copies, with its age in hours. */
-  constructor(
-    t: TestContext,
-    { vivaldi = false, patience = PATIENCE, leftBehind = {} as Readonly<Record<string, number>> } = {},
-  ) {
+  constructor(t: TestContext, { patience = PATIENCE, leftBehind = {} as Readonly<Record<string, number>> } = {}) {
     this.home = mkdtempSync(path.join(tmpdir(), 'tabctl-files-'));
     process.env['TABCTL_HOME'] = this.home;
     this.saved = path.join(this.home, 'person');
@@ -65,7 +62,6 @@ export class StandIn {
       rmSync(this.home, { recursive: true, force: true });
     });
     const browser: Partial<Browser> = {
-      hello: { profile: 'p', vivaldi, userAgent: '', extension: '', version: '', front: true },
       context: this.#context as unknown as Browser['context'],
       downloads: this.downloads,
       tabOf: (page) => page as unknown as TabId,

@@ -17,12 +17,12 @@ function key(code, flags) {
   pause(0.02);
 }
 // oxlint-disable-next-line no-unused-vars -- osascript calls it
-function run([folder, bundle]) {
+function run([folder]) {
   pause(2);
   const front = () => ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier);
   const before = front();
-  for (const app of ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier(bundle)))
-    app.activateWithOptions(2);
+  const chrome = $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.google.Chrome');
+  for (const app of ObjC.unwrap(chrome)) app.activateWithOptions(2);
   pause(1);
   key(G, COMMAND | SHIFT);
   pause(1);

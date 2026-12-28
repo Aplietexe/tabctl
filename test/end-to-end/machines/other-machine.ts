@@ -12,7 +12,7 @@ import { countOf } from './updates.ts';
 
 let started: Promise<Machine> | undefined;
 const far = (t: Test) => (started ??= t.bench.startMachine('far', t.page('/person')));
-const on = (t: Test) => ({ on: `far/${t.kind}` });
+const ON_FAR = { on: 'far/chrome' };
 const counted = (m: Machine) => ({ there: m.relay.lines('there').length, back: m.relay.lines('back').length });
 
 const pages = {
@@ -30,16 +30,16 @@ const pages = {
 /** One script while the connection breaks. It must be neither lost nor run twice, and the agent must know how to go on. */
 async function cut(t: Test, way: 'there' | 'back'): Promise<void> {
   const m = await far(t);
-  await t.run('return 1', on(t));
+  await t.run('return 1', ON_FAR);
   const id = word();
   m.relay.cutAt(way, `${way}-${id}`);
   const code = `/* there-${id} */ await fetch(${js(`${t.site.url}/ran?k=${t.k}`)}); await sleep(1500); return ['back', '${id}'].join('-')`;
-  const said = await t.run(code, on(t));
+  const said = await t.run(code, ON_FAR);
   t.is(m.relay.wasCut, 'the connection broke at that line');
   if (new RegExp(`back-${id}`).test(said.rest))
     return t.is(t.hits('/ran').length === 1, 'the answer came all the same');
   t.is(!said.ok, 'the agent is told', said.text);
-  const job = /far\/\S*job-\w+/.exec(said.told)?.[0] ?? '';
+  const job = /far\/chrome\/job-\w+/.exec(said.told)?.[0] ?? '';
   t.is(job !== '', 'with the name of the job', said.text);
   const later = await (await t.agent()).ask({ job });
   t.has(later.rest, new RegExp(`back-${id}`), 'which gives the answer, also to another agent');
@@ -58,7 +58,10 @@ export const otherMachine = set('other-machine', {
   checks: [
     check('a script runs in the browser there, and the tab’s name leads back', async (t) => {
       const m = await far(t);
-      const r = await t.run(`await page.goto(${js(t.page('/plain'))}); await page.click('#count'); return 'hi'`, on(t));
+      const r = await t.run(
+        `await page.goto(${js(t.page('/plain'))}); await page.click('#count'); return 'hi'`,
+        ON_FAR,
+      );
       t.is(r.tab.startsWith('far/'), 'the machine is part of the name', r.told);
       t.is((await m.witness.tab(r.tab))?.url === t.page('/plain'), 'its browser has that tab', r.told);
       t.is(!(await t.witness.tabs()).some((x) => x.url.includes(t.k)), 'the one here does not');
@@ -69,7 +72,7 @@ export const otherMachine = set('other-machine', {
     }),
     check('one request and one answer for each call, however many steps', async (t) => {
       const m = await far(t);
-      const first = await t.run(`await page.goto(${js(t.page('/plain'))}); return 1`, on(t));
+      const first = await t.run(`await page.goto(${js(t.page('/plain'))}); return 1`, ON_FAR);
       const before = counted(m);
       const r = await t.run(
         `await page.click('#count'); let n = 0; for (let i = 0; i < 40; i++) n += (await page.innerText('h1')).length; await look(page); return n`,
@@ -90,7 +93,7 @@ export const otherMachine = set('other-machine', {
       const before = counted(m);
       const r = await t.run(
         `await page.goto(${js(t.page('/files'))}); await page.setInputFiles('#in', files[0]); const [d] = await Promise.all([page.waitForEvent('download'), page.click('#get')]); return give(d)`,
-        { ...on(t), files: [mine] },
+        { ...ON_FAR, files: [mine] },
       );
       t.is(await t.heard('got'), 'the file arrived in the page', r.text);
       const [got] = t.told('got');
@@ -111,7 +114,7 @@ export const otherMachine = set('other-machine', {
       await far(t);
       const r = await t.run(
         `await page.goto(${js(t.page('/ticket'))}); await page.click('#print'); return 'done'`,
-        on(t),
+        ON_FAR,
       );
       t.has(r.told, /printed/, 'it says that the page printed');
       const [pdf, ...more] = r.files;
@@ -129,12 +132,12 @@ export const otherMachine = set('other-machine', {
       await far(t);
       const agent = await t.agent();
       const said = agent.tryTo({
-        ...on(t),
+        ...ON_FAR,
         code: `log('note one'); await fetch(${js(`${t.site.url}/ran?k=${t.k}`)}); await sleep(50_000); return 'the end'`,
       });
       await until('it to run', () => t.hits('/ran').length > 0);
-      const list = await t.ask({ job: 'list', ...on(t) });
-      const job = /far\/\S*?job-\w+/.exec(list.text)?.[0] ?? '';
+      const list = await t.ask({ job: 'list', ...ON_FAR });
+      const job = list.listedJobs.find((name) => name.startsWith('far/')) ?? '';
       t.is(job !== '', 'the list names it', list.text);
       const stopped = await t.ask({ stop: job });
       t.has(stopped.text, /stopped|ended/i, 'stopped');
@@ -145,14 +148,14 @@ export const otherMachine = set('other-machine', {
       const m = await far(t);
       m.relay.turn(false);
       m.relay.cutAt('there', 'the connection ends here');
-      await t.run(`/* the connection ends here */ return 1`, on(t));
+      await t.run(`/* the connection ends here */ return 1`, ON_FAR);
       const start = Date.now();
-      const r = await t.run('return 1', on(t));
+      const r = await t.run('return 1', ON_FAR);
       t.is(!r.ok && Date.now() - start < 15_000, 'refused soon', { ms: Date.now() - start, text: r.text });
       t.has(r.told, /far/, 'which one');
       t.has(r.told, /here/, 'and which others there are');
       m.relay.turn(true);
-      await until('the machine to be back', async () => (await t.run('return 1', on(t))).ok, undefined, 500);
+      await until('the machine to be back', async () => (await t.run('return 1', ON_FAR)).ok, undefined, 500);
     }),
   ],
 });
@@ -169,25 +172,25 @@ export const updatesOnTwoMachines = set('updates-on-two-machines', {
         const start = countOf(product.version());
         const inScript = (n: string) =>
           `await fetch(${js(`${t.site.url}/ran?k=${t.k}&n=${n}`)}); return 'ran in ' + ${product.versionInScript}`;
-        const tab = await t.run(`await page.goto(${js(t.page('/plain'))}); store.n = 41; return 1`, on(t));
+        const tab = await t.run(`await page.goto(${js(t.page('/plain'))}); store.n = 41; return 1`, ON_FAR);
 
-        const long = t.run(`log('sending part 3'); await sleep(40_000); return 'the long one ended'`, on(t));
+        const long = t.run(`log('sending part 3'); await sleep(40_000); return 'the long one ended'`, ON_FAR);
         await sleep(2000);
         const refused = await product.update();
         t.is(!refused.ok && versions().every((v) => v === start), 'busy there: nothing changes on either', {
           refused,
           versions: versions(),
         });
-        t.has(refused.text, /far\/\S*job-\w+/, 'the job is named');
+        t.has(refused.text, /far\/chrome\/job-\w+/, 'the job is named');
         t.has((await long).rest, /the long one ended/, 'and goes on');
 
-        const running = t.run(`await sleep(3000); ${inScript('running')}`, on(t));
+        const running = t.run(`await sleep(3000); ${inScript('running')}`, ON_FAR);
         await sleep(1000);
         const update = product.update();
         await sleep(500);
         const names = Array.from({ length: 12 }, (_, i) => `n${i}`);
         const said = await Promise.all(
-          names.map(async (n, i) => (await sleep(i * 500), t.run(inScript(n), i % 2 ? on(t) : {}))),
+          names.map(async (n, i) => (await sleep(i * 500), t.run(inScript(n), i % 2 ? ON_FAR : {}))),
         );
         const done = await update;
         const next = start + 1;
@@ -205,11 +208,11 @@ export const updatesOnTwoMachines = set('updates-on-two-machines', {
         );
         t.has((await t.run('return store.n + 1', { tab: tab.tab })).rest, /\b42\b/, 'tabs and store stayed');
 
-        const kept = await t.run(`log('a note'); return 'an answer from before'`, on(t));
-        const list = await t.ask({ job: 'list', ...on(t) });
+        const kept = await t.run(`log('a note'); return 'an answer from before'`, ON_FAR);
+        const list = await t.ask({ job: 'list', ...ON_FAR });
         m.relay.turn(false);
         m.relay.cutAt('there', 'the connection ends here');
-        await t.run(`/* the connection ends here */ return 1`, on(t));
+        await t.run(`/* the connection ends here */ return 1`, ON_FAR);
         const behind = await product.update();
         t.is(versions().join() === [next + 1, next].join(), 'one that is off stays behind', {
           behind,
@@ -218,7 +221,7 @@ export const updatesOnTwoMachines = set('updates-on-two-machines', {
         t.has(behind.text, /far/, 'which is said');
         m.relay.turn(true);
         const at = Date.now();
-        const old = await t.run(inScript('behind'), on(t));
+        const old = await t.run(inScript('behind'), ON_FAR);
         t.is(
           !old.ok && t.hits('/ran').every((h) => h.query.get('n') !== 'behind'),
           'a script sent to it does not run',
@@ -226,13 +229,13 @@ export const updatesOnTwoMachines = set('updates-on-two-machines', {
         );
         t.is(Date.now() - at < 15_000, 'which is said in time', Date.now() - at);
         t.has(old.told, /version|update/i, 'and why');
-        const job = [...list.text.matchAll(/far\/\S*?job-\w+/g)].map(([x]) => x)[0] ?? '';
+        const job = list.listedJobs.find((name) => name.startsWith('far/')) ?? '';
         const collected = await t.ask({ job });
         t.is(kept.ok && collected.ok, 'jobs can be collected between the two versions', {
           list: list.text,
           collected: collected.text,
         });
-        t.has((await t.ask({ job: 'list', ...on(t) })).text, /far\/\S*?job-\w+/, 'and listed');
+        t.has((await t.ask({ job: 'list', ...ON_FAR })).text, /far\/chrome\/job-\w+/, 'and listed');
         const repaired = await product.update();
         t.is(repaired.ok && new Set(versions()).size === 1, 'the same command brings it back', {
           repaired,
@@ -241,7 +244,7 @@ export const updatesOnTwoMachines = set('updates-on-two-machines', {
         const works = await until(
           'it to work',
           async () => {
-            const r = await t.run(inScript('after'), on(t));
+            const r = await t.run(inScript('after'), ON_FAR);
             return r.ok && r;
           },
           30_000,

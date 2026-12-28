@@ -3,17 +3,9 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { TabEvent } from '../../../src/program/browser.ts';
 import { until } from '../../harness/outside.ts';
-import { LIMIT, oneWorld, VIVALDI } from './start.ts';
+import { LIMIT, oneWorld } from './start.ts';
 
-const here = oneWorld(undefined, ({ site, agent }) => {
-  if (!VIVALDI) return;
-  site.before = function waitForVivaldiPopup({ pathname, search }) {
-    if (pathname !== '/asks.html' || !search.includes('-opened')) return undefined;
-    return until('the new window is connected', () =>
-      agent.events.some((event) => event.on === 'popup' && event.attached && event.url.endsWith(pathname + search)),
-    );
-  };
-});
+const here = oneWorld();
 afterEach(() => {
   here.agent.answers = () => false;
 });
@@ -70,10 +62,9 @@ for (const [kind, answer] of [
     await page.close();
   });
 
-const EARLY = { ...LIMIT, skip: VIVALDI && 'Nothing closes the box of Vivaldi but closing the tab.' };
 const metrics = { to: 'program', method: 'Performance.getMetrics' } as const;
 for (const kind of ['alert', 'confirm', 'prompt'] as const)
-  test(`a window that asks with ${kind}() before tabctl hears of it does not stand still`, EARLY, async (t) => {
+  test(`a window that asks with ${kind}() before tabctl hears of it does not stand still`, LIMIT, async (t) => {
     const name = here.name();
     const page = await here.agent.open(here.site.url(`form.html?page=${name}&ask=${kind}`));
     const since = here.agent.events.length;
@@ -101,7 +92,7 @@ for (const kind of ['alert', 'confirm', 'prompt'] as const)
     await page.close();
   });
 
-test('a slow reply from a window that asked nothing is not reported as a question', EARLY, async (t) => {
+test('a slow reply from a window that asked nothing is not reported as a question', LIMIT, async (t) => {
   const page = await here.agent.open(here.site.url(`form.html?page=${here.name()}`));
   const since = here.agent.events.length;
   const held = await here.agent.test.host.when(metrics, { does: 'hold', times: 1 });
@@ -178,8 +169,7 @@ test('a script that listens gets the question', LIMIT, async () => {
 });
 
 test('a page that asks "Leave?" is closed without a question', LIMIT, async () => {
-  // Vivaldi crashes at the second one if it is asked to close such a tab as it is.
-  for (let time = 0; time < (VIVALDI ? 5 : 2); time++) {
+  for (let time = 0; time < 2; time++) {
     const page = await here.agent.open(here.site.url(`form.html?leave&page=${here.name()}`));
     await page.locator('#count').click();
     const since = here.agent.events.length;

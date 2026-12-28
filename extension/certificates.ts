@@ -1,12 +1,10 @@
-// Servers that ask for one of the person's certificates. The browser shows them in a window, in Vivaldi together with the
-// agents' window over the person's, and says nothing: the request just never leaves. So one that has not left after a while
-// is looked at, and if it is this, it ends.
+// A request for a personal certificate can wait in a Chrome dialog before the request leaves the browser.
+// Check the server when that happens, then cancel the request and report the refusal.
 import type { TabId } from '../src/shared/names.ts';
 import { isUsed } from './debug.ts';
 import { tell } from './port.ts';
 import { type At, send } from './send.ts';
 import { takeBack } from './focus.ts';
-import { isKnownVivaldi } from './windows.ts';
 
 /** Enough for a connection to the other end of the world. If not, the server sees one request more. */
 const PATIENCE = 1_000;
@@ -101,20 +99,6 @@ async function stopInside(tab: number): Promise<void> {
   await Promise.race([stopped.catch(() => {}), new Promise((late) => setTimeout(late, PATIENCE))]);
 }
 
-/**
- * The browser's window leaves the keyboard in the tab. When a page there makes room for a blank one or another site, Vivaldi
- * gives it to the new page, and brings the agents' window over the person's with it.
- */
-const withKeyboard = new Set<number>();
-
-export function listen(): void {
-  chrome.tabs.onRemoved.addListener((tab) => withKeyboard.delete(tab));
-  for (const event of [chrome.webNavigation.onBeforeNavigate, chrome.webNavigation.onCommitted])
-    event.addListener(({ tabId, frameId }) => {
-      if (frameId === 0 && withKeyboard.has(tabId) && isUsed(tabId)) void takeBack(Date.now());
-    });
-}
-
 function tellRefusal(tab: Tab): void {
   tell({ on: 'asks', tab: tab.id, what: 'certificate', refused: true });
 }
@@ -152,7 +136,6 @@ async function look(now: Tab, origin: string, since: number, still: () => boolea
     } else await send({ tabId: tab }, 'Page.navigate', { url: 'about:blank' });
     if (tabs.get(tab) !== now) return;
     void takeBack(since);
-    if (isKnownVivaldi()) withKeyboard.add(tab);
     tellRefusal(now);
   } finally {
     ended(now);

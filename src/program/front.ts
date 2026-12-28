@@ -1,25 +1,20 @@
-// The app the person is in stays in front. Vivaldi comes over it with every tab that is made, also when a page makes it, and
-// on macOS so does a window that a page opens in Chrome. There the system tells who was in front before, but only to
-// somebody who was looking already. So a helper looks for as long as agents use the browser.
+// On macOS a window opened by a page can bring Chrome to the front. A helper watches while agents use the browser,
+// so it knows which app to put back in front.
 import type { FrontWatch, System } from '../os/system.ts';
-import type { Hello } from '../shared/channel.ts';
 import type { TabId } from '../shared/names.ts';
-import { type Channel, NoReply } from './channel.ts';
+import type { Channel } from './channel.ts';
 
 const REST_MS = 120_000;
 
 export class Front {
   readonly #channel: Channel;
-  readonly #vivaldi: boolean;
   readonly #watch: (() => FrontWatch) | undefined;
   #watching: FrontWatch | undefined;
   #rest: NodeJS.Timeout | undefined;
-  #making = 0;
 
-  constructor(channel: Channel, { vivaldi }: Hello, { watchFront }: Pick<System, 'watchFront'>) {
+  constructor(channel: Channel, { watchFront }: Pick<System, 'watchFront'>) {
     this.#channel = channel;
-    this.#vivaldi = vivaldi;
-    this.#watch = watchFront && (() => watchFront(vivaldi ? 'vivaldi' : 'chrome'));
+    this.#watch = watchFront;
     channel.onEvent((event) => {
       // Only of pages that agents use. By now the browser may be in front already.
       if (event.on === 'popup') this.used()?.giveBack();
@@ -44,36 +39,8 @@ export class Front {
 
   async create(): Promise<TabId> {
     const watching = this.used();
-    let creating: NodeJS.Timeout | undefined;
-    this.#making++;
-    try {
-      if (watching && this.#vivaldi) {
-        // Vivaldi can be wrong about who is in front. So the system's word has to be there first.
-        await watching.ready;
-        if (await this.#wouldShow(watching.away)) {
-          watching.giveBack();
-          // The helper watches for three seconds. Vivaldi brought the window up again seven seconds into making a tab.
-          creating = setInterval(() => watching.giveBack(), 1_000).unref();
-        }
-      }
-      // The page of the tab can open a window right away, and that comes to the front in Chrome too.
-      const [{ tab }] = await Promise.all([this.#channel.ask('create', {}), watching?.ready]);
-      return tab;
-    } finally {
-      clearInterval(creating);
-      this.#making--;
-    }
-  }
-
-  /** A browser that has just started can be too busy to say. That is no reason to have no tab. */
-  async #wouldShow(away: boolean | undefined): Promise<boolean> {
-    try {
-      // How many at the same moment: only a few tabs wait that do not show.
-      const known = away === undefined ? {} : { away };
-      return await this.#channel.ask('wouldShow', { count: this.#making, ...known });
-    } catch (error) {
-      if (error instanceof NoReply) return true;
-      throw error;
-    }
+    // The tab can open a window as soon as the agent has it.
+    const [{ tab }] = await Promise.all([this.#channel.ask('create', {}), watching?.ready]);
+    return tab;
   }
 }

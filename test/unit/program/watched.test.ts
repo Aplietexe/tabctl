@@ -23,7 +23,7 @@ class Part {
 async function notes(kind: string, name: string, gives?: unknown, ...given: unknown[]): Promise<string> {
   const noted: string[] = [];
   const hands = {
-    act: async (_: Script, __: unknown, run: () => Promise<unknown>, does: string) => (noted.push(does), run()),
+    act: async (_: Script, __: unknown, run: () => Promise<unknown>) => (noted.push('acts'), run()),
     runs: async (_: Script, __: unknown, run: () => Promise<unknown>) => (noted.push('runs'), run()),
     hasRead: () => noted.push('reads'),
     leaves: () => () => noted.push('leaves'),
@@ -38,7 +38,7 @@ async function notes(kind: string, name: string, gives?: unknown, ...given: unkn
 test('an action is one by whatever name, and so is code that acts', async () => {
   for (const name of ['blur', 'focus', 'click', 'scrollIntoViewIfNeeded', 'selectText'])
     assert.equal(await notes('Locator', name), 'acts', name);
-  assert.equal(await notes('Keyboard', 'press'), 'types');
+  assert.equal(await notes('Keyboard', 'press'), 'acts');
   assert.equal(await notes('Page', 'goto'), 'leaves');
   for (const name of ['locator', 'waitForTimeout', 'setViewportSize'])
     assert.equal(await notes('Page', name), '', name);
@@ -91,12 +91,12 @@ test('the same call at the same place is the same reading, and nothing else is',
   assert.ok(!(await same(through('#rows'), through('#rows', 1))));
 });
 
-test('what needs the keyboard is told apart from other actions', async () => {
+test('typing, pressing keys and clicking with modifiers all count as actions', async () => {
   for (const name of ['press', 'pressSequentially', 'fill', 'clear'])
-    assert.equal(await notes('Locator', name), 'types', name);
-  for (const name of ['down', 'up', 'insertText']) assert.equal(await notes('Keyboard', name), 'types', name);
+    assert.equal(await notes('Locator', name), 'acts', name);
+  for (const name of ['down', 'up', 'insertText']) assert.equal(await notes('Keyboard', name), 'acts', name);
   assert.equal(await notes('Mouse', 'down'), 'acts');
-  assert.equal(await notes('Locator', 'click', undefined, { modifiers: ['Shift'] }), 'types');
+  assert.equal(await notes('Locator', 'click', undefined, { modifiers: ['Shift'] }), 'acts');
 });
 
 test('type() of a field is typing, and type() of a question says at once what it is', async () => {

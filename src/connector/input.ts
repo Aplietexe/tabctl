@@ -70,7 +70,7 @@ export async function parseWish(input: unknown, machines: readonly string[]): Pr
 
 function together(tab: Place, on: Place, start: string | undefined): Place | undefined {
   const known: Place = on.browser && !on.machine && tab.machine && start ? { ...on, machine: start } : on;
-  const differ = (['machine', 'browser', 'profile'] as const).some(
+  const differ = (['machine', 'profile'] as const).some(
     (part) => tab[part] && known[part] && tab[part].toLowerCase() !== known[part].toLowerCase(),
   );
   return differ ? undefined : { ...known, ...tab };

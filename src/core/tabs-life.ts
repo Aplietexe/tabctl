@@ -211,7 +211,6 @@ export function went(turn: Turn, id: TabId, { address, pageKey }: PageAddress): 
   const tab = turn.open.get(id);
   const early = turn.early.get(id);
   if (!tab && early) turn.early.set(id, { ...early, address, pageKey });
-  // On its way out, a tab passes through a blank page.
   if (!tab || tab.closing || tab.user.is === 'tabctl') return;
   if (tab.of === 'agents' || tab.user.is === 'job') change(turn, id, { address, pageKey });
   else if (tab.link.is !== 'resting') change(turn, id, { meanwhile: address, pageKey });

@@ -16,7 +16,7 @@ export const blockingCommand = set('blocking-command', {
         });
         await until('the other script', () => t.hits('/ran').length > 0);
         const list = await t.ask({ job: 'list' });
-        const job = /[\w.-]+\/\w+(?:\/[^\s"':]+)?\/job-\w+/.exec(list.text)?.[0] ?? '';
+        const [job = ''] = list.listedJobs;
         const start = Date.now();
         const said = bad.tryTo({
           code: `log('calling'); await sleep(300); process.getBuiltinModule('node:child_process').execSync('sleep 600'); return 'the end'`,

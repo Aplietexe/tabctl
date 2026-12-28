@@ -83,7 +83,7 @@ export const whichTab = set('which-tab', {
         t.has(read.rest, /Count/, 'it can be read');
         const caught = await t.run(`await page.click('#count').catch(() => {}); return 'went on'`, { tab });
         const r = await t.run(`await page.click('#count'); return 'clicked'`, { tab });
-        if (t.bench.kind === 'vivaldi' || r.ok) {
+        if (r.ok) {
           t.has(r.rest, /clicked/, 'it can be used');
           await until('the click', () => t.told('click').length > 0);
           return;
@@ -118,23 +118,6 @@ export const whichTab = set('which-tab', {
         );
         t.hasNot(closed.told, /opened a new tab/, 'nothing of one that is gone');
       },
-    ),
-    check(
-      'a tab of the person behind a page of the browser itself: nothing is lost without a word',
-      async (t) => {
-        const mine = await t.bench.person(t.page('/plain'), { active: false });
-        t.bench.noLongerUntouched(mine);
-        const inFront = await t.witness.open('chrome://version');
-        const place = (await t.run(`await page.goto(${js(t.page('/plain', { n: 1 }))})`)).tab.replace(/\d+$/, '');
-        const r = await t.run(`await page.click('#count').catch(() => {}); return 'went on'`, {
-          tab: `${place}${mine}`,
-        });
-        t.has(r.told, /Nothing was clicked or typed.*open\(/, 'the agent is told, and what to do instead');
-        t.is(t.told('click').length === 0, 'no click arrived', t.told('click'));
-        await t.witness.browser(`chrome.tabs.remove(${inFront}).then(() => 0)`);
-      },
-      // The keyboard is the person's there. In Chrome it stays with them by itself.
-      { only: 'vivaldi', alone: true },
     ),
   ],
 });

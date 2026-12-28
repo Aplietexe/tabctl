@@ -1,5 +1,5 @@
 // Links that open an app, such as zoommtg: or mailto:. The browser would ask, and its window then keeps clicks from the
-// page, in Vivaldi from every page. It also throws the debugger off the tab.
+// page. It also throws the debugger off the tab.
 //
 // A link that a page follows by itself is stopped in the page, by our own script world. Here: what a server sends on to an
 // app, frames, and windows that lead nowhere else.
@@ -10,7 +10,7 @@ import { tell } from './port.ts';
 
 /** The same list as in src/page/own-world/apps.ts. Browsers load nothing of the extension from there. */
 const NO_APPS =
-  'http https ws wss data blob about file filesystem javascript view-source devtools vivaldi chrome chrome-extension chrome-untrusted chrome-search chrome-error chrome-native chrome-distiller chrome-devtools chrome-guest'.split(
+  'http https ws wss data blob about file filesystem javascript view-source devtools chrome chrome-extension chrome-untrusted chrome-search chrome-error chrome-native chrome-distiller chrome-devtools chrome-guest'.split(
     ' ',
   );
 function opensApp(url: string): boolean {

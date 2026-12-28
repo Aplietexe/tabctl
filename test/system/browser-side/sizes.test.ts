@@ -5,7 +5,7 @@ import type { Page } from 'playwright-core';
 import { forgetSize } from '../../../src/program/relay/inside.ts';
 import { until } from '../../harness/outside.ts';
 import { seen } from './observed.ts';
-import { LIMIT, oneWorld, VIVALDI } from './start.ts';
+import { LIMIT, oneWorld } from './start.ts';
 
 const here = oneWorld();
 const MAC = process.platform === 'darwin';
@@ -43,7 +43,7 @@ async function fits(page: Page, name: string, opened?: 'opened'): Promise<void> 
   const [x, y] = click['fromScreen'] as [number, number];
   assert.ok(x >= 0 && y >= 0 && x < screen[0] && y < screen[1], `the page is on the screen, ${all}`);
   const below = less([x, y], at);
-  if (MAC && !VIVALDI) {
+  if (MAC) {
     assert.deepEqual(outer, window, all);
     if (opened) assert.ok(below[0] >= 0 && below[1] >= 0, `the page is in its window, ${all}`);
     else assert.deepEqual(below, [side, bars], `the page is right below the toolbars, ${all}`);
@@ -79,11 +79,8 @@ test('a picture is as large as the page, and a size that a script chose is gone 
   const name = here.name();
   const page = await here.agent.open(here.site.url(`observe.html?page=${name}`));
   const size = (): Promise<number[]> => page.evaluate('[innerWidth, innerHeight, outerWidth, outerHeight]');
-  // Before its first paint Vivaldi can give the page an outer size of 0 by 0.
-  const before = await until('the page knows the size of its window', async () => {
-    const dimensions = await size();
-    return dimensions.every((n) => n > 0) && dimensions;
-  });
+  const before = await size();
+  assert.ok(before.every((n) => n > 0));
   const picture = await page.screenshot({ scale: 'css' });
   assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], before.slice(0, 2));
   await page.setViewportSize({ width: 390, height: 500 });
@@ -105,8 +102,8 @@ test('the person goes to the tab and away again', LIMIT, async () => {
   const there = JSON.stringify(await go(`url.endsWith('page=${name}')`));
   await until('the page is in front there', async () => JSON.stringify(await page.evaluate(sees)) === there);
   await go(`url === chrome.runtime.getURL('agents.html')`);
-  // The others give a page behind the same place as in front.
-  if (!VIVALDI && process.platform !== 'win32')
+  // On Windows Chrome gives a page behind the same place as in front.
+  if (process.platform !== 'win32')
     await until('it is behind', async () => JSON.stringify(await page.evaluate(sees)) !== there);
   await fits(page, name, 'opened');
   await page.close();

@@ -58,9 +58,7 @@ export const focus = set('focus', {
       const fronts = await t.witness.browser('fronts');
       t.is(js(fronts) === '[]', 'no other tab came to the front of the person’s window', fronts);
       const lost = t.told('lost').slice(before);
-      // Vivaldi's exceptions stand in "What you may notice": a window in front for a moment, and pop-ups.
-      if (t.kind === 'chrome')
-        t.is(!lost.some((x) => x.data === 'hidden' || x.data === 'resize'), 'it was never covered', lost);
+      t.is(!lost.some((x) => x.data === 'hidden' || x.data === 'resize'), 'it was never covered', lost);
       const focused = await t.witness.page(mine, 'document.hasFocus()');
       t.is(focused === true, 'and has the focus at the end', focused);
       const windows = await Promise.all(all.flatMap((r) => r.tabs).map((x) => t.witness.tab(x)));
@@ -78,7 +76,7 @@ export const focus = set('focus', {
         const front = await t.bench.person(t.page('/watches'), { windowId: window });
         await until('the new window to be in front', () => t.witness.page(front, 'document.hasFocus()'));
         const r = await t.run(`await page.click('#count'); await page.click('#count'); return 'clicked'`, {
-          tab: `here/${t.kind}:${behind}`,
+          tab: `here/chrome:${behind}`,
         });
         t.has(r.rest, /clicked/, 'the clicks were made');
         t.is((await t.witness.page(behind, 'out.textContent')) === '2', 'and arrived');
@@ -132,18 +130,14 @@ export const behindAMaximisedWindow = set('behind-a-maximised-window', {
       await maximise(t);
       await drawsAtOnce(t);
     }),
-    check('a tab goes on taking clicks there, and gives a picture or says why it cannot', async (t) => {
+    check('a tab goes on taking clicks there and gives a picture', async (t) => {
       await maximise(t);
       const r = await t.run(`await page.goto(${js(t.page('/plain'))});
         for (let i = 0; i < 5; i++) await page.click('#count', { timeout: ${SOON_MS} });
-        const picture = await page.screenshot().then((p) => p.length > 1000 ? 'came' : 'is empty', (e) => e.message);
+        const picture = (await page.screenshot()).length > 1000 ? 'came' : 'is empty';
         return 'clicks ' + await page.textContent('#out') + ', the picture ' + picture`);
       t.has(r.rest, /clicks 5, /, 'each click arrived once');
-      t.has(
-        r.rest,
-        /the picture (came|.*while other windows cover its window)/,
-        'and the agent knows about the picture',
-      );
+      t.has(r.rest, /the picture came/, 'the screenshot has content');
     }),
   ],
 });

@@ -36,7 +36,7 @@ function tab() {
       if (method === 'Runtime.bindingCalled') heard.push(params);
     },
   };
-  const own = new Own(cdp, async () => {});
+  const own = new Own(cdp);
   const worlds = new Worlds(line, (child, frame) => own.listen(child, frame, true));
   const calls = new Calls(line, own, worlds);
   const load = async (): Promise<void> => {

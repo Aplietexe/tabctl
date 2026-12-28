@@ -63,8 +63,7 @@ export class Hindered {
     }
     if (event.on === 'noInput') {
       const address = this.#around.browser.pageOf(event.tab)?.url() ?? '';
-      if (this.#isNew(script, `${event.tab} ${event.why}`))
-        script.tell({ about: 'window', is: 'no input', tab, why: event.why, address });
+      if (this.#isNew(script, `${event.tab} asleep`)) script.tell({ about: 'window', is: 'no input', tab, address });
       return;
     }
     const { url: address, proxy } = event;

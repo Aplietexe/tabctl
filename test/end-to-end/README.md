@@ -1,10 +1,10 @@
 # End-to-end tests
 
-They use the whole of tabctl as an agent does: through its connector, with the one tool `browser`, in a real Chrome or Vivaldi, on pages of a test site. They know nothing of how tabctl is built. The tests in `test/unit` need no browser, and those in `test/system` start one for a single part, such as the extension or updates.
+These tests use tabctl as an agent does. They call the connector's `browser` tool to work with pages of a test site in Chrome. The tests in `test/unit` need no browser, and those in `test/system` start one for a single part, such as the extension or updates.
 
 ```sh
 node test/end-to-end/run.ts chrome                         # everything
-node test/end-to-end/run.ts vivaldi 'tab-names|look'       # some sets
+node test/end-to-end/run.ts chrome 'tab-names|look'        # some sets
 node test/end-to-end/run.ts chrome logins --only 'frame'   # some checks of a set
 node test/end-to-end/run.ts chrome look --times 5 --slow 1 # five times, as on a busy computer, each in another way
 ```

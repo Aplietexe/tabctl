@@ -25,12 +25,6 @@ export function meansOf({ real, name, given }: Pick<Call, 'real' | 'name' | 'giv
   return means === 'runs code' && clicks ? 'acts' : means;
 }
 
-/** Whether it needs the keyboard. A click with a key held down does too. */
-const types = ({ real, name, given }: Call): boolean =>
-  kindOf(real) === 'Keyboard' ||
-  /^(press(Sequentially)?|type|fill|clear)$/.test(name) ||
-  given.some((one) => typeof one === 'object' && one !== null && 'modifiers' in one);
-
 export function watched(script: Script, hands: Hands, call: Call, run: () => unknown): unknown {
   const { real, name, given } = call;
   const page = pageAround(real);
@@ -41,12 +35,7 @@ export function watched(script: Script, hands: Hands, call: Call, run: () => unk
   const isCode = inTable(real, name) === 'runs code';
   const reads = isCode || means === 'reads';
   const asked = async (): Promise<unknown> => run();
-  const made =
-    means === 'acts'
-      ? hands.act(script, page, asked, types(call) ? 'types' : 'acts')
-      : isCode
-        ? hands.runs(script, page, asked)
-        : run();
+  const made = means === 'acts' ? hands.act(script, page, asked) : isCode ? hands.runs(script, page, asked) : run();
   if (!(made instanceof Promise)) return made;
   const brings = made.then((brought: unknown) => {
     left?.();

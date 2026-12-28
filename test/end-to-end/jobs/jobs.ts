@@ -94,8 +94,8 @@ export const jobs = set('jobs', {
       const other = await t.agent();
       const list = await other.ask({ job: 'list' });
       t.has(list.text, /job-\w+[^\n]*runn/i, 'one that runs');
-      t.is((list.text.match(/job-\w+/g) ?? []).length >= 2, 'several', list.text);
-      const [name = ''] = /[\w.-]+\/\w+(?:\/[^\s"']+)?\/job-\w+/.exec(list.text) ?? [];
+      t.is(list.listedJobs.length >= 2, 'several', list.text);
+      const [name = ''] = list.listedJobs;
       const none = await other.ask({ job: name.replace(/job-\w+/, 'job-zzzz') });
       t.is(!none.ok && none.ms < 5000, 'an unknown one is an error, at once', none.text);
       t.has(none.text, /zzzz/, 'with its name');
@@ -110,7 +110,7 @@ export const jobs = set('jobs', {
           const now = await second.ask({ job: 'list' });
           return now.text.includes(`note 0 of ${t.k}`) ? now : undefined;
         });
-        const running = [...list.text.matchAll(/([\w.-]+\/\w+(?:\/[^\s"']+)?\/job-\w+)[^\n]*runn/gi)].map(
+        const running = [...list.text.matchAll(/([\w.-]+\/chrome(?:\/[^\s"']+)?\/job-\w+)[^\n]*runn/gi)].map(
           (m) => m[1] ?? '',
         );
         const both = running.map((job) => second.tryTo({ job }));

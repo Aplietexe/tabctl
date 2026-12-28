@@ -2,7 +2,7 @@
 // updating command, the process that stands there, the connection, a browser, a program, the power of a machine. Afterwards
 // the same command runs again. Nothing may be lost or done twice without being said, and everything ends in one version.
 // On a machine of your own, about 10 minutes for all, or only the cases that have one of these texts in their names:
-//   TABCTL_THROWAWAY=1 node test/system/updates.ts <chrome|vivaldi> [--at-once 3] [--part 1/2] ["far: its scripts wait" …]
+//   TABCTL_THROWAWAY=1 node test/system/updates.ts chrome [--at-once 3] [--part 1/2] ["far: its scripts wait" …]
 import { parseArgs } from 'node:util';
 import { otherRelease } from '../harness/releases.ts';
 import { onlyOnThrowawayMachines } from './person.ts';
@@ -15,14 +15,14 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { 'at-once': { type: 'string', default: '3' }, part: { type: 'string', default: '1/1' } },
 });
-const [kind = 'chrome', ...texts] = positionals;
-if (kind !== 'chrome' && kind !== 'vivaldi') throw Error('chrome or vivaldi?');
+const [browser = 'chrome', ...texts] = positionals;
+if (browser !== 'chrome') throw Error('Usage: node test/system/updates.ts chrome [cases] [options]');
 const [part = 1, parts = 1] = values.part.split('/').map(Number);
 const cases = CASES.filter((one) => !texts.length || texts.some((text) => nameOf(one).includes(text))).filter(
   (_, i) => i % parts === part - 1,
 );
 
-const stage = await Stage.make(kind, Math.min(Number(values['at-once']), cases.length));
+const stage = await Stage.make(Math.min(Number(values['at-once']), cases.length));
 const edits = editsFor(stage.halt);
 const old = otherRelease('1.0.0', stage.releases, { edits });
 const next = otherRelease('1.1.0', stage.releases, { edits, otherExtension: true });
@@ -51,5 +51,5 @@ try {
 } finally {
   await stage.close();
 }
-console.log(`${kind}: ${cases.length - failed} of ${cases.length} hold (${seconds().trim()})`);
+console.log(`chrome: ${cases.length - failed} of ${cases.length} hold (${seconds().trim()})`);
 process.exit(failed ? 1 : 0);

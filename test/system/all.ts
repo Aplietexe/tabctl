@@ -5,18 +5,19 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const kind = process.argv[2] === 'vivaldi' ? 'vivaldi' : 'chrome';
+if (process.argv.length > 3 || (process.argv[2] ?? 'chrome') !== 'chrome')
+  throw Error('Usage: npm run system [chrome]');
 const built = mkdtempSync(path.join(tmpdir(), 'tabctl-extension-'));
 
 const SETS: Readonly<Record<string, readonly string[]>> = {
   // Each browser gets one of its own later. Here a mistake in it is seen at once.
   'the extension can be built': ['scripts/release/build-extension.ts', built],
   'what agents read': ['test/system/words.ts'],
-  'extension and relay': ['test/system/browser-side.ts', kind],
-  files: ['test/system/files.ts', kind],
-  login: ['test/system/login.ts', kind],
-  'windows and printing': ['test/system/windows.ts', kind],
-  'end to end': ['test/end-to-end/run.ts', kind],
+  'extension and relay': ['test/system/browser-side.ts'],
+  files: ['test/system/files.ts'],
+  login: ['test/system/login.ts'],
+  'windows and printing': ['test/system/windows.ts'],
+  'end to end': ['test/end-to-end/run.ts'],
 };
 
 function run(args: readonly string[]): Promise<{ readonly ok: boolean; readonly said: string }> {
@@ -41,4 +42,4 @@ for (const [name, args] of Object.entries(SETS)) {
   console.log(line);
 }
 rmSync(built, { recursive: true, force: true });
-console.log(`\n${kind}\n${summary.join('\n')}`);
+console.log(`\nchrome\n${summary.join('\n')}`);

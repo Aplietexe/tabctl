@@ -194,9 +194,7 @@ export const isolation = set('isolation', {
       t.is(own.rest.match(/refused: /g)?.length === 3, 'what would reach the other tab is refused', own.rest);
       t.is(online === 'the data' && during === before, 'the tab beside it stays as it was', { before, during, online });
       const heard = String(await t.witness.page(other.id, 'heard.join()'));
-      // SPEC.md, "What you may notice": a click in one of the person's Vivaldi tabs has the keyboard for a moment.
-      const rest = t.kind === 'vivaldi' ? heard.replace(/blur,focus,?/, '') : heard;
-      t.is(rest === '', 'and its page heard nothing', heard);
+      t.is(heard === '', 'and its page heard nothing', heard);
       await t.witness.browser(`chrome.tabs.remove([${used}, ${other.id}])`);
     }),
     check('headers set for a script are sent by its own tabs only', async (t) => {

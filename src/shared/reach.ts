@@ -5,7 +5,7 @@ import { readdir, rm } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { inHome, readJson, replaceFile } from './home.ts';
-import type { BrowserKind, ProfileId } from './names.ts';
+import type { ProfileId } from './names.ts';
 import { browserKind, number, object, parseAnswer, text } from './wire-in.ts';
 import type { Check } from './wire-in.ts';
 import type { Answer, Ask } from './wire.ts';
@@ -19,7 +19,7 @@ export interface Run {
 export interface Running extends Run {
   readonly port: number;
   readonly key: string;
-  readonly browser: BrowserKind;
+  readonly browser: 'chrome';
   readonly profile: ProfileId;
   readonly version: string;
   readonly browserRun?: Run;

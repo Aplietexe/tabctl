@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
 import { SLOWER } from '../../harness/patience.ts';
-import { LIMIT, VIVALDI, windowsWorld } from './start.ts';
+import { LIMIT, windowsWorld } from './start.ts';
 
 const here = windowsWorld();
 const secure = (path: string): string => here.site.url(path).replace('site.test', 'localhost');
@@ -44,11 +44,9 @@ test('a click asks for it: the browser refuses, and the agent is told', LIMIT, a
   const name = here.name();
   const page = await here.agent.open(secure(`windows/full.html?page=${name}`));
   await refused(page, () => page.locator('#full').click());
-  // the words of the browser itself
-  const error = VIVALDI ? 'TypeError: Permissions check failed' : 'TypeError: not granted';
   const { more } = await here.site.wait(name, 'got');
-  assert.deepEqual(more, { heard: ['fullscreenerror'], full: false, can: true, error });
-  // An older name of the function. Vivaldi gives it and takes it back.
+  assert.deepEqual(more, { heard: ['fullscreenerror'], full: false, can: true, error: 'TypeError: not granted' });
+  // An older name of the function.
   await refused(page, () => page.locator('#old').click(), 2);
   await page.close();
 });
@@ -63,7 +61,6 @@ test('a page that asks without a click is refused as by hand, and nobody is told
   await page.close();
 });
 
-// Our stops are in none of them. Vivaldi gives them the screen, and they lose it at once.
 for (const framed of [false, true])
   test(`${framed ? 'a frame of another site' : 'a page without https'}: nothing is covered`, LIMIT, async () => {
     const path = `windows/full.html?page=${here.name()}`;
@@ -119,8 +116,7 @@ for (const slow of [false, true])
     },
   );
 
-const FILLS = { ...LIMIT, skip: VIVALDI && 'Vivaldi always refuses, as the check before this one shows.' };
-test('there Chrome fills only the tab, or refuses, and nothing else changes', FILLS, async () => {
+test('there Chrome fills only the tab, or refuses, and nothing else changes', LIMIT, async () => {
   const name = here.name();
   const page = await inFront(`windows/full.html?page=${name}`);
   const before = await asTheyAre();
@@ -135,10 +131,8 @@ test('there Chrome fills only the tab, or refuses, and nothing else changes', FI
   await page.close();
 });
 
-for (const size of ['normal', 'maximized']) {
-  const isLost = size === 'maximized' && VIVALDI && process.platform === 'darwin';
-  const skip = isLost && 'There Vivaldi gives a maximized window another size after that, also by hand.';
-  test(`a tab of the person, behind in a ${size} window`, { ...LIMIT, skip }, async () => {
+for (const size of ['normal', 'maximized'])
+  test(`a tab of the person, behind in a ${size} window`, LIMIT, async () => {
     const resize = (state: string): Promise<unknown> =>
       here.inExtension(
         `chrome.windows.getAll().then(([theirs]) => chrome.windows.update(theirs.id, { state: '${state}' })).then(() => 0)`,
@@ -151,4 +145,3 @@ for (const size of ['normal', 'maximized']) {
     await here.inExtension(`chrome.tabs.remove(${tab}).then(() => 0)`);
     await resize('normal');
   });
-}

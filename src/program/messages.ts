@@ -60,7 +60,6 @@ export function toProgram(value: Json): ToProgram | null {
 
 const HELLO = {
   profile: 'string',
-  vivaldi: 'boolean',
   userAgent: 'string',
   extension: 'string',
   version: 'string',
@@ -94,7 +93,6 @@ export const RESULTS: { readonly [O in Op]: (value: Json) => Ops[O]['get'] } = {
   cdp: (value) => expect(value, {}),
   api: anything,
   closedParts: bool,
-  wouldShow: bool,
   begin: nothing,
   close: nothing,
   detach: nothing,

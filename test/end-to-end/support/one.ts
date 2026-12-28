@@ -47,7 +47,6 @@ function test(bench: Bench, wrong: string[], answers: Said[]): Test {
       return bench.witness;
     },
     vault: bench.vault,
-    kind: bench.kind,
     k,
     page: address(bench.site.url),
     otherSite: address(bench.site.other),
@@ -94,7 +93,7 @@ async function carryOut(bench: Bench, c: Check, folder: string): Promise<Outcome
     note('test', `has failed: ${wrong.join('\n')}`);
     console.log(
       writeRecord(
-        `${bench.kind} ${path.basename(path.dirname(folder))}`,
+        `chrome ${path.basename(path.dirname(folder))}`,
         c.name,
         start,
         bench.gate.log(),
@@ -120,10 +119,10 @@ async function main(order: Order): Promise<void> {
   try {
     bench = await Bench.start(order, set);
   } catch (e) {
-    console.log(writeRecord(`${order.kind} ${order.set}`, 'start', start, []));
+    console.log(writeRecord(`chrome ${order.set}`, 'start', start, []));
     return void say({ name: 'the browser starts with tabctl', ok: false, ms: Date.now() - start, wrong: [reason(e)] });
   }
-  const checks = checksFor(set, order.kind, order.only);
+  const checks = checksFor(set, order.only);
   const line = checks.filter((c) => !c.alone);
   const lane = async () => {
     for (let c = line.shift(); c; c = line.shift()) say(await carryOut(bench, c, answers));

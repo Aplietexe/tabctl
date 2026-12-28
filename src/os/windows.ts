@@ -1,7 +1,6 @@
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { inHome } from '../shared/home.ts';
-import type { BrowserKind } from '../shared/names.ts';
 import { firstOf } from './host-file.ts';
 import { helper, output, profileFlags, watcher } from './run.ts';
 import type { System } from './system.ts';
@@ -13,14 +12,7 @@ const system32 = (...parts: readonly string[]) =>
 
 const POWERSHELL = () => system32('WindowsPowerShell', 'v1.0', 'powershell.exe');
 const REG = () => system32('reg.exe');
-const HOSTS: Readonly<Record<BrowserKind, string>> = {
-  chrome: 'HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts',
-  vivaldi: 'HKCU\\Software\\Vivaldi\\NativeMessagingHosts',
-};
-const PROGRAMS: Readonly<Record<BrowserKind, string>> = {
-  chrome: 'Google\\Chrome\\Application\\chrome.exe',
-  vivaldi: 'Vivaldi\\Application\\vivaldi.exe',
-};
+const HOSTS = 'HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts';
 
 /**
  * PowerShell looks through all modules there are for the one that has a command. With many of them that takes 15 seconds,
@@ -54,13 +46,13 @@ export const powershell = (script: string): Promise<string | undefined> =>
 
 const inQuotes = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 
-async function find(browser: BrowserKind): Promise<string | undefined> {
+async function find(): Promise<string | undefined> {
   const folders = [
     local(),
     variable('ProgramFiles', 'C:\\Program Files'),
     variable('ProgramFiles(x86)', 'C:\\Program Files (x86)'),
   ];
-  return firstOf(folders.map((folder) => path.join(folder, PROGRAMS[browser])));
+  return firstOf(folders.map((folder) => path.join(folder, 'Google/Chrome/Application/chrome.exe')));
 }
 
 /** The task has not run yet: nobody is signed in where it could. */
@@ -114,43 +106,31 @@ async function askBegan(pid: number): Promise<number | undefined> {
 
 export const windows: System = {
   kind: 'windows',
-  dataFolder: (browser) => path.join(local(), { chrome: 'Google\\Chrome', vivaldi: 'Vivaldi' }[browser], 'User Data'),
+  dataFolder: () => path.join(local(), 'Google/Chrome/User Data'),
   find,
-  hostFile: (_, name) => inHome('bin', `${name}.json`),
+  hostFile: (name) => inHome('bin', `${name}.json`),
   registry: {
-    async add(browser, name) {
-      const file = windows.hostFile(browser, name);
-      const key = `${HOSTS[browser]}\\${name}`;
+    async add(name) {
+      const file = windows.hostFile(name);
+      const key = `${HOSTS}\\${name}`;
       const done = await output(REG(), ['add', key, '/ve', '/t', 'REG_SZ', '/d', file, '/f']);
-      if (done === undefined) throw new Error(`Windows did not register the program for ${browser}`);
+      if (done === undefined) throw new Error('Windows did not register the program for Chrome');
     },
-    async remove(browser, name) {
-      await output(REG(), ['delete', `${HOSTS[browser]}\\${name}`, '/f']);
+    async remove(name) {
+      await output(REG(), ['delete', `${HOSTS}\\${name}`, '/f']);
       // The key above it can be ours too. It is deleted with all that is in it, so only when that is nothing.
-      if ((await output(REG(), ['query', HOSTS[browser], '/s'])) === '')
-        await output(REG(), ['delete', HOSTS[browser], '/f']);
+      if ((await output(REG(), ['query', HOSTS, '/s'])) === '') await output(REG(), ['delete', HOSTS, '/f']);
     },
   },
-  async defaultBrowser() {
-    const choices = 'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https';
-    // The first is where newer versions of Windows 11 keep it.
-    for (const key of ['UserChoiceLatest\\ProgId', 'UserChoice']) {
-      const found = await output(REG(), ['query', `${choices}\\${key}`, '/v', 'ProgId']);
-      if (/chrome/i.test(found ?? '')) return 'chrome';
-      if (/vivaldi/i.test(found ?? '')) return 'vivaldi';
-      if (found !== undefined) return undefined;
-    }
-    return undefined;
-  },
-  async open(browser, at) {
-    const program = await find(browser);
-    if (!program) throw new Error(`${browser} is not installed`);
-    const usual = at?.data?.toLowerCase() === windows.dataFolder(browser).toLowerCase();
+  async open(at) {
+    const program = await find();
+    if (!program) throw new Error('Chrome is not installed');
+    const usual = at?.data?.toLowerCase() === windows.dataFolder().toLowerCase();
     const flags = profileFlags(usual ? { ...(at?.folder && { folder: at.folder }) } : at);
     const line = flags.map((flag) => flag.replace(/=(.*)$/s, '="$1"')).join(' ');
     const done = await openByTask(program, line);
     if (done === 'nobody') throw new Error('nobody is signed in at the desktop of this Windows');
-    if (done !== 'opened') throw new Error(`Windows did not open ${browser}: ${done || 'it did not answer'}`);
+    if (done !== 'opened') throw new Error(`Windows did not open Chrome: ${done || 'it did not answer'}`);
   },
   began(pid) {
     const before = justAsked.get(pid);
@@ -174,6 +154,6 @@ export const windows: System = {
       return pid ? [{ pid: Number(pid), began: Number(began), text: words }] : [];
     });
   },
-  watchFront: (browser) =>
-    watcher(POWERSHELL(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', helper('front.windows.ps1'), browser]),
+  watchFront: () =>
+    watcher(POWERSHELL(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', helper('front.windows.ps1')]),
 };

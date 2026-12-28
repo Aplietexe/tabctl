@@ -30,13 +30,15 @@ test('names as agents write them', () => {
     ['mac/job-57ab', job({ machine: 'mac' }, '57ab')],
     ['job-57ab@3', job({}, '57ab', 3)],
     ['[pc/chrome/Work/job-57ab@12]', job({ machine: 'pc', browser: 'chrome', profile: 'Work' }, '57ab', 12)],
-    ['pc/vivaldi', { is: 'browser', place: { machine: 'pc', browser: 'vivaldi' } }],
+    ['pc/chrome', { is: 'browser', place: { machine: 'pc', browser: 'chrome' } }],
     ['pc', { is: 'browser', place: { machine: 'pc' } }],
-    ['vivaldi', { is: 'browser', place: { browser: 'vivaldi' } }],
+    ['chrome', { is: 'browser', place: { browser: 'chrome' } }],
     ['laptop/chrome:812', undefined],
     ['laptop', undefined],
     ['firefox', undefined],
     ['pc/firefox', undefined],
+    ['pc/firefox:812', undefined],
+    ['firefox/job-57ab', undefined],
     ['', undefined],
     ['/', undefined],
   ];
@@ -74,8 +76,6 @@ test('`on` beside `tab` completes its name, and two browsers are refused', async
     ['pc/chrome:812', 'pc/chrome/Work', { ...pc, profile: 'Work' }],
     ['mac/chrome:812', 'pc/chrome', undefined],
     ['pc/chrome:812', 'chrome', undefined],
-    ['mac/chrome:812', 'mac/vivaldi', undefined],
-    ['chrome:812', 'vivaldi', undefined],
     ['pc/chrome/Work:812', 'pc/chrome/Home', undefined],
   ];
   for (const [tab, on, place] of cases) {
@@ -87,42 +87,26 @@ test('`on` beside `tab` completes its name, and two browsers are refused', async
   assert.ok(unknown.do === 'refuse' && unknown.why.is === 'no browser name');
 });
 
-const known = (profile: string, browser: 'chrome' | 'vivaldi', ...labels: string[]): Known => ({
+const known = (profile: string, ...labels: string[]): Known => ({
   profile: profile as ProfileId,
-  browser,
+  browser: 'chrome',
   labels,
-  data: `/${browser}`,
-  folder: profile,
 });
-const WORK = known('a', 'chrome', 'Person 1', 'Work');
-const HOME = known('b', 'chrome', 'Home');
-const VIVALDI = known('c', 'vivaldi', 'Me');
-const ALL = [WORK, HOME, VIVALDI];
+const WORK = known('a', 'Person 1', 'Work');
+const HOME = known('b', 'Home');
+const ALL = [WORK, HOME];
 
-test('a tab is only in the browser that was named, or the choice is given back', () => {
-  assert.deepEqual(exactly({ browser: 'chrome', profile: 'Work' }, ALL), { is: 'one', profile: WORK });
-  assert.deepEqual(exactly({ browser: 'chrome', profile: 'Person 1' }, ALL), { is: 'one', profile: WORK });
-  assert.deepEqual(exactly({ browser: 'vivaldi' }, ALL), { is: 'one', profile: VIVALDI });
+test('a tab is only in the profile that was named, or the choice is given back', () => {
+  assert.deepEqual(exactly({ profile: 'Work' }, ALL), { is: 'one', profile: WORK });
+  assert.deepEqual(exactly({ profile: 'Person 1' }, ALL), { is: 'one', profile: WORK });
   assert.deepEqual(exactly({ browser: 'chrome' }, ALL), { is: 'several', names: ['chrome/Work', 'chrome/Home'] });
-  assert.deepEqual(exactly({}, ALL), { is: 'several', names: ['chrome/Work', 'chrome/Home', 'vivaldi'] });
-  assert.deepEqual(exactly({ browser: 'chrome', profile: 'Wor' }, ALL).is, 'none');
-  assert.deepEqual(exactly({ browser: 'vivaldi' }, [WORK]), { is: 'none', names: ['chrome'] });
+  assert.deepEqual(exactly({}, ALL), { is: 'several', names: ['chrome/Work', 'chrome/Home'] });
+  assert.deepEqual(exactly({ profile: 'Wor' }, [WORK]), { is: 'none', names: ['chrome'] });
 });
 
-test('a new tab starts in the default browser, in the profile used last', () => {
-  const lastUsed = (one: Known) => [WORK, HOME, VIVALDI].indexOf(one) + 1;
-  const start = (...args: Parameters<typeof best>) => {
-    const choice = best(...args);
-    return choice.is === 'one' ? choice.profile : choice;
-  };
-  assert.equal(start({}, ALL, 'chrome', lastUsed), HOME);
-  assert.equal(start({}, ALL, 'vivaldi', lastUsed), VIVALDI);
-  assert.equal(start({ browser: 'chrome' }, ALL, 'vivaldi', lastUsed), HOME);
-  assert.equal(start({ browser: 'chrome', profile: 'Work' }, ALL, 'vivaldi', lastUsed), WORK);
-  // The default one has no extension: another one is better than none.
-  assert.equal(
-    start({}, [WORK], 'vivaldi', () => 0),
-    WORK,
-  );
-  assert.deepEqual(start({}, [], 'chrome', lastUsed), { is: 'none', names: [] });
+test('a new tab starts in the profile used last unless a profile was named', () => {
+  const usedAt = (one: Known) => ALL.indexOf(one);
+  assert.deepEqual(best({}, ALL, usedAt), { is: 'one', profile: HOME });
+  assert.deepEqual(best({ profile: 'Work' }, ALL, usedAt), { is: 'one', profile: WORK });
+  assert.deepEqual(best({}, [], usedAt), { is: 'none', names: [] });
 });

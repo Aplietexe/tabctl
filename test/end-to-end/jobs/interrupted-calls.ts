@@ -17,8 +17,7 @@ const script = (t: Test, n: string, ms: number) => `
 const count = (t: Test, path: string, n: string) => t.hits(path).filter((h) => h.query.get('n') === n).length;
 
 async function jobs(t: Test): Promise<string[]> {
-  const list = await t.ask({ job: 'list' });
-  return [...list.text.matchAll(/[\w.-]+\/(?:chrome|vivaldi)[^\s"']*\/job-\w+/g)].map(([name]) => name);
+  return (await t.ask({ job: 'list' })).listedJobs;
 }
 
 export const interruptedCalls = set('interrupted-calls', {

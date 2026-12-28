@@ -240,7 +240,7 @@ export const markedSecret = set('marked-secret', {
         `${go(own)} const [d] = await Promise.all([page.waitForEvent('download'), page.click('#file')]); await d.path(); await page.click('#moves'); return 'done'`,
       );
       t.has(ran.rest, /done/, 'the script ran');
-      t.is((await t.run(`${go(theirs)} return 'done'`, { tab: `here/${t.kind}:${tab}` })).ok, 'and the other');
+      t.is((await t.run(`${go(theirs)} return 'done'`, { tab: `here/chrome:${tab}` })).ok, 'and the other');
       // The person goes on there, when no script has it.
       await t.witness.browser(
         `chrome.tabs.update(${tab}, { url: ${js(t.page('/link', { v: later ?? '' }))} }).then(() => 0)`,

@@ -10,20 +10,18 @@ const GUESS = /Execution context was destroyed, most likely because of a navigat
 const WAS_CUT =
   'The browser cut the connection to this tab meanwhile, as it does when another extension puts a frame into the page. What ran in the page may have been done or not.';
 const NO_INPUT = 'Nothing was clicked or typed, because this tab of the person takes no input now.';
-const KEY_LOST =
-  'Not all of it was typed, because Vivaldi gave the keyboard to another tab each time. See what is there before you type again.';
 const THEIRS_MS = 3_000;
 const THEIRS =
   "The page asks the person something and stands still until it has an answer. This is a tab of the person, so that is theirs to give. Once a script clicks, types or runs code there, the answer is Cancel, or what its page.on('dialog') says.";
 
 interface Going {
   readonly tab: TabId | undefined;
-  readonly does: 'types' | 'acts' | 'loads' | 'reads' | 'other';
+  readonly does: 'acts' | 'loads' | 'reads' | 'other';
   readonly off: AbortController;
   wasCut: boolean;
 }
 
-const needsInput = ({ does }: Pick<Going, 'does'>): boolean => /^(types|acts)$/.test(does);
+const needsInput = ({ does }: Pick<Going, 'does'>): boolean => does === 'acts';
 
 export class CalledOff {
   readonly #browser: Browser;
@@ -38,8 +36,6 @@ export class CalledOff {
       if (event.on === 'cut') for (const one of this.#going) if (one.tab === event.tab) one.wasCut = true;
       // Some tabs take no click and no key, and the browser would lose them without a word.
       if (event.on === 'noInput') this.#callOff(event.tab, new Error(NO_INPUT), needsInput);
-      // Playwright would type the whole text again, behind what is there of it already.
-      if (event.on === 'keyLost') this.#callOff(event.tab, new Error(KEY_LOST), ({ does }) => does === 'types');
       if (event.on === 'question') this.#waitForPerson(event.tab);
       if (event.on === 'warned') {
         const why = new Error(`${event.error}: the browser shows a warning instead of ${event.url}`);
@@ -70,8 +66,8 @@ export class CalledOff {
 
   /**
    * `ends`: it is called off then, such as when the script has ended. `acts`: it needs the mouse or the keyboard.
-   * `types`: the keyboard. `loads`: it brings another page. `reads`: it needs an answer of the page now. What is done
-   * at once, without a promise, is given as it is.
+   * `loads`: it brings another page. `reads`: it needs an answer of the page now. What is done at once, without a
+   * promise, is given as it is.
    */
   during<T>(ends: AbortSignal, page: Page, does: Going['does'], run: () => T): T {
     const tab = this.#browser.tabOf(page);

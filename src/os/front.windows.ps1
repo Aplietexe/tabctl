@@ -1,6 +1,4 @@
-# front.windows.ps1 <name of the browser's process>. Sees which window is in front, and gives the front back to it when the
-# browser came by itself (FrontWatch in system.ts). It ends when its input does.
-param([string]$Browser)
+# Gives the previous window the front back when Chrome came by itself. Ends with its input.
 # Named, because PowerShell can take long to find it (`load` in windows.ts).
 Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility"
 Add-Type @'
@@ -19,11 +17,11 @@ public class Front {
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point at);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
 
-  readonly string browser;
+  const string browser = "chrome";
   readonly Stopwatch clock = Stopwatch.StartNew();
   /** The window that the person was in before the browser's, and the one that is in front now. */
   IntPtr had = IntPtr.Zero, now = IntPtr.Zero;
-  bool isInFront, said, held, switching;
+  bool isInFront, held, switching;
   /** The person went to the browser themselves, or was in it from the start. */
   bool wanted;
   long came, unwantedUntil, goes = -SOON;
@@ -35,8 +33,7 @@ public class Front {
   /** So long after we gave the front back Windows can still do it. */
   const long LATE = 1000;
 
-  Front(string browser) {
-    this.browser = browser;
+  Front() {
     Look();
     wanted = isInFront;
     // the first call of it is slow
@@ -74,10 +71,6 @@ public class Front {
     return clicked != had;
   }
 
-  /**
-   * About every 15 ms. The system also tells of each change, but not of all: Vivaldi can take the front back while it is
-   * still coming, and then nothing is said and SetForegroundWindow had reported that all went well.
-   */
   void Look() {
     IntPtr window = GetForegroundWindow();
     // between two windows there is none for a moment
@@ -96,8 +89,6 @@ public class Front {
     }
     if (isInFront && !was) came = time;
     wanted = isInFront && (wanted || time - goes < SOON);
-    if (isInFront != was || !said) Console.Error.WriteLine(isInFront ? "here" : "away");
-    said = true;
     if (!isInFront) had = window;
     // It can come several times in a row: our extension puts the person's window back over the agents'.
     if (was && !isInFront && time < unwantedUntil) unwantedUntil = Math.Max(unwantedUntil, time + 600);
@@ -114,8 +105,8 @@ public class Front {
     Look();
   }
 
-  public static void Watch(string browser) {
-    Front front = new Front(browser);
+  public static void Watch() {
+    Front front = new Front();
     Thread input = new Thread(() => {
       while (Console.In.ReadLine() != null) lock (front) front.Unwanted();
       Environment.Exit(0);
@@ -128,4 +119,4 @@ public class Front {
   }
 }
 '@
-[Front]::Watch($Browser)
+[Front]::Watch()

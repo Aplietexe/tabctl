@@ -3,7 +3,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Agent, type Said } from './agent.ts';
 import { attach, type Cdp } from './cdp.ts';
-import { Browser, type Kind } from './browser.ts';
+import { Browser } from './browser.ts';
 import type { TestSet } from './checks.ts';
 import { type Host, startHost } from '../../harness/channel-test-host.ts';
 import { tabctl } from './product-tabctl.ts';
@@ -16,7 +16,6 @@ import { until } from './wait.ts';
 import { Witness } from './witness.ts';
 
 export interface Wish {
-  readonly kind: Kind;
   readonly from?: string;
   /** A folder of its own. */
   readonly folder: string;
@@ -43,22 +42,17 @@ export interface Machine {
 /** The person turns it on once, on the extensions page. */
 export async function developerMode(cdp: Cdp, witness: Witness): Promise<void> {
   const on = `chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }).then(() => 'on')`;
-  // In Vivaldi now and then a tab right after the start never gets its page, and one that is connected to before it has
-  // its page never answers. So each try has a tab of its own.
-  const inNewTab = async (): Promise<unknown> => {
-    const id = Number(await witness.browser(`chrome.tabs.create({ url: 'chrome://extensions' }).then((t) => t.id)`));
-    try {
-      await until('the page of extensions', async () => (await witness.tab(id))?.status === 'complete', 5000);
+  const id = await witness.open('chrome://extensions/');
+  try {
+    const target = await until('the page of extensions', async () => {
       const { targetInfos } = await cdp.send('Target.getTargets');
-      const target = targetInfos.find((t) => t.type === 'page' && /^\w+:\/\/extensions/.test(t.url));
-      if (!target) return false;
-      const page = await attach(cdp, target.targetId, 2000);
-      return await page.evaluate(on, { within: 2000 }).finally(() => page.leave());
-    } finally {
-      await witness.browser(`chrome.tabs.remove(${id}).then(() => 0)`);
-    }
-  };
-  await until('developer mode', inNewTab);
+      return targetInfos.find((t) => t.type === 'page' && t.url === 'chrome://extensions/');
+    });
+    const page = await attach(cdp, target.targetId);
+    await page.evaluate(on).finally(() => page.leave());
+  } finally {
+    await witness.browser(`chrome.tabs.remove(${id}).then(() => 0)`);
+  }
 }
 
 /** What tells one page of the site from the next. Else, what is there instead. */
@@ -68,7 +62,6 @@ const TOKEN = `(() => {
 })()`;
 
 export class Bench {
-  readonly kind: Kind;
   readonly folder: string;
   readonly site: Site;
   readonly vault = new Vault();
@@ -90,7 +83,6 @@ export class Bench {
   #agent: Agent | undefined;
 
   private constructor(wish: Wish, set: TestSet, site: Site, display: Display | undefined, gate: Host) {
-    this.kind = wish.kind;
     this.folder = wish.folder;
     this.#wish = wish;
     this.#set = set;
@@ -147,7 +139,6 @@ export class Bench {
   #settings(folder: string, profileName: string, product = this.product) {
     const display = this.display ? { DISPLAY: this.display.name } : {};
     return {
-      kind: this.kind,
       folder,
       profileName,
       downloads: this.downloads,

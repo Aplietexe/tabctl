@@ -1,17 +1,17 @@
 # tabctl: spec (draft 9)
 
-**What it is:** Claude Code, Codex and Antigravity use your real browsers, with your logins, on any of your machines. You give a goal and the agents do the rest.
+**What it is:** Claude Code, Codex and Antigravity use your signed-in Chrome profiles on any of your machines. You give a goal and the agents do the rest.
 
 **The rule behind every choice:** agents are trusted, web pages are not. Nothing asks you for permission, nothing blocks agents, and nothing reports to you what they did. The tool shows agents what is going on and lets them act; what to do about it is their decision. The only things it keeps from them are passwords and what they mark as secret themselves.
 
-**What is proven:** the checks of every promise under "What always holds" were run in Chrome and Vivaldi on Linux, Windows and macOS with test profiles. What does not hold is in the [extended spec](SPEC-EXTENDED.md#18-not-solved). Still to be proven: your real profiles and a locked screen.
+**What is proven:** the checks of every promise under "What always holds" were run in Chrome on Linux, Windows and macOS with test profiles. What does not hold is in the [extended spec](SPEC-EXTENDED.md#18-not-solved). Still to be proven: your real profiles and a locked screen.
 
 ## What you do
 
 An agent runs `tabctl setup` on each machine. You then do this once:
 
-1. In each browser profile, turn on developer mode, leave it on, and load the extension. If agents should also be able to use private windows, turn that on in the extension's details.
-2. In Vivaldi, turn on "Save Files to Default Location Without Asking" where it is off. On a Mac, also allow access to Downloads when macOS asks.
+1. In each Chrome profile that agents may use, turn on developer mode, leave it on, and load the extension. If agents should also be able to use private windows, turn that on in the extension's details.
+2. On a Mac, allow access to Downloads when macOS asks.
 3. If you want agents to sign in by themselves: make a small 1Password vault, `tabctl`, copy those logins into it, and create a read-only key for it.
 
 After that, updates need nothing from you. There is no app to open, no service to start, and no approval, ever.
@@ -24,12 +24,12 @@ One tool, `browser`. It takes a short Playwright script and runs it next to the 
 |---|---|
 | `code` | The script |
 | `tab` | The tab to continue in, such as `mac/chrome:812`. Left out, the script starts in a new one |
-| `on` | Which browser to start in, such as `pc/vivaldi`. Optional |
+| `on` | Which machine and Chrome profile to start in, such as `pc/chrome/Work`. Optional |
 | `files` | Files on the agent's machine to use in the page |
 | `job` | A job to collect the rest of, such as `mac/chrome/job-57ab`, or `list` for the recent ones |
 | `stop` | A job to end |
 
-Where a browser has several profiles, the profile is part of the name: `pc/chrome/Work:812`. If you rename a profile, the names agents already have keep working.
+Where Chrome has several profiles, the profile is part of the name: `pc/chrome/Work:812`. If you rename a profile, the names agents already have keep working.
 
 Inside the script:
 
@@ -50,7 +50,6 @@ Playwright works as usual, with these differences:
 - There is only your real browser. A script cannot start another one, and closing the browser or its context does nothing.
 - Tabs are never brought to the front.
 - An action that finds nothing to act on gives up after 10 seconds instead of 30, unless the script says otherwise. `look` has 2 minutes, because a huge page or a busy computer can slow it down.
-- In your own Vivaldi tabs, text goes in without key presses, so your typing is not disturbed. A page that reacts to each key, such as one that suggests as you type, may need the agent to press a key.
 - Commands for the whole browser act on yours. Clearing cookies, for example, signs you out everywhere. The agent is told this, not stopped.
 - Changing a page's clock is the exception: Playwright can only do it for all tabs at once, so the agent is told how to do it for one page.
 
@@ -112,10 +111,11 @@ The message, tested with Claude Code and Codex:
 **Windows of the browser**
 
 In a tab nobody looks at, a window of the browser would wait for ever. So in agents' tabs, and in one of yours from when an agent's script first acts there until it ends, these happen without one:
-- **Files.** Agents choose files and folders without a window, also on pages that use the newer kind, which can write to a file. What such a page saves comes out as a download. The file or folder it was given stays as it was.
+- **Questions.** A script can answer an ordinary dialog. If Chrome has already dismissed a popup's question, the agent gets the tab, the outcome and whatever Chrome supplied about the question. An unread message and an empty one are distinct. The agent can check the result before deciding whether to try again.
+- **Files.** Agents choose files and folders without a window, also on pages that use the newer kind, which can write to a file. What such a page saves comes out as a download. The file or folder it was given stays as it was. If the request came before a file was ready, the agent learns how to register for the chooser or download before trying again.
 - **Printing.** Nothing is printed. The agent gets a PDF of what would have been, even if the page changes back or closes right after.
 - **Links that open an app**, such as Zoom or your mail program, also when a server sends the browser on to one. The app is not opened. The agent gets the address and can open it itself.
-- **Permissions**, such as location or notifications. The page waits. The agent is told what it asks for and how to allow it. A request that already waits is not answered by that, so the agent then loads the page again. As when you click Allow, this stays allowed for that site.
+- **Permissions**, such as location or notifications. The page waits. The agent is told what it asks for and how to allow it. A request that already waits is not answered by that, so the agent then loads the page again. As when you click Allow, this stays allowed for that site. The agent can also continue without granting it.
 - **New windows** that print or ask something the moment they open. They do not stop the page that opened them. If one stands still before tabctl reaches it, it is opened again and the agent is told.
 - **Downloads the browser holds back** because they look dangerous to it. The agent is told why, and how to get the file anyway.
 - **Full-page warnings**, about a certificate or a site without https. The tab goes back to where it was. The agent is told why and how to go on anyway.
@@ -142,9 +142,9 @@ These limits do not depend on how fast the machine or the network is:
 - The work of reading a page grows in proportion to its size, not with the number of open tabs.
 - Seeing a new page takes one call.
 
-**Choosing a browser**
-- Without `on` or `tab`, the agent gets the browser on its own machine. An agent inside WSL gets the ones of its Windows.
-- Each machine has a default browser: the system's own, if it is Chrome or Vivaldi, or the one you choose. In it, the profile you used last.
+**Choosing a machine and profile**
+- Without `on` or `tab`, the agent starts in Chrome on its own machine. Inside WSL it starts in Chrome on Windows.
+- A new tab starts in the profile you used last unless the agent names a profile. If several profiles could own a named tab, the agent gets their full names and the script does not run.
 - If the browser is closed, tabctl opens it. If the machine is off, the agent is told which others are available.
 
 **Updates**
@@ -174,12 +174,11 @@ These limits do not depend on how fast the machine or the network is:
 
 - Open the browser's own pages: settings, extensions, the extension store. Browsers close these to every extension. Agents can still read and change the permissions of sites, privacy settings and the proxy, and turn other extensions off.
 - Use the pop-ups of other extensions, or the browser's own menus, such as the list of saved passwords.
-- Answer what only a person can: which screen to share, which USB or Bluetooth device to use, a passkey, the browser's own sign-in window ("Continue as…") or its payment window. The page is told no, as if you had pressed Cancel, and the agent is told why.
+- Answer what only a person can: which screen to share, which USB or Bluetooth device to use, a passkey, the browser's own sign-in window ("Continue as…") or its payment window. Where Chrome allows it, tabctl declines and tells the agent what was blocked. If the window stays open, the agent learns that it must reload the page before clicking again. It can use another method or continue elsewhere.
 - Choose one of your personal certificates, as some government sites ask, or give the browser a permission that macOS itself asks for, such as the camera.
 - Fill in a PDF inside the browser's viewer. The agent gets the file and can fill it in there.
 - Approve a sign-in on your phone.
 - Use private windows, until you allow it once.
-- In Vivaldi, take a screenshot of a page that loaded while the agents' window was minimized or completely covered, or while the screen was off or locked. On Windows a maximized window of yours covers it. The agent is told so, and can still read, click, type and scroll there.
 - Make a site accept its click where the site decides that no person is there.
 
 None of these leaves a script waiting for ever. An agent that can control the whole computer, as Codex can, may still do the first five that way, but then it uses your screen.
@@ -188,27 +187,24 @@ None of these leaves a script waiting for ever. An agent that can control the wh
 
 - Files that agents download also stay in the Downloads folder of the computer the browser runs on. While an agent uses a site, the browser lets that site start several downloads without asking, also in your tabs.
 - Agents rarely need the clipboard, and are told to avoid it. When one uses a page's Copy button or the copy shortcut, it replaces what you had copied.
-- Chrome shows its "being debugged" bar while an agent works, for about a minute after, and as long as a script keeps listening. Vivaldi does not.
-- In Vivaldi on a Mac, a thin strip of the agents' window shows beside the Dock when your own window fills the screen. Without it, Vivaldi gives no screenshots.
+- Chrome shows its "being debugged" bar while an agent works, for about a minute after, and as long as a script keeps listening.
 - A key you press at one of these moments can go astray:
-  - When an agent starts working in Vivaldi, its window is over what you are using for a moment, mostly less than 0.25 s, and on a slow computer several times in a row. If you are in another app, the same happens when a page opens a new tab, and at about one in five of the other new tabs. On Windows, Vivaldi only comes over another app if nobody has touched the computer for more than 3 minutes.
-  - In Chrome this happens once, when the agents' window is made: for about 10 ms, and up to 0.1 s on a slow computer.
+  - When Chrome creates the agents' window, it takes the focus for about 10 ms, up to 0.1 s on a slow computer.
   - A pop-up in an agent's tab takes the focus for 2–12 ms, and for up to 0.1 s on a slow computer.
-  - When an agent clicks or presses a key in one of your own Vivaldi tabs, it has the keyboard for about 3 ms, longer on a busy computer. If the keyboard could not be given back, because the tab in front is a settings page, has developer tools open or shows another extension's pop-up, the click or key is not sent and the agent is told what to do instead.
 - In Chrome on Windows, if the agents' window is made while you are in another app, it lies over your Chrome window when you come back to Chrome.
-- On a Linux desktop, the browser can come over the app you are in and stay there: when a page of an agent opens a new tab, and in Chrome when an agent clicks in the tab in front of one of your own windows. No desktop there tells every program which app you are in.
+- On a Linux desktop, the browser can come over the app you are in and stay there: when a page of an agent opens a new tab, and when an agent clicks in the tab in front of one of your own windows. No desktop there tells every program which app you are in.
 - In one of your own tabs that an agent used, 1Password's pop-up stays blank until you reload the page. From when its script first acts there until it ends, that page's own Print button and links to apps do nothing for you.
 
 ## The parts
 
 | Part | Job |
 |---|---|
-| Extension | Connects the browser's tabs to the program. Same one for Chrome and Vivaldi, on Linux, Windows and macOS |
+| Extension | Connects Chrome tabs to the program on Linux, Windows and macOS |
 | Program | Runs the scripts. The browser starts it and it ends with the browser |
 | Connector (MCP) | Gives each harness the tool. A small fixed piece that loads the current version for each call. Reaches other machines over your existing SSH |
 | `tabctl` command | `setup` installs everything on a machine, or repairs what is broken there, and adds the tool and its allow rule to the three harnesses. It starts tabctl once and says so if that fails. `setup --remove` undoes that, and puts back a tool of yours that was also called tabctl. `update` updates all machines |
 
-TypeScript on Node. The only packages are `playwright-core` and `tldts`, the public list of shared domains that `login` needs, at fixed versions that change only after every check passes. 1Password's command-line tool comes along. How each part copes with Vivaldi, hidden tabs and other extensions is in the [extended spec](SPEC-EXTENDED.md).
+TypeScript on Node. The only packages are `playwright-core` and `tldts`, the public list of shared domains that `login` needs, at fixed versions that change only after every check passes. 1Password's command-line tool comes along. How each part copes with hidden tabs and other extensions is in the [extended spec](SPEC-EXTENDED.md).
 
 ## Not in the first version
 

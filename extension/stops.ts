@@ -1,14 +1,13 @@
 // When a page calls a function of the browser that asks the person for something, the debugger holds it for a moment and we
 // learn what it wants (asks.ts). No function of the page is changed.
 //
-// What was seen of such stops, in Chrome 159 and Vivaldi 8.3:
+// What was seen of such stops in Chrome 159:
 // - The first stop at a function goes through all that the process has in memory, also what the page before left there: 5 ms
 //   in a new tab, but 30 to 100 ms on most pages after the first. So a page gets one or a few at first, and the others
 //   from when something is clicked. A tab of the person gets none before a script acts in it.
 // - The page runs meanwhile, so what it asks for in its first moment is missed, and the browser's window opens. The first
-//   stop was there 30 to 50 ms after the server's answer in Chrome and 160 to 240 ms in Vivaldi, on a slow computer with
-//   6 pages loading at once 0.3 s and 1 s. To hold the page until then is worse: its whole process stands still, and pages
-//   of other tabs in it, also the person's, stay half loaded for ever or crash.
+//   stop was there 30 to 50 ms after the server's answer, or 0.3 s on a slow computer with 6 pages loading at once.
+//   Holding the page until then stops its whole process. Other tabs in it, also the person's, can stay half loaded or crash.
 // - The browser itself notes when a page asks for the location or for notifications without a click. That costs nothing.
 // - A stop belongs to the function in all pages of the same process, also in tabs that nobody uses. The page is not held
 //   there, but the condition runs. So it looks for a name that only documents of this tab have.
@@ -21,11 +20,10 @@
 //   clicked.
 import type { TabId } from '../src/shared/names.ts';
 import { type Answer, answer, evaluate, newWorld, propertiesOf, type Value } from './answers.ts';
-import { type Held, inEach, ONLY_IN_VIVALDI } from './asks.ts';
+import { type Held, inEach } from './asks.ts';
 import { cut } from './debug.ts';
 import { tell } from './port.ts';
 import { type At, isRefused, post, send } from './send.ts';
-import { isVivaldi } from './windows.ts';
 
 type Step = () => Promise<boolean>;
 type Document = {
@@ -191,7 +189,7 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   void post(at, 'Log.enable');
   // A request of zero duration needs a negative threshold. Chromium forgets its default of -1 on navigation.
   void post(at, 'Log.startViolationsReport', { config: [{ name: 'discouragedAPIUse', threshold: -2 }] });
-  const [found, vivaldi] = await Promise.all([evaluate(at, world, `${name}.find()`), isVivaldi()]);
+  const found = await evaluate(at, world, `${name}.find()`);
   if (!found.objectId) return;
   const all = await propertiesOf(at, found.objectId);
   const isOurs = ({ name }: { name: string }): boolean => name.startsWith('tool ');
@@ -200,7 +198,6 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   document.steps = all.result.flatMap((one): Step[] => {
     const { name: path, value } = one;
     if (isOurs(one) || !value?.objectId || !isBrowsers(value.description)) return [];
-    if (path === ONLY_IN_VIVALDI && !vivaldi) return [];
     const condition = `typeof ${name} !== 'undefined' && ${name}.hear('${path}', arguments[0])`;
     const { objectId } = value;
     return [

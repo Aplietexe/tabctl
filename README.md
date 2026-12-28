@@ -1,8 +1,10 @@
 # tabctl
 
-Claude Code, Codex and Antigravity use your own Chrome or Vivaldi, with your logins, on any of your machines. They get one tool, `browser`, that takes a short [Playwright](https://playwright.dev) script. They work in a window of their own, in the background, while you use the browser.
+Claude Code, Codex and Antigravity use your signed-in Chrome profiles on any of your machines. They get one tool, `browser`, that takes a short [Playwright](https://playwright.dev) script. They work in a window of their own, in the background, while you use the browser.
 
 [SPEC.md](SPEC.md) says what it does, what always holds, what you may notice and what it cannot do.
+
+A page can ask a question before Chrome lets the agent see it. If Chrome already dismissed it, the agent gets the outcome and whatever Chrome reported. When a site needs a permission or a file, the answer explains how to try again. A step that requires a person, such as using a passkey, can fail while the rest of the job continues.
 
 ## Install
 
@@ -21,7 +23,7 @@ It runs on Linux, Windows and macOS. Do this on each machine, or let an agent do
    cd tabctl-*/ && ./tabctl setup
    ```
 
-3. It ends with what only you can do: load the extension in each browser profile, once. The folder that you unpacked can go after that.
+3. It ends with what only you can do: load the extension once in each Chrome profile you want agents to use. The folder that you unpacked can go after that.
 
 `setup` puts everything into `~/.tabctl`, brings its own Node, and adds the tool to the harnesses it finds. From then on the command is `~/.tabctl/bin/tabctl`. `setup` is safe to repeat, also to repair something.
 

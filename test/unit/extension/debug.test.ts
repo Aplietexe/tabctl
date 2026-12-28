@@ -12,7 +12,8 @@ const listeners: Told[] = [];
 let never = '';
 /** The commands that went to the browser. */
 const sent: unknown[] = [];
-let says: (source: { tabId: number; sessionId?: string }, method: string, params: object) => void = () => {};
+let lastEvent = 0;
+let says: (source: { tabId: number }, method: string, params: object) => void = () => {};
 
 async function answer(name: string, given: readonly unknown[]): Promise<unknown> {
   if (name === 'tabs.get') return { id: 1, status: 'complete', discarded: false };
@@ -35,6 +36,8 @@ const api = (name = ''): unknown =>
   new Proxy(() => {}, {
     get: (_, key) => api(name ? `${name}.${String(key)}` : String(key)),
     apply: (_, __, given: unknown[]) => {
+      if (name === 'runtime.connectNative') return api('port');
+      if (name === 'port.postMessage') return void (lastEvent = (given[0] as { event: number }).event);
       if (name === 'debugger.onDetach.addListener') return void listeners.push(given[0] as Told);
       if (name === 'debugger.onEvent.addListener') return void (says = given[0] as typeof says);
       return name === 'runtime.getURL' ? String(given[0]) : answer(name, given);
@@ -44,11 +47,13 @@ Object.assign(globalThis, { chrome: api() });
 
 interface Debug {
   attach(give: { tab: number; agents: boolean; does: 'acts' }): Promise<unknown>;
-  command(give: { tab: number; method: string; params: object }): Promise<unknown>;
+  command(give: { tab: number; method: string; params: object; heardThrough?: number }): Promise<unknown>;
   listen(adopted: () => void): void;
 }
 // By name: the compiler knows the browser's functions only in the extension.
 const debug = (await import(new URL('../../../extension/debug.ts', import.meta.url).href)) as Debug;
+const port = (await import(new URL('../../../extension/port.ts', import.meta.url).href)) as { connect(): void };
+port.connect();
 debug.listen(() => {});
 
 test('a connection that ended before it was said to be made is made anew the next time', async () => {
@@ -71,28 +76,21 @@ test('a PDF that the browser never finishes fails, and says what helps', async (
   never = '';
 });
 
-test('a PDF waits until a frame of another process has been in the page for a second', async (t) => {
+test('an answer in transit only reaches the dialog the program heard about', async () => {
   await debug.attach({ tab: 1, agents: true, does: 'acts' });
-  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1e12 });
-  t.after(() => mock.timers.reset());
-  const prints = (): boolean => sent.includes('Page.printToPDF');
-  const pdf = async (): Promise<void> => {
-    sent.length = 0;
-    void debug.command({ tab: 1, method: 'Page.printToPDF', params: {} });
-    await new Promise((next) => setImmediate(next));
-  };
-  const pass = async (ms: number): Promise<void> => {
-    mock.timers.tick(ms);
-    await new Promise((next) => setImmediate(next));
-  };
-  await pdf();
-  assert.equal(prints(), true);
-  says({ tabId: 1 }, 'Target.attachedToTarget', { sessionId: 'frame', targetInfo: { type: 'iframe', targetId: 'f' } });
-  await pdf();
-  await pass(600);
-  says({ tabId: 1, sessionId: 'frame' }, 'Page.frameNavigated', { frame: { id: 'f' } });
-  await pass(600);
-  assert.equal(prints(), false, 'its page is another one since 0.6 s');
-  await pass(400);
-  assert.equal(prints(), true);
+  const method = 'Page.handleJavaScriptDialog';
+  const reply = (heardThrough: number) => debug.command({ tab: 1, method, params: { accept: true }, heardThrough });
+  const ask = () => says({ tabId: 1 }, 'Page.javascriptDialogOpening', { type: 'confirm', message: 'Continue?' });
+  sent.length = 0;
+  ask();
+  const first = lastEvent;
+  says({ tabId: 1 }, 'Page.javascriptDialogClosed', {});
+  ask();
+  await reply(first);
+  assert.deepEqual(sent, []);
+  await reply(lastEvent);
+  assert.deepEqual(sent, [method]);
+  says({ tabId: 1 }, 'Page.javascriptDialogClosed', {});
+  await reply(lastEvent);
+  assert.deepEqual(sent, [method]);
 });

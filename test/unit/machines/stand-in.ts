@@ -27,7 +27,6 @@ export interface StandIn extends Server {
 
 export interface Options {
   readonly home: string;
-  readonly browser?: 'chrome' | 'vivaldi';
   readonly profile?: string;
   readonly labels?: readonly string[];
   readonly version?: string;
@@ -55,7 +54,7 @@ export interface Options {
 }
 
 export async function startStandIn(options: Options): Promise<StandIn> {
-  const { home, browser = 'chrome', version = '0.0.0', data, folder } = options;
+  const { home, version = '0.0.0', data, folder } = options;
   const profile = (options.profile ?? 'p1') as ProfileId;
   const key = newKey();
   const asked: Ask[] = [];
@@ -110,13 +109,20 @@ export async function startStandIn(options: Options): Promise<StandIn> {
   const server = await serve(key, version, handle, (what) => console.error(what));
 
   const { browserRun } = options;
-  const its = { port: server.port, key, browser, profile, version, ...(browserRun && { browserRun }) };
+  const its = {
+    port: server.port,
+    key,
+    browser: 'chrome' as const,
+    profile,
+    version,
+    ...(browserRun && { browserRun }),
+  };
   const running: Running = { pid: process.pid, began: Date.now(), ...its };
   mkdirSync(path.join(home, 'run'), { recursive: true });
   mkdirSync(path.join(home, 'profiles'), { recursive: true });
   // Whole at once, as a program does it: whoever waits for the next one reads it all the time.
   replaceNow(path.join(home, 'run', `${profile}.json`), JSON.stringify(running));
-  const known = { profile, browser, data, folder, labels: options.labels ?? ['Default'] };
+  const known = { profile, browser: 'chrome', data, folder, labels: options.labels ?? ['Default'] };
   replaceNow(path.join(home, 'profiles', `${profile}.json`), JSON.stringify(known));
   return {
     port: server.port,

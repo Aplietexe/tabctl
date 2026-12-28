@@ -1,11 +1,10 @@
 // tabctl as a person has it: an archive, a shell, the browser they use, the files of their harnesses. It is installed, used,
 // updated twice, survives restarts and is removed, and then everything is as it was. On a machine of your own, 3 minutes:
-//   TABCTL_THROWAWAY=1 node test/system/installed.ts <chrome|vivaldi>
+//   TABCTL_THROWAWAY=1 node test/system/installed.ts [chrome]
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { writeRecord } from '../harness/record.ts';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { otherRelease } from '../harness/releases.ts';
 import type { Agent, Said } from '../end-to-end/support/agent.ts';
 import { Display } from '../end-to-end/support/system.ts';
@@ -19,8 +18,8 @@ import { clean, harnessFiles, processes, putBack, registered, traces, writeHarne
 import { onlyOnThrowawayMachines, run } from './person.ts';
 
 onlyOnThrowawayMachines(['linux', 'win32', 'darwin']);
-const [kind = 'chrome'] = process.argv.slice(2);
-if (kind !== 'chrome' && kind !== 'vivaldi') throw Error('chrome or vivaldi?');
+if (process.argv.length > 3 || (process.argv[2] ?? 'chrome') !== 'chrome')
+  throw Error('Usage: node test/system/installed.ts [chrome]');
 
 const home = path.join(homedir(), '.tabctl');
 const checks = new Checks();
@@ -28,7 +27,7 @@ const { is } = checks;
 const display = process.platform === 'linux' ? await Display.start() : undefined;
 /** What a harness gives to its tools, beside what the system needs. */
 const forTools: Record<string, string> = display ? { DISPLAY: display.name } : {};
-const browser = new PersonsBrowser(kind, { ...process.env, ...forTools });
+const browser = new PersonsBrowser({ ...process.env, ...forTools });
 const site = await Site.start();
 const answers: Said[] = [];
 const start = (): Promise<Agent> => startAgent(forTools, (said) => answers.push(said));
@@ -109,8 +108,6 @@ await checks.part('The person loads the extension, and the browser starts the pr
   is(await programEnds(), 'the program ends with the browser', programs());
   browser.open();
   is(await happens(() => programs().length === 1, 40_000), 'when it is opened without any option');
-  // An address that comes about a second after its start is lost by Vivaldi now and then, also with an empty extension.
-  if (kind === 'vivaldi') await sleep(5_000);
   browser.open(site.page('persons'));
   is(await happens(() => site.open('persons') === 1, 20_000), "the person's page is there");
 });
@@ -118,7 +115,7 @@ await checks.part('The person loads the extension, and the browser starts the pr
 if (checks.failed) await finish();
 
 const agent = await start();
-const everywhere = { site, on: `here/${kind}`, agent, start };
+const everywhere = { site, on: 'here/chrome', agent, start };
 const ask = (code: string, more: { tab?: string; files?: string[] } = {}): Promise<Said> =>
   agent.ask({ code, ...(more.tab === undefined && { on: everywhere.on }), ...more });
 const count = (name: string): string => `await page.goto(${js(site.page(name))}); await page.click('#count');`;
@@ -265,11 +262,11 @@ async function finish(): Promise<never> {
   if (checks.failed) {
     const logs = path.join(home, 'log');
     const words = existsSync(logs) ? readdirSync(logs).map((file) => readFileSync(path.join(logs, file), 'utf8')) : [];
-    console.log(writeRecord(kind, 'installed', 0, [], words.join('\n')));
+    console.log(writeRecord('chrome', 'installed', 0, [], words.join('\n')));
   }
   if ((await browser.main()) !== undefined) await browser.kill();
   display?.stop();
   rmSync(downloads, { recursive: true, force: true });
-  console.log(`\n${kind}: ${checks.failed ? `${checks.failed} things do not hold` : 'all of it holds'}`);
+  console.log(`\nchrome: ${checks.failed ? `${checks.failed} things do not hold` : 'all of it holds'}`);
   process.exit(checks.failed ? 1 : 0);
 }

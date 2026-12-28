@@ -26,7 +26,7 @@ export const jobsAfterADay = set('jobs-after-a-day', {
         );
         const [file = ''] = first.files;
         const list = await t.ask({ job: 'list' });
-        const job = /[\w.-]+\/\w+(?:\/[^\s"':]+)?\/job-\w+/.exec(list.text)?.[0] ?? '';
+        const [job = ''] = list.listedJobs;
         t.is(existsSync(file) && job !== '', 'the file and the job are there', { first: first.text, list: list.text });
 
         t.bench.setClock(23 * HOUR);

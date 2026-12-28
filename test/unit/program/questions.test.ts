@@ -56,3 +56,28 @@ test('a question that the browser closed is reported once, and only of windows t
     { on: 'suppressed', tab, kind: 'prompt' },
   ]);
 });
+
+test('a blocked file chooser is reported once per request in an active tab or a new popup', () => {
+  const events: TabEvent[] = [];
+  const questions = new Questions((event) => events.push(event));
+  const text = 'File chooser dialog can only be shown with a user activation.';
+  const entry = { source: 'javascript', level: 'warning', text, timestamp: 1.5 };
+  for (const other of [{ source: 'console-api' }, { level: 'info' }, { text: `${text} Other words` }])
+    questions.noted(tab, { entry: { ...entry, ...other } }, true);
+  questions.noted(tab, { entry });
+  questions.noted(tab, { entry }, false);
+  questions.noted(tab, { entry }, true);
+  assert.deepEqual(events, []);
+
+  const popup = 8 as TabId;
+  questions.opened(popup);
+  questions.noted(popup, { entry });
+  questions.known(popup);
+  questions.noted(popup, { entry }, true);
+  const next = { entry: { ...entry, timestamp: 2 } };
+  questions.noted(tab, next, true);
+  questions.noted(tab, next, true);
+  questions.noted(popup, next, true);
+  const blocked = (tab: TabId) => ({ on: 'asks', tab, what: 'file without a click', refused: true });
+  assert.deepEqual(events, [blocked(popup), blocked(tab), blocked(popup)]);
+});

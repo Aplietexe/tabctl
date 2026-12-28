@@ -65,16 +65,12 @@ test('what is broken in the folder of tabctl is repaired, and what is not is sai
 
 test('the person is asked for what is still missing, and for nothing else', () => {
   const left = { extension: '/x/extension', hasLogins: true, command: 'tabctl' };
-  assert.equal(forPerson({ ...left, kind: 'linux', missing: new Map() }), 'The person has nothing to do.');
+  assert.equal(forPerson({ ...left, kind: 'linux', missing: undefined }), 'The person has nothing to do.');
 
-  const both = new Map([
-    ['chrome', ['Me']],
-    ['vivaldi', ['Me', 'Work']],
-  ] as const);
-  const [chrome = '', vivaldi = ''] = forPerson({ ...left, kind: 'macos', missing: both }).split('\n2. ');
-  assert.match(chrome, /1\. In Chrome:\n.*chrome:\/\/extensions/);
-  assert.match(vivaldi, /^In Vivaldi, in each profile that agents should use \(Me, Work\):\n.*vivaldi:\/\/extensions/);
-  // Without this, Vivaldi asks the person where to put each file, and tells nobody else.
-  assert.match(vivaldi, /"Save Files to Default Location Without Asking" has to be on/);
-  assert.doesNotMatch(chrome, /Save Files/);
+  const one = forPerson({ ...left, kind: 'linux', missing: ['Me'] });
+  assert.match(one, /1\. In Chrome:\n.*chrome:\/\/extensions/);
+  assert.doesNotMatch(one, /Downloads/);
+  const many = forPerson({ ...left, kind: 'macos', missing: ['Me', 'Work'] });
+  assert.match(many, /1\. In Chrome, in each profile that agents should use \(Me, Work\):\n.*chrome:\/\/extensions/);
+  assert.match(many, /Downloads/);
 });

@@ -19,7 +19,7 @@ let both: Promise<Two> | undefined;
 const two = (t: Test): Promise<Two> =>
   (both ??= (async () => {
     const { witness, browser } = await t.bench.startProfile('Work', t.page('/person'));
-    const at = (profile: string) => `here/${t.kind}/${profile}`;
+    const at = (profile: string) => `here/chrome/${profile}`;
     await until('the second profile', async () => (await t.run('return 1', { on: at('Work') })).ok, undefined, 500);
     return { main: at('Main'), work: at('Work'), witness, browser };
   })());
@@ -67,7 +67,7 @@ export const profiles = set('profiles', {
       const mine = await who(t, work);
       const ran = `await fetch(${js(`${t.site.url}/ran?k=${t.k}`)}); return 'ran'`;
       const without = await t.run(ran, { tab: mine.tab.replace('/Work', '') });
-      const unknown = await t.run(ran, { on: `here/${t.kind}/Nobody` });
+      const unknown = await t.run(ran, { on: 'here/chrome/Nobody' });
       for (const [r, what] of [
         [without, 'a tab without its profile'],
         [unknown, 'a profile there is not'],
@@ -79,6 +79,12 @@ export const profiles = set('profiles', {
           r.told,
         );
       }
+      const conflict = await t.run(ran, { tab: mine.tab, on: main });
+      t.is(
+        !conflict.ok && conflict.told.includes(mine.tab) && conflict.told.includes(main),
+        'a tab of one profile and `on` of another are refused',
+        conflict.text,
+      );
       t.is(t.hits('/ran').length === 0, 'none ran');
     }),
     check('a job of one is listed, collected and stopped from outside it', async (t) => {
@@ -90,8 +96,15 @@ export const profiles = set('profiles', {
       });
       await until('the script', () => t.told('begun').length > 0);
       const list = await t.ask({ job: 'list' });
-      const job = /here\/\w+\/Work\/job-\w+/.exec(list.text)?.[0] ?? '';
+      const job = /here\/chrome\/Work\/job-\w+/.exec(list.text)?.[0] ?? '';
       t.is(job !== '', 'it is in the list, with its profile', list.text);
+      const unsupported = job.replace('/chrome/', '/firefox/');
+      for (const ask of [{ job: unsupported }, { stop: unsupported }]) {
+        const refused = await t.ask(ask);
+        t.is(!refused.ok && refused.told.includes(unsupported), 'an unsupported job name is refused', refused.text);
+      }
+      const after = await t.ask({ job: 'list' });
+      t.is(after.text.includes(`${job}: running`), 'the Chrome job still runs', after.text);
       const stopped = await t.ask({ stop: job });
       t.has(stopped.text, /stopped|ended/i, 'it can be stopped');
       const said = await running;
@@ -108,13 +121,10 @@ export const profiles = set('profiles', {
         const tab = (await w.tabs()).find((x) => x.url.includes('/person'));
         if (!tab) throw Error(`No personal tab in ${profile}`);
         const focused = () => w.browser(`chrome.windows.get(${tab.windowId}).then((x) => x.focused)`);
+        await w.browser(`chrome.windows.update(${tab.windowId}, { focused: true }).then(() => 0)`);
+        await until('the window in front', focused);
         let r: Said | undefined;
         const runs = async () => {
-          // Vivaldi can bring back the previous window once while it finishes making a tab there.
-          if (!(await focused())) {
-            await w.browser(`chrome.windows.update(${tab.windowId}, { focused: true }).then(() => 0)`);
-            await until('the window in front', focused);
-          }
           r = await t.run(`await page.goto(${js(t.page('/plain'))}); return 1`);
           return r.ok && r.tabs.some((name) => name.startsWith(`${profile}:`));
         };
@@ -153,7 +163,7 @@ export const profiles = set('profiles', {
         );
         t.has(inside.rest, /true,true/, 'the old name inside a script');
       },
-      { alone: true, only: 'chrome' },
+      { alone: true },
     ),
     check(
       'one is closed: the other goes on',

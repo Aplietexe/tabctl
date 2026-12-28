@@ -134,7 +134,7 @@ export const logins = set('logins', {
     check('in a tab of the person, where the page asks something when it is sent', async (t) => {
       fill(t);
       const mine = await t.witness.open(at(t, 'uni.edu', '/asks'));
-      const r = await t.run(`await login(page); return page.innerText('h2')`, { tab: `here/${t.kind}:${mine}` });
+      const r = await t.run(`await login(page); return page.innerText('h2')`, { tab: `here/chrome:${mine}` });
       t.has(r.rest, /3 new messages/, 'it is signed in');
       t.has(r.told, /Trust this device\?.*Cancel/, 'and the agent hears of the question');
       t.is(
@@ -150,7 +150,7 @@ export const logins = set('logins', {
     check('in a tab of the person, where the page has asked something before', async (t) => {
       fill(t);
       const mine = await t.witness.open(at(t, 'uni.edu', '/asks'), { active: false });
-      const tab = `here/${t.kind}:${mine}`;
+      const tab = `here/chrome:${mine}`;
       const reads = await t.run(`return page.url()`, { tab });
       t.has(reads.rest, /\/asks/, 'the tab is connected before the person clicks');
       const click = t.witness.page(mine, `ask.click(), 1`, { click: true, within: 60_000 }).catch(() => {});

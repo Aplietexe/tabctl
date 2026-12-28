@@ -22,8 +22,8 @@ interface Request {
 }
 
 /**
- * What the browser answers itself, also while a question has stopped the page: measured in Chrome and Vivaldi. Connecting
- * a tab that the extension holds already is one of these too. In Chrome a new address also closes the question.
+ * Chrome answers these while a question has stopped the page. Connecting a tab that the extension holds already is
+ * one of these too. A new address also closes the question.
  */
 const WITHOUT_THE_PAGE =
   /^(Page\.(screencastFrameAck|startScreencast|stopScreencast|getNavigationHistory|navigate)|(Network|Storage)\.\w+Cookies|Input\.dispatch(Mouse|Key)Event|Target\.getTargetInfo)$/;

@@ -8,7 +8,7 @@ import type { Page } from 'playwright-core';
 import { Channel } from '../../../src/program/channel.ts';
 import type { Op, Ops } from '../../../src/shared/channel.ts';
 import { until } from '../../harness/outside.ts';
-import { LIMIT, VIVALDI, windowsWorld, wordsOf } from './start.ts';
+import { LIMIT, windowsWorld, wordsOf } from './start.ts';
 
 const here = windowsWorld();
 /** What the browser answered to the program. */
@@ -131,39 +131,6 @@ for (const step of ['a visit', 'closing the tab'])
       await page.close();
     }
   });
-
-// The print window of a page that was opened a moment ago lies over all tabs there, but only now and then. So what is
-// checked is when the click comes.
-test('in Vivaldi a click waits until the print window of any other tab is closed', LIMIT, async (t) => {
-  if (!VIVALDI) return t.skip('In Chrome it lies over its own tab only.');
-  const [page, other] = [await open(here.name()), await open(here.name())];
-  await other.evaluate(`document.querySelector('#count').addEventListener('click', () => (clicked = Date.now()))`);
-  const print = await printing(page);
-  const click = other.locator('#count').click();
-  await sleep(1_500);
-  print.close();
-  const [over] = await Promise.all([print.over, click]);
-  const clicked = await other.evaluate<number>('clicked');
-  assert.ok(clicked >= over, `the page went on at ${over}, and the click came at ${clicked}`);
-  await Promise.all([page.close(), other.close()]);
-});
-
-test('in Vivaldi a click waits for a popup that prints before it is connected', LIMIT, async (t) => {
-  if (!VIVALDI) return t.skip('In Chrome it lies over its own tab only.');
-  const [page, other] = [await open(here.name()), await open(here.name())];
-  await page.evaluate("document.querySelector('#go-window').addEventListener('click', () => (over = Date.now()))");
-  await other.evaluate("document.querySelector('#count').addEventListener('click', () => (clicked = Date.now()))");
-  const attach = await here.agent.test.host.when({ to: 'program', op: 'attach' }, { does: 'delay', ms: 4_500 });
-  try {
-    await Promise.all([go(page, 'window'), attach.caught.then(() => other.locator('#count').click())]);
-    const over = await page.evaluate<number>('over');
-    const clicked = await other.evaluate<number>('clicked');
-    assert.ok(clicked >= over, `the popup finished at ${over}, and the click came at ${clicked}`);
-  } finally {
-    attach.release();
-    await Promise.all([page.close(), other.close()]);
-  }
-});
 
 test('a page that prints over and over holds up no click in another tab', LIMIT, async () => {
   const [page, other] = [await open(here.name()), await open(here.name())];

@@ -1,11 +1,8 @@
-// Which window has the focus, and that it goes back to the one the person is in. A window that opens for agents takes it,
-// whatever the browser is asked for. In Vivaldi so does the person's window in which a tab is made, also when they have
-// gone to another one meanwhile. So for each window there is a time in which it can get the focus from us. Whoever goes to
-// one of their own windows stays there.
+// Chrome can focus the agents' window when it opens, when a page opens a popup, or when a script presses in it.
+// Give the focus back in those cases and leave a deliberate switch alone.
 import { isAgents } from './debug.ts';
 import { tell } from './port.ts';
-import { previews } from './prints.ts';
-import { agentsWindow, isKnownVivaldi, isOurPage, tabInFront, windowInFront } from './windows.ts';
+import { agentsWindow, isOurPage, tabInFront, windowInFront } from './windows.ts';
 
 const NONE = chrome.windows.WINDOW_ID_NONE;
 
@@ -20,27 +17,12 @@ const OPENING_MS = 3_000;
 const SOON_MS = 500;
 
 export const isPersonIn = (window: number): boolean => window === persons[0];
-export const visited = (): readonly number[] => persons.filter((window) => !agents.has(window));
 
-interface TabFocus {
-  readonly window: number;
-}
-const pendingTabFocus = new Set<TabFocus>();
-function expectTabFocus(window: number): TabFocus {
+const pendingTabFocus = new Set<{ readonly window: number }>();
+/** While Chrome is paused, the system can focus a popup before Chrome reports it. */
+async function expectTabFocus(window: number): Promise<void> {
   const one = { window };
   pendingTabFocus.add(one);
-  return one;
-}
-export async function makingIn<T>(window: number, make: () => Promise<T>): Promise<T> {
-  const one = expectTabFocus(window);
-  try {
-    return await make();
-  } finally {
-    void expireTabFocus(one);
-  }
-}
-/** While Chrome is paused, the system can focus a window before Chrome reports it. */
-async function expireTabFocus(one: TabFocus): Promise<void> {
   for (let i = 0; i < 10 && pendingTabFocus.has(one); i++) {
     await new Promise((next) => setTimeout(next, SOON_MS / 10));
     await windowInFront().catch(() => undefined);
@@ -119,7 +101,7 @@ const PRESS = /^(mousePressed|touchStart)$/;
  * and nothing about the press changes it. So the front goes back to where the person is.
  */
 export async function pressing<T>(tab: number, { type }: { type?: unknown }, run: () => Promise<T>): Promise<T> {
-  if (isKnownVivaldi() || typeof type !== 'string' || !PRESS.test(type)) return run();
+  if (typeof type !== 'string' || !PRESS.test(type)) return run();
   const latest = Date.now() + 600;
   pressed.set(tab, latest);
   try {
@@ -145,13 +127,6 @@ async function look(): Promise<void> {
   if (front !== undefined) persons = [front];
 }
 
-const whenHere: (() => void)[] = [];
-export const onPerson = (listener: () => void): void => void whenHere.push(listener);
-function isHere(): void {
-  tell({ on: 'front' });
-  for (const listener of whenHere) listener();
-}
-
 const whenFocused: ((window: number, at: number) => void)[] = [];
 /**
  * `at`: the moment that is written down for whoever comes. Two listeners that each look at the clock were 128 ms apart on a
@@ -159,40 +134,18 @@ const whenFocused: ((window: number, at: number) => void)[] = [];
  */
 export const onFocus = (listener: (window: number, at: number) => void): void => void whenFocused.push(listener);
 
-let turn = 0;
-let openPreviews: string[] = [];
-
 async function hasFocus(window: number, at: number): Promise<void> {
-  const visit = ++turn;
+  if (window === NONE) return;
   // At once if possible. A listener that comes after this one would ask the browser something first.
   if (looking) await looking;
-  // A preview takes focus before a rewritten frame can report its print. The person's own preview takes
-  // focus to NONE and stays there. Only a new one can account for the agents' window coming to the front.
-  if (isKnownVivaldi() && (window === NONE || (agents.has(window) && !isPersonIn(window) && !isOurDoing(window)))) {
-    if (window === NONE) {
-      // A switch between windows goes through NONE, for up to 5 ms in Vivaldi.
-      await new Promise((next) => setTimeout(next, 100));
-      if (visit !== turn) return;
-    }
-    const now = await previews().catch(() => undefined);
-    if (visit !== turn || (window !== NONE && !agents.has(window))) return;
-    if (now) {
-      const fresh = now.some((id) => !openPreviews.includes(id));
-      openPreviews = now;
-      if (fresh && window !== NONE) mayCome(window, 1_000);
-    }
-  }
-  if (window === NONE) return;
   const ours = isOurDoing(window) || consumeTabFocus(window) || cameByPress(window);
-  if (isPersonIn(window)) {
-    if (!ours) isHere();
-    returning = 0;
-  } else if (ours) void sendBack(window);
+  if (isPersonIn(window)) returning = 0;
+  else if (ours) return void sendBack(window);
   else {
     persons = [window, ...persons.filter((other) => other !== window)];
     since = at;
-    isHere();
   }
+  if (!ours) tell({ on: 'front' });
 }
 
 /**
@@ -232,7 +185,7 @@ export function listen(): void {
     const { id, windowId } = tab;
     if (agents.has(windowId)) {
       mayCome(windowId, 600);
-      if (tab.active) void expireTabFocus(expectTabFocus(windowId));
+      if (tab.active) void expectTabFocus(windowId);
     }
     if (!empty.delete(windowId)) return;
     if (isOurPage(tab)) markAgents(windowId);

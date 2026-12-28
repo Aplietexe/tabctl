@@ -1,5 +1,5 @@
 import { seemInFront } from './debug.ts';
-import { isPersonIn, markAgents, makingIn, visited } from './focus.ts';
+import { isPersonIn, markAgents } from './focus.ts';
 
 const OUR_PAGE = chrome.runtime.getURL('agents.html');
 
@@ -10,71 +10,8 @@ export async function agentsWindow(): Promise<number | undefined> {
   return ours?.windowId;
 }
 
-// Only a yes is remembered: when the browser starts there may be no window yet.
-let vivaldi = false;
-export async function isVivaldi(): Promise<boolean> {
-  vivaldi ||= (await chrome.windows.getAll()).some((window) => 'vivExtData' in window);
-  return vivaldi;
-}
-/** The same without waiting, for what must keep its order. By then somebody has asked. */
-export const isKnownVivaldi = (): boolean => vivaldi;
-
-/** Asked of all windows: `getLastFocused` keeps naming the agents' window in Vivaldi on macOS after a restart. */
 export const windowInFront = async (): Promise<number | undefined> =>
   (await chrome.windows.getAll()).find((window) => window.focused)?.id;
-
-/**
- * An ordinary window of the person's, if possible the one they are in: another one could come to the front. Vivaldi shows a
- * new tab least when it is made there and then moved.
- */
-async function personsWindow(agents: number): Promise<number | undefined> {
-  const all = await chrome.windows.getAll({ windowTypes: ['normal'] });
-  const ordinary = all.flatMap(({ id, incognito }) => (id === undefined || id === agents || incognito ? [] : [id]));
-  return visited().find((window) => ordinary.includes(window)) ?? ordinary[0];
-}
-
-/** Puts a tab into the agents' window without that window coming over the person's. */
-export async function makeTab(url: string, agents: number, at: number = -1): Promise<chrome.tabs.Tab> {
-  const beside = (await isVivaldi()) ? await personsWindow(agents) : undefined;
-  const make = (windowId: number) => chrome.tabs.create({ url, windowId, active: false });
-  if (beside === undefined) return make(agents);
-  const tab = await makingIn(beside, () => make(beside));
-  if (tab.id !== undefined) await chrome.tabs.move(tab.id, { windowId: agents, index: at });
-  return tab;
-}
-
-/** So many points. Three were enough. */
-const STRIP = 4;
-
-/**
- * Vivaldi draws nothing in a window that is covered completely, and a page that loads there never has a picture. On macOS
- * a maximized window of the person's leaves the place beside the Dock free, and there a strip of the agents' window
- * shows. Windows has no such place.
- */
-async function stickOut(id: number): Promise<void> {
-  if (!(await isVivaldi()) || (await chrome.runtime.getPlatformInfo()).os !== 'mac') return;
-  const { left = 0, top = 0, width = 0, height = 0 } = await chrome.windows.get(id);
-  const displays = await chrome.system.display.getInfo();
-  const isOn = ({ bounds: { left: x, top: y, ...size } }: chrome.system.display.DisplayUnitInfo): boolean =>
-    left >= x && left < x + size.width && top >= y && top < y + size.height;
-  const display = displays.find(isOn);
-  if (!display) return;
-  const { bounds, workArea: free } = display;
-  const [right, bottom] = [free.left + free.width, free.top + free.height];
-  const at =
-    bottom < bounds.top + bounds.height
-      ? { left, top: bottom + STRIP - height }
-      : free.left > bounds.left
-        ? { left: free.left - STRIP, top }
-        : right < bounds.left + bounds.width
-          ? { left: right + STRIP - width, top }
-          : // the Dock hides itself
-            undefined;
-  if (!at) return;
-  // It opens maximized if the person's is.
-  await chrome.windows.update(id, { state: 'normal' });
-  await chrome.windows.update(id, { ...at, width, height });
-}
 
 const shown = new Set<number>();
 let showing = false;
@@ -107,43 +44,37 @@ export function showOnce(tab: number): Promise<void> {
 }
 
 let making: Promise<number> | null = null;
-/** What Vivaldi gives a page before it has laid out the window. */
-const NO_SIZE_YET = 300;
-/**
- * In Vivaldi a tab that comes with the agents' window, or before that is laid out, keeps the wrong size, so that each of
- * its pages hears `resize`. On a busy computer it often never loads at all.
- */
-export async function laidOut(tab?: number): Promise<void> {
-  if (!(await isVivaldi())) return;
-  for (const end = Date.now() + 5_000; Date.now() < end; await new Promise((next) => setTimeout(next, 20))) {
-    const page = tab === undefined ? (await chrome.tabs.query({ url: OUR_PAGE }))[0] : await chrome.tabs.get(tab);
-    if (page?.width && page.height && !(page.width === NO_SIZE_YET && page.height === NO_SIZE_YET)) return;
-  }
+let empty: number | undefined;
+
+/** Concurrent scripts share the lookup and, if needed, the new window. */
+export function openAgentsWindow(): Promise<number> {
+  empty = undefined;
+  return (making ??= open().finally(() => (making = null)));
 }
 
-export async function windowForTabs(): Promise<number | undefined> {
-  const window = await (making ?? agentsWindow());
-  if (window !== undefined) await laidOut();
-  return window;
-}
-
-/** The same, and a new one with tabs for `urls` if there is none. All who need it at the same moment get the same one. */
-export async function openAgentsWindow(urls: readonly string[]): Promise<number> {
-  const there = await windowForTabs();
+async function open(): Promise<number> {
+  const there = await agentsWindow();
   if (there !== undefined) return there;
-  making ??= (async () => {
-    const window = await chrome.windows.create({ url: OUR_PAGE, focused: false });
-    if (window?.id === undefined) throw Error('The browser did not open a window.');
-    const { id } = window;
-    void stickOut(id).catch(() => {});
-    await chrome.storage.local.set({ window: id });
-    // found by its page from now on, so wait until the browser knows that page
-    while ((await agentsWindow()) === undefined) await new Promise((next) => setTimeout(next, 20));
-    await laidOut();
-    await Promise.all(urls.map((url) => makeTab(url, id)));
-    return id;
-  })().finally(() => (making = null));
-  return making;
+  const window = await chrome.windows.create({ url: OUR_PAGE, focused: false });
+  if (window?.id === undefined) throw Error('The browser did not open a window.');
+  const { id } = window;
+  await chrome.storage.local.set({ window: id });
+  // The next script finds this window by its page. Wait for Chrome to list it.
+  while ((await agentsWindow()) === undefined) await new Promise((next) => setTimeout(next, 20));
+  return id;
+}
+
+/** Close a window that has held only our own page for two checks in a row. */
+export async function closeWhenEmpty(): Promise<void> {
+  const window = await agentsWindow();
+  if (window === undefined) return;
+  const tabs = await chrome.tabs.query({ windowId: window });
+  if (tabs.some((tab) => tab.url !== OUR_PAGE)) empty = undefined;
+  else if (empty !== window) empty = window;
+  else {
+    empty = undefined;
+    await chrome.windows.remove(window);
+  }
 }
 
 export async function remember(): Promise<void> {
@@ -162,7 +93,7 @@ export async function markAgain(): Promise<void> {
   const there = await chrome.windows.get(window).catch(() => null);
   if (!there) return;
   markAgents(window, 0);
-  await makeTab(OUR_PAGE, window, 0);
+  await chrome.tabs.create({ url: OUR_PAGE, windowId: window, active: false });
   const [front] = await chrome.tabs.query({ active: true, windowId: window });
   if (front?.id !== undefined && (await windowInFront()) !== window) await keepOursInFront(front.id);
 }
@@ -173,7 +104,6 @@ export async function markAgain(): Promise<void> {
  * hears nothing of it.
  */
 export async function keepOursInFront(tab: number): Promise<void> {
-  if (await isVivaldi()) return;
   const [ours] = await chrome.tabs.query({ url: OUR_PAGE });
   const { windowId, active } = await chrome.tabs.get(tab);
   // Unless the person is looking at that window.

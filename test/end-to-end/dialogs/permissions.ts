@@ -51,8 +51,7 @@ export const permissions = set('permissions', {
           // The request that waits need not be answered. But then the agent has to know that it must ask again.
           t.is(states().length > 1 || /again|reload/i.test(r.told), 'told that the page has to ask again', r.told);
           const first = states()[0]?.split('.')[0] ?? '';
-          // Loaded again, because a click alone is not enough: with one request waiting, Chrome and Vivaldi leave a second one for
-          // the location without an answer and refuse one for the clipboard, also in a tab that nobody but a person uses.
+          // With a request pending, Chrome leaves a second location request unanswered and refuses the clipboard.
           const again = await t.run(`${place} await page.reload(); await page.click('#${id}'); await sleep(1500)`, {
             tab: r.tab,
           });

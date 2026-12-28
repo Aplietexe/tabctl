@@ -8,8 +8,6 @@ import { sleep, until } from '../support/wait.ts';
 import { numberOf } from '../support/witness.ts';
 import { close, FUNCTIONS, mine } from '../person/persons-tabs.ts';
 
-const seenJobs = (text: string) => [...text.matchAll(/[\w.-]+\/(?:chrome|vivaldi)[^\s"']*\/job-\w+/g)].map(([x]) => x);
-
 /** A tab of its own with this page, that no script has any more. */
 async function ready(t: Test, path: string) {
   const { tab } = await t.run(`await page.goto(${js(t.page(path))}); return 1`);
@@ -19,10 +17,10 @@ async function ready(t: Test, path: string) {
 /** Starts a script there, as an agent of its own. */
 async function begin(t: Test, tab: string, code: string) {
   const agent = await t.agent();
-  const before = new Set(seenJobs((await t.ask({ job: 'list' })).text));
+  const before = new Set((await t.ask({ job: 'list' })).listedJobs);
   const answer = agent.tryTo({ code, tab });
   const job = async (): Promise<string> =>
-    until('the job', async () => seenJobs((await t.ask({ job: 'list' })).text).find((one) => !before.has(one)));
+    until('the job', async () => (await t.ask({ job: 'list' })).listedJobs.find((one) => !before.has(one)));
   return { agent, answer, job };
 }
 const textOf = (said: string | { readonly text: string }): string => (typeof said === 'string' ? said : said.text);

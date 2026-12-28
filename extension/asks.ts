@@ -14,9 +14,6 @@ export interface Held {
   readonly isBusy: boolean;
 }
 
-/** Chrome refuses a page behind by itself. What this does not reach is taken back (full-screen.ts). */
-export const ONLY_IN_VIVALDI = 'Element.prototype.requestFullscreen';
-
 /** `fields`: what the browser reads of the options. `click`: without a click it says no by itself. */
 interface Ask {
   readonly fields?: string;
@@ -38,7 +35,6 @@ export const ASKS: Readonly<Record<string, Ask>> = {
   },
   'CredentialsContainer.prototype.create': { fields: 'publicKey mediation signal digital federated password' },
   'Navigator.prototype.share': { fields: 'files text title url', click: true },
-  'Element.prototype.requestFullscreen': { fields: 'navigationUI', click: true },
   'Geolocation.prototype.getCurrentPosition': { click: true },
   'Notification.requestPermission': { click: true },
   'Clipboard.prototype.readText': {},

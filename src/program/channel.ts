@@ -16,7 +16,6 @@ const LIMIT_MS: { readonly [O in Op]?: number } = {
   begin: 15_000,
   tabs: 15_000,
   sync: 15_000,
-  wouldShow: 5_000,
 };
 
 export class TabGone extends Error {
@@ -85,8 +84,7 @@ export class Channel {
   ask<O extends Op>(op: O, give: Ops[O]['give']): Promise<Ops[O]['get']> {
     if (this.#ended) return Promise.reject(new ChannelEnded('The browser is gone.'));
     const id = ++this.#asked;
-    // `light` is the person's tab in front, which only gets its keyboard back.
-    if (op === 'attach' && 'tab' in give && !('light' in give && give.light)) this.#used.add(give.tab);
+    if (op === 'attach' && 'tab' in give) this.#used.add(give.tab);
     const limit = LIMIT_MS[op];
     return new Promise<Json>((done, failed) => {
       const timer =

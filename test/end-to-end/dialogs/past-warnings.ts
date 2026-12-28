@@ -178,7 +178,7 @@ export const pastWarnings = set('past-warnings', {
       t.is(await t.heard('taken'), 'the script runs in the page');
       const [r, there, sentOn] = await Promise.all([
         t.run(`await page.goto(${js(takes)}); await login(page)`),
-        t.run(`await login(page)`, { tab: `here/${t.kind}:${before}` }),
+        t.run(`await login(page)`, { tab: `here/chrome:${before}` }),
         t.run(`await page.goto(${js(`${server}/sends-on?k=${t.k}`)}); log(page.url()); await login(page)`),
       ]);
       t.has(r.told, /Nothing was filled in/, 'nothing is filled in');

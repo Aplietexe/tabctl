@@ -3,14 +3,14 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { inHome, readJson, replaceFile } from '../shared/home.ts';
-import type { BrowserKind, ProfileId } from '../shared/names.ts';
+import type { ProfileId } from '../shared/names.ts';
 import { checked, namesIn, profileId } from '../shared/reach.ts';
 import { browserKind, list, object, record, text } from '../shared/wire-in.ts';
 import type { Check } from '../shared/wire-in.ts';
 
 export interface Known {
   readonly profile: ProfileId;
-  readonly browser: BrowserKind;
+  readonly browser: 'chrome';
   readonly data?: string;
   readonly folder?: string;
   readonly labels: readonly string[];
@@ -85,38 +85,42 @@ export async function allKnown(): Promise<readonly Known[]> {
   return all.flatMap((value) => checked(known, value) ?? []).toSorted((a, b) => (a.profile < b.profile ? -1 : 1));
 }
 
-export async function remember(profile: ProfileId, browser: BrowserKind, place?: Place): Promise<Known> {
+export async function remember(profile: ProfileId, place?: Place): Promise<Known> {
   for (;;) {
     const all = await allKnown();
-    const next = named(profile, browser, all, place);
+    const next = named(profile, all, place);
     const before = all.find((one) => one.profile === profile);
     if (JSON.stringify(before) !== JSON.stringify(next))
       await replaceFile(inHome('profiles', `${profile}.json`), JSON.stringify(next));
     // Two programs that start at once can choose the same name. Whoever wrote last sees the other one and gives way.
     const label = next.labels.at(-1);
-    const rival = (await allKnown()).some(
-      (one) => one.profile !== profile && one.browser === browser && one.labels.at(-1) === label,
-    );
+    const rival = (await allKnown()).some((one) => one.profile !== profile && one.labels.at(-1) === label);
     if (!rival) return next;
   }
 }
 
 /** Two profiles can have the same name, also over time. The later one gets its folder added, so each name means one. */
-function named(profile: ProfileId, browser: BrowserKind, all: readonly Known[], place?: Place): Known {
+function named(profile: ProfileId, all: readonly Known[], place?: Place): Known {
   const before = all.find((one) => one.profile === profile);
   const folder = place?.folder ?? before?.folder;
   const data = place?.data ?? before?.data;
-  const others = all.filter((one) => one.browser === browser && one !== before).flatMap((one) => one.labels);
+  const others = all.filter((one) => one !== before).flatMap((one) => one.labels);
   const taken = new Set(others.map((label) => label.toLowerCase()));
   const free = (label: string) => !taken.has(label.toLowerCase());
   const fallback = folder ?? profile.slice(0, 6);
   const name = place?.name.replace(/[\s\p{C}]+/gu, ' ').trim() || before?.labels.at(-1) || fallback;
   const label = [name, `${name} (${fallback})`, `${name} (${profile})`].find(free) ?? profile;
   const labels = [...(before?.labels ?? []).filter((one) => one !== label && free(one)), label];
-  return { profile, browser, ...(data !== undefined && { data }), ...(folder !== undefined && { folder }), labels };
+  return {
+    profile,
+    browser: 'chrome',
+    ...(data !== undefined && { data }),
+    ...(folder !== undefined && { folder }),
+    labels,
+  };
 }
 
 export function browserName(one: Known, all: readonly Known[]): string {
-  const several = all.some((other) => other.browser === one.browser && other.profile !== one.profile);
+  const several = all.some((other) => other.profile !== one.profile);
   return several ? `${one.browser}/${one.labels.at(-1) ?? one.profile}` : one.browser;
 }

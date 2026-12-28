@@ -136,7 +136,6 @@ const KINDS: { name: string; code: string; allowed: (o: Outcome) => number }[] =
     code: `await page.screenshot({ type: 'jpeg' }); await look(page)`,
     allowed: () => 0,
   },
-  // In Vivaldi a new tab may come over what is in use for up to 0.25 s, but only if that is another app.
   { name: 'opens tabs from a page', code: POPS('#link'), allowed: whileAway },
   { name: 'opens pop-up windows', code: POPS('#pop'), allowed: whileAway },
 ];
@@ -161,13 +160,6 @@ export const typing = set('typing', {
     }),
   ),
 });
-
-/** In the person's Vivaldi tabs a click or a key has the keyboard for about 3 ms, so one in eight comes at the time of a key. Three times that is
- *  allowed here. */
-const PER_CLICK = 0.36;
-/** Where processes stand still, a click has the keyboard for as long as they do. */
-const forClicks = (t: Test, o: Outcome, clicks: number): number =>
-  t.kind === 'chrome' ? 0 : IS_SLOW ? whileAway(o) : PER_CLICK * o.done * clicks;
 
 /** A tab of the person that is not in front. */
 async function another(t: Test): Promise<string> {
@@ -195,7 +187,7 @@ export const typingInPersonsTabs = set('typing-in-persons-tabs', {
         `await page.click('#go'); await page.setChecked('#gift', done % 2 === 0)`,
         await another(t),
       );
-      judge(t, o, forClicks(t, o, 2));
+      judge(t, o, 0);
       t.is(t.told('says').length >= o.done, 'every click arrived', { clicks: t.told('says').length, done: o.done });
     }),
     check('the person types while an agent presses keys in another of their tabs', async (t) => {
@@ -204,11 +196,10 @@ export const typingInPersonsTabs = set('typing-in-persons-tabs', {
         `await page.locator('#name').pressSequentially('AG'); await page.locator('#name').press('Enter')`,
         await another(t),
       );
-      judge(t, o, forClicks(t, o, 5));
+      judge(t, o, 0);
       const values = t.told('field').map((x) => String(field(x.data, 'value')));
       t.is(
-        // A key of the person can land between them.
-        values.some((v) => v.replaceAll(/[a-z]/g, '').includes('AGAG')),
+        values.some((v) => v.includes('AGAG')),
         'the text of the agent arrived',
         values.slice(0, 9),
       );

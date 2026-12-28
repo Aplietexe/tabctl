@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { PARTS, type Tell } from '../../../src/page/own-world/parts.ts';
 import type { TabEvent } from '../../../src/program/browser.ts';
 import { until } from '../../harness/outside.ts';
-import { LIMIT, oneWorld, SOON_MS, VIVALDI } from './start.ts';
+import { LIMIT, oneWorld, SOON_MS } from './start.ts';
 
 const here = oneWorld();
 
@@ -83,7 +83,6 @@ test('the console is heard only while somebody listens', LIMIT, async () => {
 
 test('a download reaches the script', LIMIT, async () => {
   const { browser } = here.agent;
-  // From this computer itself, which counts as secure. Vivaldi asks the person before it saves anything from plain http.
   const local = (path: string): string => here.site.url(path).replace('site.test', '127.0.0.1');
   const page = await here.agent.open(local('form.html'));
   await page.setContent(`<a download="note.txt" href="${local('say.js')}">Note</a>`);
@@ -220,8 +219,7 @@ test('going back to a page that the browser kept, also one from before tabctl', 
     assert.match(page.url(), /form\.html/, `turn ${turn}`);
   }
   const kept = here.site.of(name, 'shown').filter(({ more }) => more === true);
-  // Vivaldi keeps none
-  assert.equal(kept.length > 0, !VIVALDI, 'the browser kept the page');
+  assert.ok(kept.length > 0, 'the browser kept the page');
   await browser.close(tab);
 });
 

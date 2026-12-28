@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { Frames, frame } from '../../../src/program/framing.ts';
 
 const MAIN = path.resolve(import.meta.dirname, '../../../src/program/main.ts');
-const HELLO = { profile: 'p', vivaldi: false, userAgent: 'u', extension: 'e', version: '0', front: true };
+const HELLO = { profile: 'p', userAgent: 'u', extension: 'e', version: '0', front: true };
 
 test('one that cannot begin its work says why and ends, and only then the browser starts another', async (t) => {
   const home = mkdtempSync(path.join(tmpdir(), 'tabctl-start-'));

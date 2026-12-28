@@ -118,8 +118,7 @@ export class Downloads {
     for (const download of own.downloads.values())
       this.#end(download, { is: 'unfinished', why: { is: 'still coming' } });
     own.over.abort(Error('The script is over.'));
-    const { vivaldi } = this.#around.browser.hello;
-    for (const [tab, urls] of own.asked.notStarted()) this.#tell(script, tab, { is: 'not started', urls, vivaldi });
+    for (const [tab, urls] of own.asked.notStarted()) this.#tell(script, tab, { is: 'not started', urls });
     for (const { tab, name, now, given } of own.downloads.values())
       if (now?.is === 'complete' && !given) this.#tell(script, tab, { is: 'not given', name, path: now.saved });
     await Promise.allSettled(own.work);

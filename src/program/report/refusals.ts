@@ -58,7 +58,7 @@ export const questionFact = (fact: AskedFact, names: Names, closed: boolean): Fa
 export function factOfWindow({ address, became }: StoodStill, names: Names): Fact {
   if (became.is === 'opened again') {
     const tab = names.tab(became.now);
-    return { about: 'window', is: 'opened again', what: 'window', stuckOn: 'question', address, tab };
+    return { about: 'window', is: 'opened again', tab, address, trouble: became.trouble };
   }
   const why = became.is === 'closed' ? became.why : undefined;
   const now = why === undefined ? became.is : { notOpenedAgain: why };

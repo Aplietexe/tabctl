@@ -6,7 +6,7 @@ import type { Bench } from './bench.ts';
 import type { Page } from './site/kit.ts';
 import { reply, type Hit, type Route } from './site/server.ts';
 import type { Display } from './system.ts';
-import { happens, sleep, until, word } from './wait.ts';
+import { until, word } from './wait.ts';
 
 type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 export interface Happened {
@@ -54,32 +54,19 @@ ${['functions', 'traps', 'events', 'page'].map((f) => `<script src="/watch/${f}.
 <input id="field" aria-label="Field"><input id="other" aria-label="Other"><p id="out">-</p>
 <img src="/watch/picture.svg" alt="A picture">${more}</body></html>`;
 
-/**
- * Vivaldi goes to the line that is marked in its list. On a busy computer that is still one of its own suggestions when
- * the last letter is there, and Return opens the site of a stranger.
- */
-const MARKED = `document.hasFocus() ? document.querySelector('.OmniLinkItem--Highlighted')?.textContent : undefined`;
-
 /** A new tab and its address, by keyboard. */
 async function typeAddress(bench: Bench, d: Display, address: string): Promise<void> {
   const tabs = () => bench.witness.tabs();
-  for (let tries = 0; tries < 4; tries++) {
-    const before = (await tabs()).length;
-    await d.xdotool('key', 'Escape', 'key', 'ctrl+t');
-    await until('a new tab', async () => {
-      const now = await tabs();
-      return now.length > before && now.every((t) => t.status === 'complete');
-    });
-    await d.xdotool('key', 'ctrl+l');
-    // Vivaldi loses what comes right after it. An address without its first letters would be that of an app.
-    await sleep(500);
-    await d.type(address, 12).done;
-    const isMarked = async () => (await bench.witness.around(MARKED)) === address;
-    if (bench.kind === 'vivaldi' && !(await happens(isMarked, 5000))) continue;
-    await d.xdotool('key', 'Return');
-    if (await happens(async () => (await tabs()).some((t) => t.url === address), 3000)) return;
-  }
-  throw new Error(`the address field did not take ${address}`);
+  const before = (await tabs()).length;
+  await d.xdotool('key', 'Escape', 'key', 'ctrl+t');
+  await until('a new tab', async () => {
+    const now = await tabs();
+    return now.length > before && now.every((t) => t.status === 'complete');
+  });
+  await d.xdotool('key', 'ctrl+l');
+  await d.type(address, 12).done;
+  await d.xdotool('key', 'Return');
+  await until('the typed address', async () => (await tabs()).some((t) => t.url === address));
 }
 
 /** The routes of the watched pages, and what they sent. */

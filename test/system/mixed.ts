@@ -2,7 +2,7 @@
 // says and how it switches can no longer be changed. Machines that are behind can list, collect, stop and be updated, in both
 // directions. A script for the other version is refused at once.
 // On a machine of your own, about 2 minutes:
-//   TABCTL_THROWAWAY=1 node test/system/mixed.ts <chrome|vivaldi> <archive of an older release>
+//   TABCTL_THROWAWAY=1 node test/system/mixed.ts chrome <archive of an older release>
 import { copyFileSync } from 'node:fs';
 import path from 'node:path';
 import { otherRelease } from '../harness/releases.ts';
@@ -14,9 +14,8 @@ import type { Pair } from './updates/pair.ts';
 import { Stage } from './updates/stage.ts';
 
 onlyOnThrowawayMachines();
-const [kind = 'chrome', older] = process.argv.slice(2);
-if (kind !== 'chrome' && kind !== 'vivaldi') throw Error('chrome or vivaldi?');
-if (!older) throw Error('Which older release?');
+const [browser, older, ...extra] = process.argv.slice(2);
+if (browser !== 'chrome' || !older || extra.length) throw Error('Usage: node test/system/mixed.ts chrome <archive>');
 const NEW = '99.0.0';
 const js = (text: string): string => JSON.stringify(text);
 
@@ -35,7 +34,7 @@ class Checks {
   };
 }
 
-const stage = await Stage.make(kind, 3);
+const stage = await Stage.make(3);
 const { site } = stage;
 const page = `${site.url}/page`;
 const old = path.join(stage.releases, path.basename(older));
@@ -180,5 +179,5 @@ try {
 } finally {
   await stage.close();
 }
-console.log(`${kind}: ${failed ? `${failed} FAIL` : 'all of it works'}`);
+console.log(`chrome: ${failed ? `${failed} FAIL` : 'all of it works'}`);
 process.exit(failed ? 1 : 0);

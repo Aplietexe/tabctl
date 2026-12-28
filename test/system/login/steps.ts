@@ -8,7 +8,7 @@ import { IS_SLOW } from '../../harness/patience.ts';
 import type { Op, Ops } from '../../../src/shared/channel.ts';
 import type { TabId } from '../../../src/shared/names.ts';
 import type { Session } from '../../harness/outside.ts';
-import { type Done, inMemory, VIVALDI, type World } from './start.ts';
+import { type Done, inMemory, type World } from './start.ts';
 
 /** What happens to the page while the command waits. */
 export interface Change {
@@ -31,16 +31,8 @@ export interface Ran {
   readonly took: number;
 }
 
-interface Hold {
-  /** What happens to the page first. */
-  readonly change: Promise<unknown> | undefined;
-  /** Then the command goes to the browser. In a tab that answers nothing it never does. */
-  readonly goes: Promise<unknown>;
-}
-/** Called before the command goes to the browser. */
-const holds = new Map<TabId, (method: string, asks: string) => Hold>();
-/** In Vivaldi whatever goes out last has the keyboard, so no input may overtake what is held back for another tab. */
-let input: Promise<unknown> = Promise.resolve();
+/** Called before the command goes to the browser. A silent tab holds it until the test ends. */
+const holds = new Map<TabId, (method: string, asks: string) => Promise<unknown> | undefined>();
 const send = Reflect.get(Channel.prototype, 'ask');
 Channel.prototype.ask = async function <O extends Op>(
   this: Channel,
@@ -50,17 +42,12 @@ Channel.prototype.ask = async function <O extends Op>(
   if (op === 'cdp' && 'tab' in give && 'method' in give) {
     const isOfLogin = /^(Runtime\.(evaluate|callFunctionOn)|Input\.|DOM\.|Page\.createIsolatedWorld)/.test(give.method);
     const { functionDeclaration, expression } = give.params;
-    const hold = isOfLogin
-      ? holds.get(give.tab)?.(give.method, JSON.stringify(functionDeclaration ?? expression ?? null))
-      : undefined;
-    if (give.method.startsWith('Input.')) await (input = Promise.allSettled([input, hold?.change]));
-    await hold?.goes;
+    if (isOfLogin) await holds.get(give.tab)?.(give.method, JSON.stringify(functionDeclaration ?? expression ?? null));
   }
   return send.call(this, op, give) as Promise<Ops[O]['get']>;
 };
 
-/** Tabs that work at the same time. In Vivaldi they share one keyboard, and more of them only wait for it. */
-const TABS = VIVALDI ? 4 : 8;
+const TABS = 8;
 
 /** `judge`: called after each run, while its page is still there. */
 export async function atEveryStep(here: World, change: Change, judge: (ran: Ran) => Promise<void>): Promise<void> {
@@ -96,10 +83,7 @@ export async function atEveryStep(here: World, change: Change, judge: (ran: Ran)
           at = method;
           changing = change.run(session, name, tab);
         }
-        return {
-          change: changing,
-          goes: (changing ?? Promise.resolve()).then((is) => (is === 'silent' ? silence : is)),
-        };
+        return changing?.then((is) => (is === 'silent' ? silence : is));
       });
       const began = Date.now();
       const done = await here.login(page, { vault: inMemory(here) });

@@ -171,13 +171,13 @@ export function handsOfHelper(): { readonly hands: Hands; stop(): void } {
  * A browser that a person starts comes to the front, because they clicked on it. After a click somewhere else, such as the
  * last one of the check before, Windows keeps it behind, and then its pages hear no mouse.
  */
-export async function comesToFront(app: string, start: () => Promise<void>): Promise<void> {
+export async function comesToFront(start: () => Promise<void>): Promise<void> {
   if (process.platform !== 'win32') return start();
   const helper = new Helper();
   const before = await helper.ask('lock', 0);
   try {
     await start();
-    await until(`${app} is in front`, async () => (await helper.ask('app')) === app);
+    await until('Chrome is in front', async () => (await helper.ask('app')) === 'chrome');
   } finally {
     await helper.ask('lock', before);
     helper.stop();

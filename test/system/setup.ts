@@ -72,10 +72,15 @@ async function thereAndBack(): Promise<void> {
   ])
     assert.match(text, words);
   assert.doesNotMatch(text, /macOS|undefined|Error/);
-  const vivaldi = await ana.does('command -v vivaldi vivaldi-stable');
-  assert.equal(/^2\. In Vivaldi:$/m.test(text), vivaldi.text !== '', 'Vivaldi is named exactly when it is there');
+  assert.doesNotMatch(text, /^2\. In /m);
 
   const installed = await filesOf(ana);
+  const refused = await step('setup refuses an unsupported browser without changing any files', () =>
+    ana.does('.tabctl/bin/tabctl setup --browser firefox'),
+  );
+  assert.equal(refused.code, 1, refused.text);
+  assert.match(refused.text, /--browser/);
+  assert.equal(await filesOf(ana), installed);
   await ana.does('chmod 644 .tabctl/bin/program');
   const again = await step('a second time changes nothing but what cannot be run', () =>
     ana.does('.tabctl/bin/tabctl setup'),
@@ -96,7 +101,7 @@ async function thereAndBack(): Promise<void> {
   assert.equal(whole.code, 0, whole.text);
   assert.equal(await filesOf(ana), installed);
 
-  const moved = await step('Codex and the browsers keep their files elsewhere for once', () =>
+  const moved = await step('Codex and Chrome keep their files elsewhere for once', () =>
     ana.does('CODEX_HOME=$HOME/moved XDG_CONFIG_HOME=$HOME/desktop .tabctl/bin/tabctl setup'),
   );
   assert.match((await ana.does('find desktop -name "dev.tabctl.*"')).text, /google-chrome/);

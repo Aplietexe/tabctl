@@ -1,6 +1,6 @@
 // What arrives from another program is unknown until it has been checked here. Fields nobody knows are left out, because
 // a newer version may have added them.
-import type { BrowserKind, Place } from './names.ts';
+import type { Place } from './names.ts';
 import type { Answer, Ask, FileStep, FromMachine, Part, Stepped, ToMachine, UpdateStep } from './wire.ts';
 
 export type Check<T> = (value: unknown) => T;
@@ -63,7 +63,7 @@ export const tagged =
     return { [tag]: name, ...check?.(value) } as T;
   };
 
-export const browserKind: Check<BrowserKind> = oneOf('chrome', 'vivaldi');
+export const browserKind = oneOf('chrome');
 export const place: Check<Place> = object({}, { machine: text, browser: browserKind, profile: text });
 
 export const parseAsk: Check<Ask> = tagged<Ask, 'ask'>('ask', {

@@ -111,7 +111,6 @@ function browserWith(
     isFrame: () => false,
     presses: () => {},
     connected: true,
-    inEveryFrame: async () => [],
     cdp,
     once: (method: string, params: JsonObject, child: Child) => cdp(method, params, child),
   } as unknown as Line;
@@ -255,10 +254,9 @@ test('its edges are right outside of each side, by less than a pixel of the scre
 const LIMIT = { timeout: 5_000 };
 const inner: Frame = { id: 'inner', left: 100, top: 100, width: 300, height: 200, scrolled: 0, inner: [] };
 const around: Frame = { id: 'page', left: 0, top: 0, width: 1200, height: 800, scrolled: 0, inner: [inner] };
-const mouse = (line: Line, vivaldi: boolean) => {
+const mouse = (line: Line) => {
   const channel = { ask: async () => ({ width: 800 }) };
-  const drawn = { wake: async () => {}, forInput: async () => {}, forWheel: async () => {} };
-  const outside = { vivaldi, channel, drawn, report: () => {}, isConnected: () => true };
+  const outside = { channel, report: () => {} };
   const input = new Input(outside as unknown as ConstructorParameters<typeof Input>[0]);
   return (type: string, x: number, y: number, buttons = 0, modifiers = 0) =>
     input.send(line, null, 'Input.dispatchMouseEvent', { type, x, y, buttons, modifiers });
@@ -268,10 +266,8 @@ const click = async (send: ReturnType<typeof mouse>, x: number, y: number): Prom
   await send('mousePressed', x, y, 1);
   await send('mouseReleased', x, y);
 };
-const BOTH = [true, false] as const;
-const nameOf = (vivaldi: boolean): string => (vivaldi ? 'Vivaldi' : 'Chrome');
 
-test('Chrome: slow frames hear the mouse come over the frame inside', async ({ mock }) => {
+test('slow frames hear the mouse come over the frame inside', async ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   const outer = { ...inner, id: 'outer', inner: [inner] };
   const { line, got } = browserWith({ ...around, inner: [outer] });
@@ -281,75 +277,69 @@ test('Chrome: slow frames hear the mouse come over the frame inside', async ({ m
     if (method === 'DOM.getNodeForLocation') mock.timers.tick(2_000);
     return reply;
   };
-  await mouse(line, false)('mouseMoved', 230, 230);
+  await mouse(line)('mouseMoved', 230, 230);
   assert.ok(got.some((event) => event.startsWith('outer mouseMoved ')));
 });
 
-test('Vivaldi: a frame went away before it got its press: the page gets it, where it was aimed', async () => {
+test('a frame went away during a drag: the release still goes to the right place in the page', async () => {
   const { line, got } = browserWith(around, async (child, { type }) => {
-    if (child !== null && type === 'mousePressed') throw Error('Session with given id not found.');
+    if (child !== null && type === 'mouseReleased') throw Error('Session with given id not found.');
   });
-  const send = mouse(line, true);
-  await send('mouseMoved', 150, 120);
+  const send = mouse(line);
   await send('mousePressed', 150, 120, 1);
-  assert.deepEqual(got.slice(-2), ['inner mousePressed 50,20', 'page mousePressed 150,120']);
+  await send('mouseMoved', 190, 130, 1);
+  await send('mouseReleased', 190, 130);
+  assert.deepEqual(got.slice(-2), ['inner mouseReleased 90,30', 'page mouseReleased 190,130']);
 });
 
-for (const vivaldi of BOTH) {
-  test(`${nameOf(vivaldi)}: a frame that is stuck when the mouse leaves it holds nothing up`, LIMIT, async () => {
-    let isStuck = false;
-    const free = async (child: Child): Promise<void> => {
-      if (child !== null && isStuck) await new Promise(() => {});
-    };
-    const { line, got } = browserWith(around, undefined, free);
-    const send = mouse(line, vivaldi);
-    await send('mouseMoved', 150, 120);
-    isStuck = true;
-    await send('mouseMoved', 500, 20);
-    assert.equal(got.at(-1), 'page mouseMoved 500,20');
-  });
+test('a frame that is stuck when the mouse leaves it holds nothing up', LIMIT, async () => {
+  let isStuck = false;
+  const free = async (child: Child): Promise<void> => {
+    if (child !== null && isStuck) await new Promise(() => {});
+  };
+  const { line, got } = browserWith(around, undefined, free);
+  const send = mouse(line);
+  await send('mouseMoved', 150, 120);
+  isStuck = true;
+  await send('mouseMoved', 500, 20);
+  assert.equal(got.at(-1), 'page mouseMoved 500,20');
+});
 
-  test(
-    `${nameOf(vivaldi)}: a frame that is stuck when the mouse comes holds up no click beside it`,
-    LIMIT,
-    async () => {
-      const { line, got } = browserWith(around, undefined, async (child) => {
-        if (child !== null) await new Promise(() => {});
-      });
-      const send = mouse(line, vivaldi);
-      void send('mouseMoved', 150, 120);
-      const start = performance.now();
-      await click(send, 500, 20);
-      assert.deepEqual(got.slice(-2), ['page mousePressed 500,20', 'page mouseReleased 500,20']);
-      // Vivaldi keeps the others waiting for a second when a page is busy.
-      assert.ok(performance.now() - start < 2_000);
-    },
-  );
-
-  // As a real mouse does it, and as people move what is in a frame along a line.
-  test(`${nameOf(vivaldi)}: what begins in a frame stays there until the button is up`, async () => {
-    const { line, got } = browserWith(around);
-    const send = mouse(line, vivaldi);
-    await send('mouseMoved', 150, 120);
-    await send('mousePressed', 150, 120, 1);
-    got.length = 0;
-    await send('mouseMoved', 90, 110, 1);
-    await send('mouseReleased', 90, 110);
-    assert.deepEqual(got.splice(0), ['inner mouseMoved -10,10', 'inner mouseReleased -10,10']);
-    await send('mouseMoved', 90, 110);
-    assert.deepEqual(got, ['inner mouseMoved -10,10', 'page mouseMoved 90,110']);
+test('a frame that is stuck when the mouse comes holds up no click beside it', LIMIT, async () => {
+  const { line, got } = browserWith(around, undefined, async (child) => {
+    if (child !== null) await new Promise(() => {});
   });
-}
+  const send = mouse(line);
+  void send('mouseMoved', 150, 120);
+  const start = performance.now();
+  await click(send, 500, 20);
+  assert.deepEqual(got.slice(-2), ['page mousePressed 500,20', 'page mouseReleased 500,20']);
+  assert.ok(performance.now() - start < 2_000);
+});
+
+// As a real mouse does it, and as people move what is in a frame along a line.
+test('what begins in a frame stays there until the button is up', async () => {
+  const { line, got } = browserWith(around);
+  const send = mouse(line);
+  await send('mouseMoved', 150, 120);
+  await send('mousePressed', 150, 120, 1);
+  got.length = 0;
+  await send('mouseMoved', 90, 110, 1);
+  await send('mouseReleased', 90, 110);
+  assert.deepEqual(got.splice(0), ['inner mouseMoved -10,10', 'inner mouseReleased -10,10']);
+  await send('mouseMoved', 90, 110);
+  assert.deepEqual(got, ['inner mouseMoved -10,10', 'page mouseMoved 90,110']);
+});
 
 test('with Shift held the page hears all the same that the mouse comes over a frame', async () => {
   const { line, got } = browserWith(around);
-  await mouse(line, false)('mouseMoved', 150, 120, 0, 8);
+  await mouse(line)('mouseMoved', 150, 120, 0, 8);
   assert.deepEqual(got, ['page mouseMoved 99.5,120', 'page mouseMoved 150,120']);
 });
 
-test('Chrome: which frame gets a click is for the browser to find', async () => {
+test('which frame gets a click is for the browser to find', async () => {
   const { line, got } = browserWith(around);
-  await click(mouse(line, false), 150, 120);
+  await click(mouse(line), 150, 120);
   assert.deepEqual(got, [
     'page mouseMoved 99.5,120',
     'page mouseMoved 150,120',
@@ -358,51 +348,7 @@ test('Chrome: which frame gets a click is for the browser to find', async () => 
   ]);
 });
 
-test('Vivaldi: something lies over the frame since the mouse came: it gets the click', async () => {
-  let isCovered = false;
-  const { line, got } = browserWith(around);
-  const cdp = line.cdp.bind(line);
-  line.cdp = (method, params, child) =>
-    cdp(method, isCovered && method === 'DOM.getNodeForLocation' ? { x: 0, y: 0 } : (params ?? {}), child);
-  const send = mouse(line, true);
-  await send('mouseMoved', 150, 120);
-  // It appears while the press waits for a slow frame.
-  line.inEveryFrame = async () => {
-    await new Promise((next) => setTimeout(next, 5));
-    isCovered = true;
-    return [];
-  };
-  await send('mousePressed', 150, 120, 1);
-  await send('mouseReleased', 150, 120);
-  assert.deepEqual(got.slice(-2), ['page mousePressed 150,120', 'page mouseReleased 150,120']);
-});
-
-for (const [what, isSlow, wanted] of [
-  [
-    'looking for its frame takes longer than its turn, and something lies over the frame by then: that gets it',
-    false,
-    'page',
-  ],
-  // With each look its turn is over, on a very busy computer.
-  ['looking for its frame takes longer than its turn each time: the click goes out', true, 'inner'],
-] as const)
-  void test(`Vivaldi: ${what}`, { concurrency: true, timeout: 10_000 }, async () => {
-    const { line, got } = browserWith(around);
-    const cdp = line.cdp.bind(line);
-    let looks = 0;
-    line.cdp = async (method, params, child) => {
-      if (method !== 'DOM.getNodeForLocation') return cdp(method, params, child);
-      const isCovered = !isSlow && looks > 0;
-      if (isSlow || looks++ === 0) await new Promise((next) => setTimeout(next, 2_100));
-      return cdp(method, isCovered ? { x: 0, y: 0 } : params, child);
-    };
-    const send = mouse(line, true);
-    await Promise.all([send('mousePressed', 150, 120, 1), send('mouseReleased', 150, 120)]);
-    const at = wanted === 'page' ? '150,120' : '50,20';
-    assert.deepEqual(got, [`${wanted} mousePressed ${at}`, `${wanted} mouseReleased ${at}`]);
-  });
-
-test('Vivaldi: the border of a frame belongs to the page', async () => {
+test('the border of a frame belongs to the page', async () => {
   const { line, got } = browserWith(around);
   const cdp = line.cdp.bind(line);
   line.cdp = async (method, params, child) => {
@@ -419,7 +365,7 @@ test('Vivaldi: the border of a frame belongs to the page', async () => {
     ];
     return { model: { content: quad(30), border: quad(0), width: 300, height: 200 } };
   };
-  const send = mouse(line, true);
+  const send = mouse(line);
   await click(send, 115, 200);
   assert.deepEqual(got.splice(0), [
     'page mouseMoved 115,200',
@@ -428,12 +374,12 @@ test('Vivaldi: the border of a frame belongs to the page', async () => {
   ]);
   // There the page hears that the mouse comes over the frame.
   await send('mouseMoved', 150, 200);
-  assert.deepEqual(got, ['page mouseMoved 129,200', 'inner mouseMoved 20,70']);
+  assert.deepEqual(got, ['page mouseMoved 129,200', 'page mouseMoved 150,200']);
 });
 
-test('Vivaldi: a wheel is for the browser, which scrolls the page around where the frame cannot', async () => {
+test('a wheel is for the browser, which scrolls the page around where the frame cannot', async () => {
   const { line, got } = browserWith(around);
-  const send = mouse(line, true);
+  const send = mouse(line);
   await send('mouseMoved', 150, 120);
   got.length = 0;
   await send('mouseWheel', 150, 120);
@@ -441,15 +387,13 @@ test('Vivaldi: a wheel is for the browser, which scrolls the page around where t
 });
 
 test('after a drag that ended in a frame, that one hears that the mouse leaves', async () => {
-  for (const vivaldi of BOTH) {
-    const { line, got } = browserWith(around);
-    const send = mouse(line, vivaldi);
-    await send('mouseMoved', 500, 20);
-    await send('mousePressed', 500, 20, 1);
-    await send('mouseMoved', 150, 120, 1);
-    await send('mouseReleased', 150, 120);
-    got.length = 0;
-    await send('mouseMoved', 500, 20);
-    assert.deepEqual(got, ['inner mouseMoved 400,-80', 'page mouseMoved 500,20'], nameOf(vivaldi));
-  }
+  const { line, got } = browserWith(around);
+  const send = mouse(line);
+  await send('mouseMoved', 500, 20);
+  await send('mousePressed', 500, 20, 1);
+  await send('mouseMoved', 150, 120, 1);
+  await send('mouseReleased', 150, 120);
+  got.length = 0;
+  await send('mouseMoved', 500, 20);
+  assert.deepEqual(got, ['inner mouseMoved 400,-80', 'page mouseMoved 500,20']);
 });

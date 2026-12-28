@@ -8,11 +8,11 @@ const NEW = (id: string, code: string) => `<button id="${id}" onclick="${code}">
 
 function cancelledEarly(t: Test, report: string): boolean {
   const first =
-    /(asked something as it opened|suppressed a confirm dialog).*The answer was Cancel.*\(in here\/(chrome|vivaldi):(\d+)\)/.exec(
+    /(asked something as it opened|suppressed a confirm dialog).*The answer was Cancel.*\(in here\/chrome:(\d+)\)/.exec(
       report,
     );
-  if (first?.[2] !== t.kind) return false;
-  const tab = Number(first[3]);
+  if (!first) return false;
+  const tab = Number(first[2]);
   const suppressed = first[1] === 'suppressed a confirm dialog';
   if (!tab || !t.told('answer').some(({ data }) => data === false)) return false;
   for (const { message } of t.bench.gate.log()) {
@@ -82,13 +82,10 @@ export const questions = set('questions', {
           `await page.goto(${js(t.page('/opens'))}); await page.click('#${way}'); await sleep(2500); await page.click('#after', { timeout: ${PATIENCE_MS} })`,
         );
         await goesOn(t, r);
-        // The page asks in the same step in which it opened the window. That has no tab in Vivaldi yet, which answers Cancel
-        // by itself and shows nothing, also when a person clicks.
-        const unseen = way === 'written' && t.kind === 'vivaldi';
         // One that the page writes itself has no address that could be opened again.
         const other = way === 'written' ? /stood still.*It was closed/ : /opened again/;
         const told = /Is order 12 yours\?/.test(r.told) || other.test(r.told) || cancelledEarly(t, r.told);
-        t.is(told || unseen, 'the question, or what became of it', r.told);
+        t.is(told, 'the question, or what became of it', r.told);
       }),
     ),
     check(

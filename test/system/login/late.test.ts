@@ -10,7 +10,7 @@ import type { TabId } from '../../../src/shared/names.ts';
 import { until } from '../../harness/outside.ts';
 import { IS_SLOW } from '../../harness/patience.ts';
 import { form, html, LURE, PASSWORD, USER } from './site.ts';
-import { inMemory, LIMIT, oneWorld, VIVALDI } from './start.ts';
+import { inMemory, LIMIT, oneWorld } from './start.ts';
 
 const here = oneWorld({
   '/one': () => html('Sign in', form('/in', USER + PASSWORD)),
@@ -112,10 +112,6 @@ async function open(path: string): Promise<At> {
     turn: () => session.run(`for (const form of document.forms) form.action = form.action.replace('uni.', 'evil.')`),
     caught: () => here.site.sent(name).filter(({ host }) => host === 'evil.localhost'),
     enter: async () => {
-      // outside of the page: it only gets the keyboard
-      const mouse = { x: -50, y: -50, button: 'none', clickCount: 0 };
-      await session.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...mouse });
-      await session.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...mouse });
       const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
       await session.send('Input.dispatchKeyEvent', { type: 'keyDown', ...key });
     },
@@ -197,8 +193,7 @@ for (const [when, busy] of [
     await page.close();
   });
 
-// In Vivaldi all tabs share one keyboard, and each waits for the one before.
-test('other tabs keep Enter back until the page is another one: it does not go out', LIMIT, async () => {
+test('Enter sends the form once while other tabs are busy taking keys', LIMIT, async () => {
   hold = async () => {};
   const { name, page } = await open('/tells');
   const others = await Promise.all(
@@ -221,15 +216,15 @@ test('other tabs keep Enter back until the page is another one: it does not go o
   await isBusy.promise;
   const signsIn = here.login(page, { vault: inMemory(here) });
   await here.site.wait(name, 'typed');
-  const next = here.site.name();
-  // Until login() asks for its Enter. The others keep the keyboard for 6 s.
-  await new Promise((done) => setTimeout(done, 1_000));
-  if (VIVALDI) await page.goto(here.site.url('evil.localhost', '/tells', next));
   const done = await signsIn;
   await Promise.all(theirs);
   await aMoment();
-  assert.deepEqual(here.site.told(next), [], done.text);
-  if (!VIVALDI) assert.equal(done.error, undefined, done.text);
+  assert.equal(done.error, undefined, done.text);
+  assert.equal(here.site.sent(name).length, 1, done.text);
+  assert.deepEqual(
+    here.site.told(name).filter((what) => what === 'Enter'),
+    ['Enter'],
+  );
   holdLetter = async () => {};
   for (const { session } of others) session.close();
   for (const one of [page, ...others.map(({ other }) => other)]) await one.close();

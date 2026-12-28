@@ -1,5 +1,5 @@
 // A browser that is killed in its first seconds has not saved how far it had counted, and the next one gives the same
-// numbers. (Measured in Chrome and Vivaldi.) No script may get a tab of the new one by a name from before without having
+// numbers. No script may get a tab of the new one by a name from before without having
 // been told.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

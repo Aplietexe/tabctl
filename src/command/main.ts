@@ -2,8 +2,6 @@ import { text } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
 import type { ParseArgsOptionsConfig } from 'node:util';
 import { closeLinks } from '../connector/link.ts';
-import { checked } from '../shared/reach.ts';
-import { browserKind } from '../shared/wire-in.ts';
 import { serve } from './serve.ts';
 
 const HELP = `tabctl lets agents use the browsers of this person.
@@ -12,7 +10,6 @@ const HELP = `tabctl lets agents use the browsers of this person.
     --machine pc="ssh pc"           also connects another machine. Can be given several times. With the name of this
                                     machine, it is how the others reach it
     --name mac                      what agents call this machine
-    --browser chrome                where scripts start, instead of the default browser
     --login-key                     reads the key for the 1Password vault from standard input
     --remove                        undoes it
   tabctl update                     brings all machines to the newest version
@@ -25,7 +22,6 @@ const HELP = `tabctl lets agents use the browsers of this person.
 const OPTIONS = {
   machine: { type: 'string', multiple: true, default: [] },
   name: { type: 'string' },
-  browser: { type: 'string' },
   'login-key': { type: 'boolean', default: false },
   remove: { type: 'boolean', default: false },
   from: { type: 'string' },
@@ -46,10 +42,8 @@ async function main(): Promise<boolean> {
       return true;
     case 'setup': {
       if (values.remove) return print(await (await import('./remove.ts')).remove());
-      const browser = checked(browserKind, values.browser);
-      if (values.browser !== undefined && !browser) throw new Error('--browser is chrome or vivaldi');
       const { name, machine: machines, 'login-key': loginKey } = values;
-      return print(await (await import('./setup.ts')).setup({ name, machines, browser, loginKey }));
+      return print(await (await import('./setup.ts')).setup({ name, machines, loginKey }));
     }
     case 'update':
       return print(await (await import('./update.ts')).update(values.from));

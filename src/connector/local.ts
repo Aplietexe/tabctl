@@ -4,10 +4,9 @@ import { allKnown, browserName, localState } from '../os/profiles.ts';
 import type { Known } from '../os/profiles.ts';
 import { system } from '../os/system.ts';
 import { Name } from '../shared/answer.ts';
-import { readConfig } from '../shared/config.ts';
 import { command, inHome, readText } from '../shared/home.ts';
 import { listKept } from '../program/shell/closed.ts';
-import type { BrowserKind, JobId, Place, TabId } from '../shared/names.ts';
+import type { JobId, Place, TabId } from '../shared/names.ts';
 import { allAnnounced, announced, listens, Lost, NotReached, talk } from '../shared/reach.ts';
 import type { Running } from '../shared/reach.ts';
 import type { Answer, Ask, AskRun } from '../shared/wire.ts';
@@ -149,11 +148,9 @@ async function present(): Promise<readonly Known[]> {
 }
 
 async function usual(place: Place, all: readonly Known[]): Promise<Choice> {
-  const kinds = new Set(all.map((one) => one.browser));
-  const browser = !place.browser && kinds.size > 1 ? await defaultBrowser() : undefined;
   const several = all.length > 1 ? all : [];
   const used = new Map(await Promise.all(several.map(async (one) => [one, await lastUsedAt(one)] as const)));
-  return best(place, all, browser, (one) => used.get(one) ?? 0);
+  return best(place, all, (one) => used.get(one) ?? 0);
 }
 
 async function lastUsedAt({ profile, data, folder }: Known): Promise<number> {
@@ -164,16 +161,6 @@ async function lastUsedAt({ profile, data, folder }: Known): Promise<number> {
   const front = (await asked)?.front ?? 0;
   if (state && front < state.writtenAt) return state.lastUsed === folder ? state.writtenAt : 0;
   return front;
-}
-
-let asked: { readonly at: number; readonly browser: Promise<BrowserKind | undefined> } | undefined;
-
-/** Asking the system takes a moment, and people do not change it between two calls. */
-async function defaultBrowser(): Promise<BrowserKind | undefined> {
-  const chosen = (await readConfig()).browser;
-  if (chosen) return chosen;
-  if (!asked || Date.now() - asked.at > 60_000) asked = { at: Date.now(), browser: system.defaultBrowser() };
-  return asked.browser;
 }
 
 async function reach(profile: Known, until: number): Promise<Running | string> {
@@ -189,7 +176,7 @@ const opening = new Map<string, Promise<string>>();
 function openOnce(known: Known): Promise<string> {
   const before = opening.get(known.profile);
   if (before) return before;
-  const now = system.open(known.browser, known).then(
+  const now = system.open(known).then(
     () => '',
     (error: unknown) => (error instanceof Error ? error.message : 'unknown'),
   );

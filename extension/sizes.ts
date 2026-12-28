@@ -1,4 +1,4 @@
-// The size of a page that is not in front of its window. Only Chrome: in Vivaldi every page has the right one.
+// The size of a page that is not in front of its window.
 //
 // Once something is connected to a tab behind, Chrome tells its page that the window is as large as the page itself. No
 // window is, and bot checks compare the two. The tab cannot be in front instead: Chrome brings the window of a tab that is

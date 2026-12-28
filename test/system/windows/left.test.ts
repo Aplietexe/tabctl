@@ -82,7 +82,6 @@ async function asked(what: string, before: keyof typeof BEFORE): Promise<object>
   // On a Mac it can come later than this.
   const hasFocus = what === 'passkey' && !(await happens(async () => !(await page.run('document.hasFocus()')), 5_000));
   const opened = windows().filter((window) => !atFirst.has(window));
-  // Destroying the file picker after closing its tab can cancel the next picker in Vivaldi.
   if (opened.length) xdotool('key', 'Escape');
   // The browser does not close a tab that asks something. Whoever is connected to it last can answer.
   const answer = ['Page.handleJavaScriptDialog', { accept: true }] as const;

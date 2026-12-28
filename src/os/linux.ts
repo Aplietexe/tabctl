@@ -1,29 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import type { BrowserKind } from '../shared/names.ts';
 import { firstOf } from './host-file.ts';
 import { lineageByPs, output, profileFlags, startAlone } from './run.ts';
 import type { System } from './system.ts';
 
-const PROGRAMS: Readonly<Record<BrowserKind, readonly string[]>> = {
-  chrome: ['google-chrome-stable', 'google-chrome', '/opt/google/chrome/google-chrome'],
-  vivaldi: ['vivaldi-stable', 'vivaldi', '/opt/vivaldi/vivaldi'],
-};
+const dataFolder = (): string =>
+  path.join(process.env['XDG_CONFIG_HOME'] || path.join(homedir(), '.config'), 'google-chrome');
 
-const dataFolder = (browser: BrowserKind): string =>
-  path.join(
-    process.env['XDG_CONFIG_HOME'] || path.join(homedir(), '.config'),
-    { chrome: 'google-chrome', vivaldi: 'vivaldi' }[browser],
-  );
-
-const find = (browser: BrowserKind): Promise<string | undefined> => {
+const find = (): Promise<string | undefined> => {
   const folders = (process.env['PATH'] || '/usr/bin:/bin').split(':').concat('/usr/bin');
-  return firstOf(
-    PROGRAMS[browser].flatMap((name) =>
-      name.startsWith('/') ? name : folders.map((folder) => path.join(folder, name)),
-    ),
-  );
+  return firstOf([
+    ...['google-chrome-stable', 'google-chrome'].flatMap((name) => folders.map((folder) => path.join(folder, name))),
+    '/opt/google/chrome/google-chrome',
+  ]);
 };
 
 /**
@@ -62,19 +52,13 @@ export const linux: System = {
   kind: 'linux',
   dataFolder,
   find,
-  hostFile: (browser, name) => path.join(dataFolder(browser), 'NativeMessagingHosts', `${name}.json`),
-  async defaultBrowser() {
-    const app = await output('xdg-settings', ['get', 'default-web-browser']);
-    if (/chrome/i.test(app ?? '')) return 'chrome';
-    return /vivaldi/i.test(app ?? '') ? 'vivaldi' : undefined;
-  },
-  async open(browser, at) {
-    const program = await find(browser);
-    if (!program) throw new Error(`${browser} is not installed`);
-    const usual = at?.data === dataFolder(browser);
+  hostFile: (name) => path.join(dataFolder(), 'NativeMessagingHosts', `${name}.json`),
+  async open(at) {
+    const program = await find();
+    if (!program) throw new Error('Chrome is not installed');
+    const usual = at?.data === dataFolder();
     await startAlone(program, profileFlags(usual ? { ...(at.folder && { folder: at.folder }) } : at), await screen());
   },
   began,
   lineage: (pid) => lineageByPs(pid, began),
-  // No watchFront: Vivaldi was not seen to come over other apps here, and no desktop tells every program who is in front.
 };

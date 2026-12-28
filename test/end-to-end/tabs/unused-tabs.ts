@@ -12,8 +12,7 @@ const SOON = 0.0015 * SLOWER;
 const gone = (t: Test, tab: string) => until(`${tab} to close`, async () => !(await t.witness.tab(tab)), 60_000, 300);
 /** The other tab that an answer names. */
 const newName = (r: Said, old: string) =>
-  [...r.told.matchAll(/[\w.-]+\/(?:chrome|vivaldi)(?:\/[^\s:"\]]+)?:\d+/g)].map(([x]) => x).find((x) => x !== old) ??
-  '';
+  [...r.told.matchAll(/[\w.-]+\/chrome(?:\/[^\s:"\]]+)?:\d+/g)].map(([x]) => x).find((x) => x !== old) ?? '';
 const makeSoon = (t: Test, path = '/state', more = '') =>
   t.run(`await page.goto(${js(t.page(path))}); ${more} await keep(page, ${SOON}); return 'left'`);
 const visible = async (t: Test) => (await t.witness.tabs()).filter((x) => x.url.includes(t.k));

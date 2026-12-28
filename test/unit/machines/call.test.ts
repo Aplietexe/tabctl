@@ -22,7 +22,7 @@ test('a script runs in the browser of this machine and of another one', async (t
   assert.equal(two.text, 'ran return "ñ€😀"');
   assert.deepEqual([here.ran().length, there.ran().length], [1, 1]);
 
-  assert.match(harness.client.getInstructions() ?? '', /signed-in Chrome or Vivaldi/);
+  assert.match(harness.client.getInstructions() ?? '', /signed-in Chrome/);
   const { tools } = await harness.client.listTools();
   assert.deepEqual(
     tools.map(({ name }) => name),

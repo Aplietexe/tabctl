@@ -10,7 +10,6 @@ export type JsonObject = { readonly [key: string]: Json };
 
 export interface Hello {
   readonly profile: string;
-  readonly vivaldi: boolean;
   readonly userAgent: string;
   readonly extension: string;
   readonly version: string;
@@ -52,7 +51,6 @@ export interface Ops {
     give: {
       readonly tab: TabId;
       readonly agents: boolean;
-      readonly light?: boolean;
       readonly does?: Does;
       readonly mark?: string;
     };
@@ -61,22 +59,13 @@ export interface Ops {
   detach: { give: { readonly tab: TabId }; get: null };
   /** The reply comes after any events already on their way from the extension. */
   sync: { give: object; get: null };
-  /**
-   * Before a click or a key: comes back when all is set that has to be there when something is clicked in this tab. The
-   * input itself then goes out at once. In Vivaldi whatever goes out last has the keyboard, so its order must stay.
-   */
   ready: { give: { readonly tab: TabId }; get: null };
-  /**
-   * `notAfter`: of a key or a text, what `Date.now()` may say when it goes out. By then the pages of other agents could hear
-   * it. It is refused after that, with `tooLate`.
-   */
   cdp: {
     give: {
       readonly tab: TabId;
       readonly session?: string;
       readonly method: string;
       readonly params: JsonObject;
-      readonly notAfter?: number;
       readonly heardThrough?: number;
     };
     get: JsonObject;
@@ -87,11 +76,6 @@ export interface Ops {
    * waited for, and the others only so long.
    */
   closedParts: { give: { readonly tab: TabId; readonly near: string; readonly othersMs: number }; get: boolean };
-  /**
-   * Would making `count` tabs now bring the browser over the app the person is using? `away`: whether the person is in
-   * another app, as the system says. The browser can be wrong about it. Absent where the system is not asked.
-   */
-  wouldShow: { give: { readonly count: number; readonly away?: boolean }; get: boolean };
   reload: { give: object; get: null };
 }
 export type Op = keyof Ops;

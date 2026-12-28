@@ -3,21 +3,15 @@ import type { TabId } from '../src/shared/names.ts';
 import { onlyLeadsToApp } from './apps.ts';
 import * as certificates from './certificates.ts';
 import { guard, rest } from './frames.ts';
-import { mayOpen } from './moves.ts';
 import { tell } from './port.ts';
-import { closesPrint, hearsPrint } from './prints.ts';
 import * as requests from './requests.ts';
 import { isRefused, post, send } from './send.ts';
 import { isMac, sizeOf } from './sizes.ts';
 import * as stops from './stops.ts';
-import { unmark } from './waiting.ts';
-import { agentsWindow, isShowing, isVivaldi, showOnce } from './windows.ts';
+import { agentsWindow, isShowing, showOnce } from './windows.ts';
 
-/**
- * `agents`: the tab is the agents' own. One of the person's is held as what a script does there (src/program/relay/use.ts).
- * `light`: held for a moment only to give the keyboard back; nothing in it changes.
- */
-type Hold = 'agents' | Does | 'light';
+/** A tab belongs to the agents or is held for what a script does there (src/program/relay/use.ts). */
+type Hold = 'agents' | Does;
 const held = new Map<number, Hold>();
 const askedAt = new Map<number, number>();
 export const stillAsks = (tab: number, heardThrough: number): boolean => (askedAt.get(tab) ?? Infinity) <= heardThrough;
@@ -108,7 +102,7 @@ async function wake(tab: number): Promise<void> {
 const chosen = new Set<number>();
 /** The page of a tab behind others gets the size it would have by hand (sizes.ts). */
 async function giveSize(tab: number, restoring = false): Promise<void> {
-  if (chosen.has(tab) || (await isVivaldi())) return;
+  if (chosen.has(tab)) return;
   const mac = isAgents(tab) && (await isMac());
   if (mac) await showOnce(tab);
   for (const [method, params] of await sizeOf(tab, isAgents(tab))) {
@@ -137,27 +131,26 @@ async function restoreView(tabId: number, size: object): Promise<void> {
 }
 
 export async function attach(give: Ops['attach']['give']): Promise<Ops['attach']['get']> {
-  const { tab, agents, light, does = 'reads', mark } = give;
-  const as: Hold = light ? 'light' : agents ? 'agents' : does;
+  const { tab, agents, does = 'reads', mark } = give;
+  const as: Hold = agents ? 'agents' : does;
   // Told of a window early, the program can ask for it while it is being connected already.
   await adopts.get(tab);
-  const before = held.get(tab);
-  if (as === 'agents' || as === 'acts') coming.add(tab);
-  try {
-    if (!before && !light) await wake(tab);
-    if (!before) await (light || as === 'nothing' ? take(tab) : takeCleared(tab));
-  } finally {
-    coming.delete(tab);
+  const before = held.has(tab);
+  if (!before) {
+    if (as === 'agents' || as === 'acts') coming.add(tab);
+    try {
+      await wake(tab);
+      await (as === 'nothing' ? take(tab) : takeCleared(tab));
+    } finally {
+      coming.delete(tab);
+    }
   }
   try {
-    if (!light) {
-      hold(tab, as);
-      if (!before || before === 'light') stops.watch(tab, isUsed(tab));
-      stops.use(tab, isUsed(tab), mark);
-      if (!before) await giveSize(tab);
-      if (!before) await unmark(tab, (expression) => send({ tabId: tab }, 'Runtime.evaluate', { expression }));
-      void (as === 'nothing' ? rest(tab) : guard(tab));
-    } else if (!before) hold(tab, 'light');
+    hold(tab, as);
+    if (!before) stops.watch(tab, isUsed(tab));
+    stops.use(tab, isUsed(tab), mark);
+    if (!before) await giveSize(tab);
+    void (as === 'nothing' ? rest(tab) : guard(tab));
     return { target: await targetOf(tab) };
   } catch (error) {
     // The browser can tell that a connection ended before it answers that it was made. The next try has to make it anew.
@@ -175,7 +168,6 @@ function letGo(tab: number): void {
   hold(tab, null);
   askedAt.delete(tab);
   chosen.delete(tab);
-  framed.delete(tab);
   stops.forget(tab);
 }
 
@@ -200,36 +192,21 @@ export async function ready(tab: TabId): Promise<void> {
   await stops.before(tab, 'Input.', {});
 }
 
-/** When a frame that runs in a process of its own last came into a tab, or got another page. */
-const framed = new Map<number, number>();
-const PRINTS_MS = 1_000;
 /** A page of a thousand sheets takes a minute. */
 const PRINTED_MS = 90_000;
-/**
- * With such a frame, Vivaldi now and then never finishes a PDF on a slow computer, and none after it in that tab. Right
- * after the frame came it was 5 in 530, and a second later 1 in 1,400.
- */
-async function prints<T>(tab: number, run: () => Promise<T>): Promise<T> {
-  for (let tries = 0; tries < 5; tries++) {
-    const left = (framed.get(tab) ?? 0) + PRINTS_MS - Date.now();
-    if (left <= 0) break;
-    await new Promise((next) => setTimeout(next, left));
-  }
+function printed<T>(pdf: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const never = new Promise<never>((_, fail) => {
-    const why = 'The browser does not finish this PDF, and makes no other one in this tab. Open the page in a new tab';
+    const why = 'The browser did not finish this PDF in time. Open the page in a new tab';
     timer = setTimeout(() => fail(Error(why)), PRINTED_MS);
   });
-  return Promise.race([run(), never]).finally(() => clearTimeout(timer));
+  return Promise.race([pdf, never]).finally(() => clearTimeout(timer));
 }
 
 export async function command(give: Ops['cdp']['give']): Promise<object | undefined> {
-  const { tab, session, method, params, notAfter = Infinity } = give;
-  if (Date.now() > notAfter) throw Error('tooLate');
+  const { tab, session, method, params, heardThrough } = give;
   const first = method.startsWith('Input.') ? null : stops.before(tab, method, params);
   if (first) await first;
-  if ('userGesture' in params && params['userGesture'] === true) await mayOpen(tab);
-  if (isUsed(tab)) closesPrint(method, params);
   const at = session ? { tabId: tab, sessionId: session } : { tabId: tab };
   if (method === 'Fetch.continueRequest' || method === 'Fetch.fulfillRequest' || method === 'Fetch.failRequest')
     return certificates.routed(at, method, params);
@@ -240,8 +217,8 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
       return send(at, 'Fetch.enable', CERTIFICATES);
     }
   }
-  const goes = (): Promise<object | undefined> => send(at, method, params, give.heardThrough);
-  const reply = method === 'Page.printToPDF' ? prints(tab, goes) : goes();
+  const reply = send(at, method, params, heardThrough);
+  if (method === 'Page.printToPDF') return printed(reply);
   if (method === 'Fetch.enable') {
     const sessions = certificateSessions.get(tab);
     if (sessions?.delete(session ?? '')) void reply.catch(() => sessions.add(session ?? ''));
@@ -305,12 +282,9 @@ async function adopt(tab: TabId, opener: TabId, url: string): Promise<boolean> {
 }
 
 export function listen(adopted: (tab: number) => void): void {
-  certificates.listen();
   chrome.debugger.onEvent.addListener((source, method, params) => {
     if (source.tabId === undefined) return;
     const { targetInfo, sessionId } = (params ?? {}) as { targetInfo?: { type: string }; sessionId?: string };
-    if (targetInfo?.type === 'iframe' || (source.sessionId && method === 'Page.frameNavigated'))
-      framed.set(source.tabId, Date.now());
     if (sessionId && method === 'Target.attachedToTarget' && targetInfo?.type === 'iframe')
       restoreInterception(source.tabId, sessionId);
     if (sessionId && method === 'Target.detachedFromTarget') {
@@ -324,7 +298,6 @@ export function listen(adopted: (tab: number) => void): void {
         if (certificates.paused(source.tabId, source, params ?? {}, ours)) return;
       }
       certificates.hears(source.tabId, source.sessionId, method, params);
-      hearsPrint(method, params);
     }
     if (method === 'Network.requestWillBeSent') requests.hears(source.tabId, params ?? {});
     const event = tell({
@@ -349,7 +322,6 @@ export function listen(adopted: (tab: number) => void): void {
       for (const [tab, as] of held) if (as === 'agents') void giveSize(tab).catch(() => {});
     });
   });
-  // Not tabs.onCreated: there Vivaldi names the tab in front as the one that opened it.
   chrome.webNavigation.onCreatedNavigationTarget.addListener(({ tabId, sourceTabId, url }) => {
     if (!isUsed(sourceTabId) || onlyLeadsToApp(tabId, sourceTabId, url)) return;
     const adopting = adopt(tabId as TabId, sourceTabId as TabId, url);

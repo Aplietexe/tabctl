@@ -3,7 +3,6 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
-import type { BrowserKind } from '../../../src/shared/names.ts';
 import { detach, newStore } from '../disks.ts';
 import { sudo } from '../person.ts';
 import type { World } from './machine.ts';
@@ -28,7 +27,7 @@ export class Stage {
     this.pairs = Array.from({ length: pairs }, (_, i) => new Pair(i, world));
   }
 
-  static async make(kind: BrowserKind, pairs: number): Promise<Stage> {
+  static async make(pairs: number): Promise<Stage> {
     const work = mkdtempSync('/var/tmp/tabctl-updates-');
     chmodSync(work, 0o755);
     const repository = path.join(work, 'repository');
@@ -44,7 +43,7 @@ export class Stage {
     const store = await newStore(path.join(work, 'disks'), me);
     // Without it no server for SSH starts.
     await sudo('mkdir', '-p', '/run/sshd');
-    return new Stage(work, { kind, store, halts, repository }, await startSite(), pairs);
+    return new Stage(work, { store, halts, repository }, await startSite(), pairs);
   }
 
   /** For archives that every machine can read. */

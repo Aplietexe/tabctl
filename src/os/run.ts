@@ -37,10 +37,6 @@ export const helper = (name: string): string => fileURLToPath(new URL(name, impo
 /** On a Windows inside a VM it takes a second to start. */
 const READY_MS = 15_000;
 
-/**
- * A helper that says "away" and "here" as another app or the browser is in front, and "ready" once it looks. It takes a
- * line for each time the front is to be given back, and ends with its input.
- */
 export function watcher(program: string, args: readonly string[]): FrontWatch {
   const child = spawn(program, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
   // Without it, the front is not given back. That is no reason to stop.
@@ -49,21 +45,13 @@ export function watcher(program: string, args: readonly string[]): FrontWatch {
   child.unref();
   const { promise: ready, resolve } = Promise.withResolvers<void>();
   setTimeout(resolve, READY_MS).unref();
-  let away: boolean | undefined;
   createInterface({ input: child.stderr }).on('line', (line) => {
     if (line === 'ready') resolve();
-    if (line === 'away' || line === 'here') away = line === 'away';
   });
   child.once('error', () => resolve());
-  child.once('close', () => {
-    away = undefined;
-    resolve();
-  });
+  child.once('close', () => resolve());
   return {
     ready,
-    get away() {
-      return away;
-    },
     giveBack: () => void child.stdin.write('back\n'),
     stop: () => void child.stdin.end(),
   };

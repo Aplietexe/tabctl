@@ -7,7 +7,7 @@ import { makeFiles } from '../../../src/program/files/files.ts';
 import type { Files, Script } from '../../../src/program/seams.ts';
 import { Name, write } from '../../../src/shared/answer.ts';
 import { type Fact, sayAll } from '../../../src/shared/facts.ts';
-import type { BrowserKind, JobId, TabId } from '../../../src/shared/names.ts';
+import type { JobId, TabId } from '../../../src/shared/names.ts';
 import { type Agent, firstPage, startAgent } from '../../harness/agent.ts';
 import type { Options } from '../../harness/browser.ts';
 import { until } from '../../harness/outside.ts';
@@ -16,8 +16,6 @@ import { recordFailures } from '../../harness/record.ts';
 import { FileServer } from './server.ts';
 
 export { LIMIT } from '../../harness/patience.ts';
-export const KIND: BrowserKind = process.env['TABCTL_TEST_BROWSER'] === 'vivaldi' ? 'vivaldi' : 'chrome';
-export const VIVALDI = KIND === 'vivaldi';
 
 export interface TestScript extends Script {
   readonly facts: Fact[];
@@ -55,7 +53,7 @@ export function oneWorld(options: Options = {}): World {
   before(async () => {
     const server = await FileServer.start();
     const url = options.url ?? server.page('person');
-    const agent = await startAgent(KIND, { ...options, url });
+    const agent = await startAgent({ ...options, url });
     process.env['TABCTL_HOME'] = agent.test.home;
     const users = new Map<TabId, TestScript>();
     let count = 0;
@@ -65,7 +63,7 @@ export function oneWorld(options: Options = {}): World {
       files: makeFiles({
         browser: agent.browser,
         userOf: (tab) => users.get(tab),
-        nameOf: (tab) => Name.tab(`test/${KIND}`, tab),
+        nameOf: (tab) => Name.tab('test/chrome', tab),
         isSecret: () => false,
         gives: () => {},
         secret: () => {},

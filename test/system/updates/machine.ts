@@ -5,7 +5,6 @@ import { once } from 'node:events';
 import { existsSync, globSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { EXTENSION_ID } from '../../../src/shared/extension-id.ts';
-import type { BrowserKind } from '../../../src/shared/names.ts';
 import { developerMode } from '../../end-to-end/support/bench.ts';
 import { Cdp } from '../../end-to-end/support/cdp.ts';
 import { until } from '../../end-to-end/support/wait.ts';
@@ -17,7 +16,6 @@ import { fileName } from './halt.ts';
 import type { Place } from './cuts.ts';
 
 export interface World {
-  readonly kind: BrowserKind;
   /** Copies of disks are free in here. */
   readonly store: string;
   /** The files with which the test stops tabctl. */
@@ -29,9 +27,6 @@ interface Program {
   readonly pid: number;
   readonly version: string;
 }
-
-/** What runs as a browser, by the name of the process. */
-const BROWSER: Readonly<Record<BrowserKind, string>> = { chrome: 'chrome', vivaldi: 'vivaldi-bin' };
 
 export class Machine {
   readonly name: 'near' | 'far';
@@ -72,9 +67,8 @@ export class Machine {
 
   /** Without an address, the tabs of the last time come back. */
   async startBrowser(address?: string): Promise<void> {
-    const { kind, repository } = this.#world;
-    const main = path.join(repository, 'test/system/updates/start-browser.ts');
-    const command = this.as(`${this.home}/.tabctl/node/node`, main, kind, ...(address ? [address] : []));
+    const main = path.join(this.#world.repository, 'test/system/updates/start-browser.ts');
+    const command = this.as(`${this.home}/.tabctl/node/node`, main, ...(address ? [address] : []));
     const browser = spawn('sudo', command, { cwd: '/', stdio: ['ignore', 'pipe', 'pipe'] });
     let trouble = '';
     browser.stderr.on('data', (text: Buffer) => (trouble += text.toString()));
@@ -113,7 +107,7 @@ export class Machine {
     await this.#noBrowser();
   }
   async killBrowser(): Promise<void> {
-    await run('sudo', ['-n', 'pkill', '-KILL', '-u', this.user, '-x', BROWSER[this.#world.kind]]);
+    await run('sudo', ['-n', 'pkill', '-KILL', '-u', this.user, '-x', 'chrome']);
     await this.#noBrowser();
   }
   async #noBrowser(): Promise<void> {

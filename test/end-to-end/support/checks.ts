@@ -1,12 +1,10 @@
 // The words the sets are written in.
 import { LIMIT, SLOWER } from '../../harness/patience.ts';
 import type { Agent, Ask, Said } from './agent.ts';
-import type { Kind } from './browser.ts';
 import type { Bench } from './bench.ts';
 import type { Pages, Routes } from './site/server.ts';
 
 export interface SetOptions {
-  readonly only?: Kind;
   /** Runs only when named: it needs something that is not in our hands, or takes long. */
   readonly asked?: string;
   /** The program's clock can be moved. */
@@ -31,7 +29,6 @@ export interface TestSet {
 
 export interface Check {
   readonly name: string;
-  readonly only?: Kind;
   /** Runs by itself, after the ones that may overlap. */
   readonly alone: boolean;
   /** In milliseconds. */
@@ -39,8 +36,8 @@ export interface Check {
   readonly run: (t: Test) => Promise<void>;
 }
 
-export const checksFor = (set: TestSet, kind: Kind, only?: string): Check[] =>
-  set.checks.filter((c) => (!c.only || c.only === kind) && (!only || c.name.includes(only)));
+export const checksFor = (set: TestSet, only?: string): Check[] =>
+  set.checks.filter((c) => !only || c.name.includes(only));
 
 /** What one check gets. */
 export interface Test {
@@ -48,7 +45,6 @@ export interface Test {
   readonly site: Bench['site'];
   readonly witness: Bench['witness'];
   readonly vault: Bench['vault'];
-  readonly kind: Kind;
   /** Its own word: every address of this check carries it, and the record can be asked by it. */
   readonly k: string;
   /** The address of a page for this check. */
@@ -95,14 +91,13 @@ export function set(
 export function check(
   name: string,
   run: (t: Test) => Promise<void>,
-  o: { alone?: boolean; within?: number; only?: Kind } = {},
+  o: { alone?: boolean; within?: number } = {},
 ): Check {
   return {
     name,
     run,
     alone: o.alone ?? false,
     within: Math.max(LIMIT.timeout, SLOWER * (o.within ?? 0)),
-    ...(o.only && { only: o.only }),
   };
 }
 

@@ -80,7 +80,7 @@ async function nobodyElse(t: Test, code: string): Promise<void> {
     list?.filter((name) => !plain.includes(name)) ?? ['nothing seen'];
   // Both are connected before A begins.
   const early = await b.ask({ code: `await page.goto(${js(url('early'))})` });
-  await b.ask({ code: 'return page.title()', tab: `here/${t.kind}:${person}` });
+  await b.ask({ code: 'return page.title()', tab: `here/chrome:${person}` });
 
   const running = a.ask({
     code: `await page.goto(${js(url('mine'))}); ${code}; await page.reload();
@@ -271,9 +271,9 @@ export const exposedFunctions = set('exposed-functions', {
           code: `await page.goto(${js(t.page('/looks', { who: 'mine' }))}); ${give} await sleep(1e6)`,
         });
         await until('its page to have them', () => found(t, 'mine').length === 2);
-        const [job] = /[\w.-]+\/(?:chrome|vivaldi)[^\s"']*\/job-\w+/.exec((await t.ask({ job: 'list' })).text) ?? [];
+        const [job] = (await t.ask({ job: 'list' })).listedJobs;
         await t.ask({ stop: job ?? 'there is no job' });
-        const tab = `here/${t.kind}:${(await tabOfA(t)).id}`;
+        const tab = `here/chrome:${(await tabOfA(t)).id}`;
         t.is(typeof (await stopped) !== 'undefined', 'it was stopped');
         const next = await t.run(
           `await page.reload(); ${give} return page.evaluate(async () => [await pageAsk('b'), await contextAsk('c')].join())`,

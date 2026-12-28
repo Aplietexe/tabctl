@@ -122,28 +122,11 @@ void describe('what is called off', () => {
     const click = calls.during(runs, page, 'acts', () => never);
     const text = Promise.withResolvers<string>();
     const read = calls.during(runs, page, 'other', () => text.promise);
-    happens({ on: 'noInput', tab, why: 'asleep' });
+    happens({ on: 'noInput', tab });
     await assert.rejects(click, /Nothing was clicked or typed/);
     text.resolve('text');
     assert.equal(await read, 'text');
   });
-
-  void test(
-    'a text of which a key got lost: the call that types it ends, or Playwright types it all again',
-    { timeout: 5_000 },
-    async () => {
-      const { browser, requests, runs, page, happens } = setUp();
-      const calls = new CalledOff(browser, requests);
-      const clicked = Promise.withResolvers<string>();
-      const click = calls.during(runs, page, 'acts', () => clicked.promise);
-      const types = calls.during(runs, page, 'types', () => never);
-      happens({ on: 'keyLost', tab });
-      await assert.rejects(types, /Not all of it was typed.*See what is there/);
-      // It waits for its button, and needs no keyboard.
-      clicked.resolve('clicked');
-      assert.equal(await click, 'clicked');
-    },
-  );
 
   void test('a warning: everything in that tab and in no other, and the script goes on when the tab is back', async () => {
     const { browser, requests, runs, page, happens } = setUp();

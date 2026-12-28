@@ -7,7 +7,6 @@ import { isWsl } from '../os/wsl.ts';
 import { machineName, readConfig, writeConfig } from '../shared/config.ts';
 import type { Config } from '../shared/config.ts';
 import { command, inHome } from '../shared/home.ts';
-import type { BrowserKind } from '../shared/names.ts';
 import { VERSION } from '../shared/version.ts';
 import { installed, register, withoutExtension } from './browsers.ts';
 import { addTool } from './harnesses.ts';
@@ -24,7 +23,6 @@ import { hold, programs, replaceAll } from './step.ts';
 export interface Options {
   readonly name: string | undefined;
   readonly machines: readonly string[];
-  readonly browser: BrowserKind | undefined;
   readonly loginKey: boolean;
 }
 
@@ -35,8 +33,8 @@ export async function setup(options: Options): Promise<{ readonly text: string; 
 
   await prepare();
   const notBack = await useThisVersion();
-  const browsers = await installed();
-  await register(browsers);
+  const hasChrome = await installed();
+  if (hasChrome) await register();
   const notStarted = await whyNotStarted();
   const harnesses = await addTool();
   const vaults = options.loginKey ? await saveLoginKey() : undefined;
@@ -50,7 +48,6 @@ export async function setup(options: Options): Promise<{ readonly text: string; 
     ...before,
     name,
     machines: { ...before.machines, ...Object.fromEntries(reached.map((one) => [one.name, one.command])) },
-    ...(options.browser && { browser: options.browser }),
     ...(around && !around.why && { start: await startIn(around) }),
   };
   await writeConfig(config);
@@ -72,13 +69,11 @@ export async function setup(options: Options): Promise<{ readonly text: string; 
     ...reached.map((one) => `${one.name}: connected.`),
     ...missing.map((one) => `${one.name}: not connected. ${one.why}`),
     ...strangers.map((one) => `${one.at} cannot reach ${one.name} by itself. ${one.why}`),
-    ...(browsers.length || isWsl()
-      ? []
-      : ['There is no Chrome and no Vivaldi here. Agents can use those of other machines.']),
+    ...(hasChrome || isWsl() ? [] : ['Chrome is not installed here. Agents can use Chrome on other machines.']),
     '',
     forPerson({
       kind: system.kind,
-      missing: await withoutExtension(browsers),
+      missing: hasChrome ? await withoutExtension() : undefined,
       extension: inHome('extension'),
       hasLogins: await stat(inHome('login.json')).then(
         () => true,

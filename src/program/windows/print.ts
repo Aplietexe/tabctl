@@ -17,11 +17,6 @@ import { type Copy, pdfOf } from './paper.ts';
 
 /** On a computer with much to do, the browser's print window takes some seconds to appear. */
 const PATIENCE = 30_000;
-/**
- * A tab that prints again so soon holds up nobody, or a page that prints over and over takes the clicks of all others. Its
- * window lay over its own tab only: with clicks in another one all the time, none of them was lost in 550 such prints.
- */
-const AGAIN_MS = 5_000;
 
 export class Prints {
   readonly #around: Around;
@@ -42,16 +37,6 @@ export class Prints {
     return this.#work.get(tab);
   }
 
-  /** A page can write and print a new window before we connect to it. Its opener stands still until the preview closes. */
-  opening(tab: TabId, session?: string): void {
-    const { browser } = this.#around;
-    if (!browser.hello.vivaldi || browser.does(tab) !== 'acts') return;
-    const from = browser.ownWorld(tab, session);
-    if (!from) return;
-    const goesOn = this.#goesOn(tab, from);
-    browser.prints(this.#hasWindow(goesOn, 3_000).then((shown) => (shown ? soon(PATIENCE, goesOn) : undefined)));
-  }
-
   /**
    * Our world in a document of this tab says that it prints, or that it came so late that the page may print already. All
    * frames that are printed say so, some of them only when they are asked. `at`: when, by the clock of this computer.
@@ -61,7 +46,7 @@ export class Prints {
     const before = this.#work.get(tab);
     // It fails when the tab closes, and then nothing stands still any more.
     const over = Promise.resolve(before).then(() => this.#print(tab, where, at).catch(() => undefined));
-    this.#around.browser.prints(at - (this.#closed.get(tab) ?? 0) < AGAIN_MS ? undefined : over);
+    this.#around.browser.prints();
     const work = over.then((printed) => {
       if (!printed || !script) return;
       if (this.#around.isSecret(tab))
@@ -105,8 +90,8 @@ export class Prints {
   }
 
   /** False when the page goes on by itself: the person prints from the browser's menu, or a script makes a PDF. */
-  async #hasWindow(goesOn: Promise<true>, patience = PATIENCE): Promise<boolean> {
-    for (const end = Date.now() + patience; Date.now() < end;) {
+  async #hasWindow(goesOn: Promise<true>): Promise<boolean> {
+    for (const end = Date.now() + PATIENCE; Date.now() < end;) {
       const targets = await this.#around.browser.call('api', { name: 'debugger.getTargets', args: [] });
       if (Array.isArray(targets) && targets.some(isPrintWindow)) return true;
       if (await soon(50, goesOn)) return false;

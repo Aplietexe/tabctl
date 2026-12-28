@@ -1,5 +1,5 @@
 // Uses the whole product as an agent does, in a real browser.
-//   node test/end-to-end/run.ts [chrome|vivaldi] [words in the names of sets, with | between] [options]
+//   node test/end-to-end/run.ts [chrome] [words in the names of sets, with | between] [options]
 //   --from <folder>         another copy of tabctl, such as one that was broken on purpose
 //   --name <words>          only the checks with these words in their name (also --only)
 //   --times 5               each set so many times
@@ -31,24 +31,22 @@ const { values, positionals } = parseArgs({
     headless: { type: 'boolean', default: false },
   },
 });
-const kind = positionals[0] === 'vivaldi' ? 'vivaldi' : 'chrome';
-const filter = positionals.find((p) => p !== 'chrome' && p !== 'vivaldi');
-// A browser with its pages takes about 1.5 GB, and a processor and a half while it is busy. Vivaldi takes far more: with two
-// on four processors, one click in some hundred is not answered in 10 seconds.
-const processors = kind === 'vivaldi' ? Math.floor(os.cpus().length / 4) : Math.ceil(os.cpus().length * 0.6);
+const [filter, ...extra] = positionals[0] === 'chrome' ? positionals.slice(1) : positionals;
+if (extra.length) throw Error('Usage: node test/end-to-end/run.ts [chrome] [sets] [options]');
+// Chrome with its pages takes about 1.5 GB, and a processor and a half while it is busy.
+const processors = Math.ceil(os.cpus().length * 0.6);
 const carries = Math.max(1, Math.min(Math.floor(os.totalmem() / 1.8e9), processors));
 const atOnce = Number(values['at-once'] ?? carries);
 
-const named = SETS.filter((s) => {
-  if (s.options.only && s.options.only !== kind) return false;
-  return filter
+const named = SETS.filter((s) =>
+  filter
     ? new RegExp(`^(${filter})$`).test(s.name) || (!s.options.asked && new RegExp(filter).test(s.name))
-    : !s.options.asked;
-});
+    : !s.options.asked,
+);
 if (named.length === 0) throw Error(`no set is called ${filter}`);
 const [part = 1, parts = 1] = values.part.split('/').map(Number);
 const only = values.name || values.only;
-const wanted = named.filter((set, i) => i % parts === part - 1 && checksFor(set, kind, only).length > 0);
+const wanted = named.filter((set, i) => i % parts === part - 1 && checksFor(set, only).length > 0);
 
 /** Nothing takes so long but what hangs. */
 const SET_MS = 900_000;
@@ -64,12 +62,11 @@ const all: Result[] = [];
 const start = Date.now();
 
 function run(set: string, round: number): Promise<void> {
-  const folder = path.join(values.out, kind, round === 1 ? set : `${set} ${round}`);
+  const folder = path.join(values.out, 'chrome', round === 1 ? set : `${set} ${round}`);
   if (existsSync(folder)) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   mkdirSync(folder, { recursive: true });
   const order: Order = {
     set,
-    kind,
     folder,
     headless: values.headless,
     ...(values.from && { from: path.resolve(values.from) }),
@@ -134,8 +131,8 @@ function processor(): readonly number[] {
 }
 const atStart = processor();
 
-console.log(`${kind}, ${wanted.length} sets, ${atOnce} at once, ${process.platform}, Node ${process.version}`);
-const results = path.join(values.out, `${kind}.json`);
+console.log(`chrome, ${wanted.length} sets, ${atOnce} at once, ${process.platform}, Node ${process.version}`);
+const results = path.join(values.out, 'chrome.json');
 mkdirSync(values.out, { recursive: true });
 rmSync(results, { force: true });
 const rounds = Array.from({ length: Number(values.times) }, (_, i) => i + 1).flatMap((round) =>

@@ -19,7 +19,6 @@ import {
   guidOf,
   idOf,
   targetOf,
-  typeWithoutKeys,
   until,
 } from './relay/inside.ts';
 import type { Line } from './relay/line.ts';
@@ -44,17 +43,9 @@ export interface Question {
   readonly suggested: string;
 }
 
-/**
- * Why a click or key was not sent. `asleep`: Chrome draws nothing in this tab of the person until they have gone to it.
- * `no way back`: in Vivaldi the tab in front could not be given its keyboard back.
- */
-export type NoInput = 'asleep' | 'no way back';
-
 export type TabEvent =
   | Exclude<BrowserEvent, { readonly on: 'cdp' | 'detached' | 'front' }>
   | { readonly on: 'opening'; readonly tab: TabId }
-  /** Vivaldi gave the keyboard to another tab each time, so a key or a text is not in its page. */
-  | { readonly on: 'keyLost'; readonly tab: TabId }
   /** The page stands still until `answer` or `offer` is called, also while the tab is still being connected. */
   | { readonly on: 'question'; readonly tab: TabId; readonly question: Question }
   /** Answered by whoever did it: us, a script's listener, the person, or the browser itself. */
@@ -92,7 +83,8 @@ export type TabEvent =
       readonly more: Json;
       readonly from: World;
     }
-  | { readonly on: 'noInput'; readonly tab: TabId; readonly why: NoInput }
+  /** Chrome ignores input in a sleeping tab until it has been in front. */
+  | { readonly on: 'noInput'; readonly tab: TabId }
   | { readonly on: 'wentPast'; readonly tab: TabId }
   /** The browser shows a warning in place of the page at `url`, and refuses everything there until `back`. */
   | {
@@ -165,8 +157,8 @@ export interface Browser {
   callOffInput(tab: TabId): void;
   /** What has not come into the tab yet never does. */
   stopLoading(tab: TabId): Promise<void>;
-  /** A page stands in the browser's print window until then. Undefined: that lies over its own tab only. */
-  prints(until: Promise<unknown> | undefined): void;
+  /** Printing can pause every page in the same process. Check again before its next input. */
+  prints(): void;
   inputSent(tab: TabId): number;
   /** Whatever Playwright is asked about a tab waits for this first, if it gives something to wait for. */
   beforeEach(wait: (tab: TabId, method: string) => Promise<unknown> | undefined): void;
@@ -185,10 +177,7 @@ export interface Browser {
   quietly<T>(run: () => T): T;
   until<T>(signal: AbortSignal, run: () => T): T;
 
-  /**
-   * Presses Enter if `may` says yes, and ends when the page has it. Nothing goes to the browser in between. In Vivaldi all
-   * tabs share one keyboard, and a key of Playwright's can wait there until the tab shows another page.
-   */
+  /** Presses Enter if `may` says yes, and ends when the page has it. Nothing goes to the browser in between. */
   enter(tab: TabId, may: () => Promise<boolean>): Promise<void>;
 
   /** Files of downloads that Playwright is told of are looked for here, under their guid. */
@@ -200,8 +189,8 @@ export interface Browser {
   cdp(tab: TabId, method: string, params?: JsonObject): Promise<JsonObject>;
   /** What the browser says in answer to such commands, also of tabs that Playwright does not know. */
   onCdp(listener: (event: BrowserEvent & { readonly on: 'cdp' }) => void): () => void;
-  /** An isolated world in the page, or in the frame of the given session. Undefined until it was found. */
-  ownWorld(tab: TabId, session?: string): World | undefined;
+  /** Our isolated world in the main document. Undefined until it was found. */
+  ownWorld(tab: TabId): World | undefined;
 
   /**
    * What a script does in a tab of the person: see relay/use.ts. When Playwright acts for it, the browser sees that by
@@ -219,8 +208,8 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
   const report = (event: TabEvent): void => {
     for (const listener of listeners) listener(event);
   };
-  const front = new Front(channel, hello, system);
-  const relay = new Relay(channel, hello, report, front);
+  const front = new Front(channel, system);
+  const relay = new Relay(channel, hello.userAgent, report, front);
   // noDefaults: Playwright changes nothing about the browser that it was not asked for
   const playwright = await chromium.connectOverCDP(relay, { noDefaults: true, isLocal: true, artifactsDir: downloads });
   const [context] = playwright.contexts();
@@ -272,8 +261,6 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     giveOwnSetContent(page);
     clickOneByOne(page);
     giveOnlyToPage(page);
-    // Vivaldi: each key would take the keyboard from the person for a moment, and one of theirs could land in the text.
-    if (hello.vivaldi && relay.line(relay.tabWith(target))?.owner === 'person') typeWithoutKeys(page);
     pages.set(target, page);
     page.once('close', () => pages.delete(target));
     expected.get(target)?.(page);
@@ -296,7 +283,6 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     relay.known(tab);
     await line.whenConnected(async () => {});
     await line.ready();
-    await relay.draws(tab).catch(() => {});
     // Playwright has two halves, and the one that scripts see hears of a frame some turns later.
     for (let turn = 0; turn < 100 && page.frames().length < line.frames; turn++)
       await new Promise((next) => setImmediate(next));
@@ -392,7 +378,7 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     shown: (tab, text) => relay.line(tab)?.references.show(text),
     callOffInput: (tab) => relay.callOffInput(tab),
     stopLoading: (tab) => relay.stopLoading(tab),
-    prints: (until) => relay.prints(until),
+    prints: () => relay.prints(),
     inputSent: (tab) => relay.inputSent(tab),
     beforeClosing: (wait) => void (relay.beforeClosing = wait),
     beforeEach: (wait) => {
@@ -403,12 +389,7 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     downloadStarted: (tab, download) => relay.downloadStarted(tab, download),
     downloadEnded: (guid, complete) => relay.downloadEnded(guid, complete),
     onCdp: (listener) => channel.onEvent((event) => event.on === 'cdp' && listener(event)),
-    ownWorld: (tab, session) => {
-      const line = relay.line(tab);
-      if (session === undefined) return line?.top;
-      const world = line?.ownWorld(session);
-      return world === undefined ? undefined : { session, world };
-    },
+    ownWorld: (tab) => relay.line(tab)?.top,
     use: async (tab, does) => {
       await relay.line(tab)?.use.now(does);
     },

@@ -264,7 +264,7 @@ export const httpAuth = set('http-auth', {
             const said = await agent.ask({ code, tab });
             return /opened again|restart/.test(said.told) && said;
           });
-          const now = [...first.told.matchAll(/here\/\w+:\d+/g)].map(([name]) => name).find((name) => name !== tab);
+          const now = [...first.told.matchAll(/here\/chrome:\d+/g)].map(([name]) => name).find((name) => name !== tab);
           const then = await agent.ask({ code, tab: now ?? tab });
           return { told: `${first.told}\n${then.told}`, rest: then.rest };
         };

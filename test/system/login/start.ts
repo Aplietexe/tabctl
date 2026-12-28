@@ -9,14 +9,12 @@ import type { Around } from '../../../src/program/seams.ts';
 import { Name, newMark, render, write } from '../../../src/shared/answer.ts';
 import { type Fact, sayAll } from '../../../src/shared/facts.ts';
 import type { LoginFact } from '../../../src/shared/facts/login.ts';
-import type { BrowserKind, JobId, TabId } from '../../../src/shared/names.ts';
+import type { JobId, TabId } from '../../../src/shared/names.ts';
 import { type Agent, firstPage, startAgent } from '../../harness/agent.ts';
 import { LIMIT } from '../../harness/patience.ts';
 import { recordFailures } from '../../harness/record.ts';
 import { type Host, LoginSite } from './site.ts';
 
-const KIND: BrowserKind = process.env['TABCTL_TEST_BROWSER'] === 'vivaldi' ? 'vivaldi' : 'chrome';
-export const VIVALDI = KIND === 'vivaldi';
 export { LIMIT, SLOWER } from '../../harness/patience.ts';
 export const ADA = { user: 'ada@uni', password: 'correct "horse" & battéry', code: '246813' };
 
@@ -72,7 +70,7 @@ export function oneWorld(pages: Parameters<typeof LoginSite.start>[0]): World {
     here.site = await LoginSite.start(pages);
     // login() gives up when a browser takes long to answer, and says so.
     const url = here.site.url('evil.localhost', '/');
-    here.agent = await startAgent(KIND, { url, lateAtMost: 700 });
+    here.agent = await startAgent({ url, lateAtMost: 700 });
     await firstPage(here.agent, url);
     const { browser, test } = here.agent;
     process.env['TABCTL_HOME'] = test.home;
@@ -90,7 +88,7 @@ export function oneWorld(pages: Parameters<typeof LoginSite.start>[0]): World {
       const around: Around = {
         browser,
         userOf: () => script,
-        nameOf: (tab) => Name.tab(`here/${KIND}`, tab),
+        nameOf: (tab) => Name.tab('here/chrome', tab),
         isSecret: () => false,
         gives: () => {},
         secret,

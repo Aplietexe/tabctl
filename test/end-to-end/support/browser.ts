@@ -1,39 +1,17 @@
-// Starts a real Chrome or Vivaldi with a profile made for one set, and ends it, politely or not.
+// Starts Chrome with a profile made for one set, and ends it, politely or not.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
 import { Cdp } from './cdp.ts';
+import { findChrome } from '../../harness/chrome.ts';
 import { SLOW } from '../../harness/patience.ts';
 import { pauseProcesses } from '../../harness/slow.ts';
 import { sleep, until } from './wait.ts';
 
-export type Kind = 'chrome' | 'vivaldi';
-
-const local = process.env.LOCALAPPDATA ?? '';
-const programs = process.env.ProgramFiles ?? '';
-const PLACES: Record<Kind, Partial<Record<NodeJS.Platform, string[]>>> = {
-  chrome: {
-    linux: ['/opt/google/chrome/chrome'],
-    darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
-    win32: [programs, local].map((p) => path.join(p, 'Google\\Chrome\\Application\\chrome.exe')),
-  },
-  vivaldi: {
-    linux: ['/opt/vivaldi/vivaldi'],
-    darwin: ['/Applications/Vivaldi.app/Contents/MacOS/Vivaldi'],
-    win32: [local, programs].map((p) => path.join(p, 'Vivaldi\\Application\\vivaldi.exe')),
-  },
-};
-
-export function find(kind: Kind): string {
-  const places = PLACES[kind][process.platform] ?? [];
-  const found = process.env.BROWSER_PATH ?? places.find((p) => existsSync(p));
-  if (!found) throw new Error(`${kind} is not installed here. Looked in: ${places.join(', ')}`);
-  return found;
-}
+export const find = (): string => process.env.BROWSER_PATH ?? findChrome();
 
 export interface Settings {
-  readonly kind: Kind;
   /** The browser's own folder. Kept between two starts of one set. */
   readonly folder: string;
   readonly profileName: string;
@@ -54,7 +32,6 @@ function firstTime(s: Settings): void {
     extensions: { ui: { developer_mode: true } },
     session: { restore_on_startup: 1 },
     download: { default_directory: s.downloads, prompt_for_download: false },
-    vivaldi: { downloads: { start_automatically: true } },
     ...s.preferences,
   };
   writeFileSync(path.join(profile, 'Preferences'), JSON.stringify(preferences));
@@ -101,18 +78,16 @@ export class Browser {
       '--password-store=basic',
       '--window-size=1280,900',
       ...s.args,
+      '--remote-debugging-pipe',
+      '--enable-unsafe-extension-debugging',
+      address ?? '--restore-last-session',
     ];
-    // Chrome takes an extension from outside only through a pipe. Vivaldi still takes a folder.
-    if (s.kind === 'chrome') args.push('--remote-debugging-pipe', '--enable-unsafe-extension-debugging');
-    else args.push(`--load-extension=${s.extensions.join(',')}`);
-    args.push(...(address ? [address] : ['--restore-last-session']));
     const log = openSync(path.join(s.folder, 'output.log'), 'a');
-    const pipes = s.kind === 'chrome' ? (['pipe', 'pipe'] as const) : [];
-    const child = spawn(find(s.kind), args, { env: s.env, stdio: ['ignore', log, log, ...pipes], detached: true });
+    const child = spawn(find(), args, { env: s.env, stdio: ['ignore', log, log, 'pipe', 'pipe'], detached: true });
     closeSync(log);
     const [port, route] = await until('the browser to start', () => existsSync(told) && twoLines(told));
     const cdp = await Cdp.open(`ws://127.0.0.1:${port}${route}`);
-    if (s.kind === 'chrome') await loadExtensions(child, s.extensions);
+    await loadExtensions(child, s.extensions);
     if (SLOW !== undefined && child.pid) pauseProcesses(child.pid, SLOW);
     return new Browser(s, child, cdp, `http://127.0.0.1:${port}`);
   }

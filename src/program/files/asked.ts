@@ -1,6 +1,5 @@
 // What pages of one script asked the browser to download, held against what it started. The browser says nothing about the
-// rest. Chrome takes ten from one page in a second and drops the others. Vivaldi asks the person first, unless it is set
-// otherwise, and until then nothing has begun.
+// rest. Chrome takes ten from one page in a second and drops the others.
 import type { Page, Request } from 'playwright-core';
 import type { Answer } from '../../shared/channel.ts';
 import type { TabId } from '../../shared/names.ts';

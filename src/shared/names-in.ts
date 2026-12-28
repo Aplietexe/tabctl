@@ -40,7 +40,7 @@ function parsePlace(name: string, machines: readonly string[]): Place | undefine
   const [browser, ...profile] = machine ? others : [first, ...others];
   if (!browser) return machine ? { machine } : undefined;
   const kind = browser.toLowerCase();
-  if (kind !== 'chrome' && kind !== 'vivaldi') return undefined;
+  if (kind !== 'chrome') return undefined;
   const rest = profile.join('/');
   return { ...(machine && { machine }), browser: kind, ...(rest && { profile: rest }) };
 }

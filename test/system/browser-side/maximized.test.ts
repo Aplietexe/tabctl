@@ -1,17 +1,12 @@
 // The person's window fills the screen, as most of the time, when an agent opens its first tab.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
-import { LIMIT, oneWorld, VIVALDI } from './start.ts';
+import { LIMIT, oneWorld } from './start.ts';
 
 const here = oneWorld();
-/**
- * Vivaldi says no after 3 s, three times. But now and then the first page is seen once, before its window is covered.
- * Such a page gets 12 s for its picture (relay/drawn.ts).
- */
 
-test('behind a window that fills the screen, a picture comes or says why not', LIMIT, async (t) => {
+test('behind a window that fills the screen, each tab gives a picture', LIMIT, async (t) => {
   await here.inExtension(
     `chrome.windows.getAll().then(([{ id }]) => chrome.windows.update(id, { state: 'maximized', focused: true }))`,
   );
@@ -23,11 +18,5 @@ test('behind a window that fills the screen, a picture comes or says why not', L
   );
   t.diagnostic(String(await here.inExtension(windows)));
   const second = await here.agent.open(here.site.url('still.html'));
-  const picture = async (page: Page): Promise<number> => (await page.screenshot({ timeout: 15_000 })).length;
-  for (const page of [first, second, first]) {
-    const got = await picture(page).catch(String);
-    // Vivaldi draws nothing in a window once it knows that it is covered completely.
-    if (VIVALDI && typeof got === 'string') assert.match(got, /gives no picture of this page/);
-    else assert.ok(Number(got) > 1_000, String(got));
-  }
+  for (const page of [first, second, first]) assert.ok((await page.screenshot({ timeout: 15_000 })).length > 1_000);
 });

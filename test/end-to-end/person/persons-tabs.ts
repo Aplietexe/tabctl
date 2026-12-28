@@ -92,15 +92,6 @@ export const personsTabs = set('persons-tabs', {
         const m = await mine(t, '/own');
         const answers = () => t.told('answer').map((x) => x.data);
         const front = () => t.witness.browser(`chrome.tabs.update(${m.id}, { active: true }).then(() => 0)`);
-        /** With the mouse in Vivaldi: after an agent's question, the next one is without the keyboard now and then. */
-        const sayYes = async () => {
-          if (t.kind === 'chrome') return t.bench.display?.xdotool('key', 'Return');
-          const at = await t.witness.around(`(() => {
-            const box = document.querySelector('.dialog-javascript input[type=submit]')?.getBoundingClientRect();
-            return box && [screenX + box.x + box.width / 2, screenY + outerHeight - innerHeight + box.y + box.height / 2];
-          })()`);
-          if (Array.isArray(at)) await t.bench.display?.click(Number(at[0]), Number(at[1]));
-        };
         /** The person clicks. As long as nobody answers, the page stands still. Then they say yes. */
         const asked = async (what: string) => {
           await front();
@@ -109,7 +100,7 @@ export const personsTabs = set('persons-tabs', {
           const click = t.witness.page(m.id, `ask.click(), 1`, { click: true, within: 8000 }).catch(() => 'waits');
           await sleep(1500);
           t.is(answers().length === before, `${what}: nobody answers for the person`, answers());
-          await sayYes();
+          await t.bench.display?.xdotool('key', 'Return');
           await click;
           t.is(
             await happens(() => answers().length === before + 1 && answers().at(-1) === true, 5000),

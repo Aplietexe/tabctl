@@ -10,7 +10,7 @@ import type { JsonObject } from '../../shared/channel.ts';
 type SendOptions = { signal?: AbortSignal | undefined };
 interface Connection {
   sendMessageToServer(object: unknown, method: string, params: unknown, options: SendOptions): Promise<unknown>;
-  toImpl(page: Page): { delegate: { _targetId: string }; keyboard: Keyboard };
+  toImpl(page: Page): { delegate: { _targetId: string } };
   toImpl(itself: Connection): object;
   toImpl(frame: Frame): { utilityContext(): Promise<OwnWorld>; readonly _id: string };
   toImpl(element: ElementHandle): Handle;
@@ -28,12 +28,6 @@ export interface Found<T> {
 }
 interface Files {
   toImpl(file: object): { localPath?: () => string } | undefined;
-}
-/** Playwright's own half of the keyboard. `progress` ends when its call is called off. */
-interface Keyboard {
-  type(progress: unknown, text: string): Promise<void>;
-  press(progress: unknown, key: string): Promise<void>;
-  insertText(progress: unknown, text: string): Promise<void>;
 }
 export function connectionOf(object: BrowserContext | APIRequestContext | Page | Frame | Request): Connection {
   const { _connection: connection } = object as unknown as { _connection?: Partial<Connection> };
@@ -338,16 +332,6 @@ export function changeRequests(
     const page = pageAround(object as object);
     const waits = page && ready(page, method);
     return waits ? waits.then(go) : go();
-  };
-}
-
-/** In this page text goes in whole and without keys, however a script types it. Only Enter stays a key: it sends forms. */
-export function typeWithoutKeys(page: Page): void {
-  const { keyboard } = connectionOf(page).toImpl(page);
-  keyboard.type = async (progress, text) => {
-    for (const part of text.split(/(\r\n|\r|\n)/))
-      if (/^[\r\n]/.test(part)) await keyboard.press(progress, 'Enter');
-      else if (part) await keyboard.insertText(progress, part);
   };
 }
 

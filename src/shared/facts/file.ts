@@ -26,7 +26,7 @@ export type FileFact = { readonly about: 'file'; readonly tab: Name } & (
   /** The page started it, and which download of the browser it is cannot be told. */
   | { readonly is: 'unknown'; readonly url: string }
   /** The page asked for them and the browser did nothing. */
-  | { readonly is: 'not started'; readonly urls: readonly string[]; readonly vivaldi: boolean }
+  | { readonly is: 'not started'; readonly urls: readonly string[] }
   /** Nobody gave it to the agent. `path` is on the computer of the browser. */
   | { readonly is: 'not given'; readonly name: string; readonly path: string }
 );
@@ -47,10 +47,7 @@ function sentence(fact: FileFact): Said {
         fact.urls.map((url) => line`${new Address(short(url))}`),
         5,
       );
-      const count = line`The page in ${tab} asked for ${fact.urls.length} ${fact.urls.length === 1 ? 'download' : 'downloads'} that the browser had not started when your script ended: ${urls}.`;
-      return fact.vivaldi
-        ? line`${count} Vivaldi asks the person before each download, unless "Save Files to Default Location Without Asking" is on in its settings, and for addresses without https also then. ${instead(fact.urls)}`
-        : line`${count} It takes ten from one page in a second and drops the others. Start those again, one at a time.`;
+      return line`The page in ${tab} asked for ${fact.urls.length} ${fact.urls.length === 1 ? 'download' : 'downloads'} that the browser had not started when your script ended: ${urls}. It takes ten from one page in a second and drops the others. Start those again, one at a time.`;
     }
     case 'not given':
       return line`The page in ${tab} downloaded ${new PageText(fact.name)}. To get it: give(${new Exact(inCode(fact.path))})`;
@@ -63,17 +60,12 @@ const inCode = (path: string): string => (/^[a-z]:\\|^\\\\/i.test(path) ? path.r
 /** Of a data: address the first letters say enough. */
 const short = (url: string): string => (/^data:/i.test(url) ? url.slice(0, 40) : url);
 
-const instead = (urls: readonly string[]): Said => {
-  const url = urls.find((one) => /^https?:/.test(one));
-  return url === undefined
-    ? line`Only the person can change that.`
-    : line`To get one without it: await (await context.request.get("${new Address(url)}")).body()`;
-};
-
 function around({ why, url }: Extract<FileFact, { is: 'not whole' }>): Said {
   switch (why.is) {
     case 'asks where':
-      return line` ${instead([url])}`;
+      return /^https?:/.test(url)
+        ? line` To get one without it: await (await context.request.get("${new Address(url)}")).body()`
+        : line` Only the person can change that.`;
     case 'not secure':
       return line` To get it anyway: await (await context.request.get("${new Address(url)}")).body()`;
     case 'still coming':

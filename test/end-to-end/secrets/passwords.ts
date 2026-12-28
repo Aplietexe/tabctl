@@ -110,8 +110,7 @@ export const passwords = set('passwords', {
         ];
         const runs = ways.map(async (way) => {
           const pw = t.vault.fresh('a typed password');
-          // In Vivaldi all tabs share one keyboard, so many who type at once take turns.
-          const code = `const PW = ${js(pw)}; page.setDefaultTimeout(60_000); await page.goto(${js(t.page('/form'))}); ${way};
+          const code = `const PW = ${js(pw)}; await page.goto(${js(t.page('/form'))}); ${way};
           const same = await page.evaluate((p) => secret.value === p, PW);
           return [same ? 'typed well' : 'typed badly', await look(page), await page.inputValue('#secret'),
             await page.evaluate(() => ({ value: secret.value, all: document.body.innerHTML }))]`;

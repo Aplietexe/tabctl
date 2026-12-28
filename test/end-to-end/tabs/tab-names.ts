@@ -41,22 +41,26 @@ export const tabNames = set('tab-names', {
     check('a name that is not of a tab here: nothing runs', async (t) => {
       const mine = await t.run(`await page.goto(${js(t.page('/plain'))}); return 1`);
       const ran = `await fetch(${js(`${t.site.url}/ran?k=${t.k}`)}); return 'ran'`;
-      const otherBrowser = mine.tab.replace(/chrome|vivaldi/, t.kind === 'chrome' ? 'vivaldi' : 'chrome');
+      const otherBrowser = mine.tab.replace('/chrome', '/firefox');
       const refused = async (tab: string) => {
         const r = await t.run(ran, { tab });
         t.is(!r.ok, `${tab} is refused`, r.text);
       };
       const missing = mine.tab.replace(/\d+$/, '99999999');
       await Promise.all([missing, otherBrowser, 'nowhere/chrome:12'].map(refused));
-      const wrong = await t.run(ran, { on: 'nowhere/chrome' });
-      t.is(
-        !wrong.ok && /chrome|vivaldi/.test(wrong.told),
-        'an unknown place is refused, with what there is',
-        wrong.text,
-      );
-      const two = await t.run(ran, { tab: mine.tab, on: otherBrowser.replace(/:\d+$/, '') });
-      t.is(!two.ok && two.told.includes(mine.tab), 'a tab of one browser and `on` of another are refused', two.text);
+      for (const on of ['nowhere/chrome', 'here/firefox', 'firefox']) {
+        const wrong = await t.run(ran, { on });
+        t.is(!wrong.ok && /chrome/.test(wrong.told), `${on} is refused, with what there is`, wrong.text);
+      }
+      const two = await t.run(ran, { tab: mine.tab, on: 'here/firefox' });
+      t.is(!two.ok && two.told.includes('here/firefox'), 'an invalid `on` cannot use a valid tab', two.text);
+      for (const use of [`tab(${js(otherBrowser)})`, `chrome('tabs.get', ${js(otherBrowser)})`]) {
+        const inside = await t.run(`await ${use}; ${ran}`);
+        t.is(!inside.ok, `${use} refuses the name inside a script`, inside.text);
+      }
       t.is(t.hits('/ran').length === 0, 'the server saw none of them run', t.hits('/ran').length);
+      const valid = await t.run(ran, { tab: mine.tab });
+      t.is(valid.ok && t.hits('/ran').length === 1, 'the same script runs once with the Chrome name', valid.text);
     }),
     check('tabs() shows every tab, with the ones agents use marked, and tab() uses one', async (t) => {
       const mine = await t.bench.person(t.page('/plain', { whose: 'person' }));

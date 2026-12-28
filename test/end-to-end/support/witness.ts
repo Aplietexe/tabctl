@@ -38,6 +38,7 @@ export class Witness {
       30_000,
       200,
     );
+    await until('the tabs API', () => helper.evaluate("typeof globalThis.chrome?.tabs?.create === 'function'"));
     return new Witness(cdp, helper);
   }
 
@@ -92,17 +93,6 @@ export class Witness {
     } finally {
       await target.leave();
     }
-  }
-
-  /** What `expression` finds in a window that Vivaldi draws around the pages. */
-  async around(expression: string): Promise<unknown> {
-    const { targetInfos } = await this.#cdp.send('Target.getTargets');
-    for (const { targetId } of targetInfos.filter(({ url }) => url.endsWith('/window.html'))) {
-      const target = await attach(this.#cdp, targetId);
-      const found = await target.evaluate(expression).finally(() => target.leave());
-      if (found !== undefined && found !== null) return found;
-    }
-    return undefined;
   }
 
   /** Numbers of the tabs that something is connected to. */

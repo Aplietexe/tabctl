@@ -19,8 +19,7 @@ test('the page’s word for a download counts also while its tab is still being 
   toBrowser.on('data', (piece: Buffer) => asked.push(...frames.push(piece).map((text) => JSON.parse(text))));
   const say = (message: Json) => fromBrowser.write(frame(JSON.stringify(message)));
   const heard: TabEvent[] = [];
-  const hello = { profile: 'p', vivaldi: false, userAgent: 'u', extension: 'e', version: '0', front: true };
-  const relay = new Relay(channel, hello, (event) => heard.push(event), new Front(channel, hello, {}));
+  const relay = new Relay(channel, 'u', (event) => heard.push(event), new Front(channel, {}));
   const tab = 7 as TabId;
   const opening = relay.openTab(tab, 'agents');
   const file = { guid: 'g', url: 'https://a.example/report', suggestedFilename: 'report.pdf' };

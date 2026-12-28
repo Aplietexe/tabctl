@@ -1,5 +1,4 @@
-// Runs in osascript: osascript -l JavaScript front.macos.js <bundle of the browser>. Sees which app is in front, and gives
-// the front back to it when the browser came by itself (FrontWatch in system.ts). It ends when its input does.
+// Gives the previous app the front back when Chrome came by itself. Ends with its input.
 ObjC.import('AppKit');
 ObjC.import('CoreGraphics');
 ObjC.import('stdlib');
@@ -15,14 +14,14 @@ const [ORDINARY, QUESTION, MENU_BAR, MENU] = [0, 8, 24, 101];
 const isDock = (app) => ObjC.unwrap(app.bundleIdentifier) === 'com.apple.dock';
 
 // oxlint-disable-next-line no-unused-vars -- osascript calls it
-function run([browser]) {
+function run() {
+  const browser = 'com.google.Chrome';
   const workspace = $.NSWorkspace.sharedWorkspace;
   const me = $.NSProcessInfo.processInfo.processIdentifier;
   let had = null;
   // A window can cover the other app before the browser has ever had the keyboard.
   let its = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(browser).firstObject;
   let isInFront = ObjC.unwrap(workspace.frontmostApplication.bundleIdentifier) === browser;
-  let said = false;
   let wanted = isInFront;
   let came = 0;
   let unwantedUntil = 0;
@@ -96,9 +95,6 @@ function run([browser]) {
       if (isOnTheWay && goal === 'somewhere') [goal, goes] = ['browser', time];
     }
     wanted = isInFront && (wanted || (isOnTheWay && goal !== 'had'));
-    // It arrives on the standard error.
-    if (isInFront !== was || !said) console.log(isInFront ? 'here' : 'away');
-    said = true;
     if (isInFront || app.processIdentifier !== had?.processIdentifier) retryAt = 0;
     if (isInFront) its = app;
     else {

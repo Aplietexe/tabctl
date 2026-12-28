@@ -114,7 +114,7 @@ interface Recorded {
 
 /** For all tests of a file. `more`: what else helps, asked for when a test has failed. */
 export function recordFailures(browser: () => Recorded | undefined, more?: () => Promise<string>): void {
-  const { TABCTL_TEST_BROWSER: kind = '', TABCTL_TEST_ROUND: round = '1', TABCTL_TEST_SLOW: seed } = process.env;
+  const { TABCTL_TEST_ROUND: round = '1', TABCTL_TEST_SLOW: seed } = process.env;
   const since = new Map<string, number>();
   watchTheComputer();
   beforeEach((test) => {
@@ -129,7 +129,7 @@ export function recordFailures(browser: () => Recorded | undefined, more?: () =>
     if (own && !isUp) note('browser', 'does not answer any more');
     const words = [isUp && (await more?.().catch(String)), own?.errors()].filter(Boolean).join('\n');
     const file = path.basename(process.argv[1] ?? '', '.test.ts');
-    const where = [kind, file, round, ...(seed ? [`slow ${seed}`] : [])].join(' ');
+    const where = ['chrome', file, round, ...(seed ? [`slow ${seed}`] : [])].join(' ');
     console.log(writeRecord(where, name, since.get(name) ?? 0, own?.host.log() ?? [], words));
   });
 }

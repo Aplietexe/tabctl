@@ -6,13 +6,11 @@ import { findProfile, remember } from '../os/profiles.ts';
 import { system } from '../os/system.ts';
 import type { Process } from '../os/system.ts';
 import { inHome, privateFolder } from '../shared/home.ts';
-import type { BrowserKind } from '../shared/names.ts';
 import { announce, newKey, profileId, withdraw } from '../shared/reach.ts';
 import { VERSION } from '../shared/version.ts';
 import { openBrowser } from './browser.ts';
 import { Channel } from './channel.ts';
 import { comingFolder } from './files/files.ts';
-import { whenLastHere } from './last-here.ts';
 import { Log } from './log.ts';
 import { parts } from './parts.ts';
 import { startProgram } from './program.ts';
@@ -29,13 +27,13 @@ function runOf(above: readonly Process[]): BrowserRun | undefined {
 }
 
 /** A browser that was started with a folder of its own says so in its command line. */
-function dataFolders(browser: BrowserKind, above: readonly Process[]): readonly string[] {
+function dataFolders(above: readonly Process[]): readonly string[] {
   const folders = above.flatMap(({ text }) => {
     // The value ends where the next option begins, or with the quotes.
     const found = /--user-data-dir=(?:"([^"]+)"|(.+?)(?="? --|"?$))/.exec(text);
     return (found?.[1] ?? found?.[2])?.trim() || [];
   });
-  return [...folders, system.dataFolder(browser)];
+  return [...folders, system.dataFolder()];
 }
 
 const log = new Log();
@@ -46,13 +44,15 @@ async function main(): Promise<void> {
 
   const downloads = comingFolder();
   await privateFolder(downloads);
-  const lastHere = whenLastHere(channel);
+  let lastHere = 0;
+  channel.onEvent((event) => {
+    if (event.on === 'front') lastHere = Date.now();
+  });
   const browser = await openBrowser(channel, downloads);
   const { hello } = browser;
   const profile = profileId(hello.profile);
-  const kind = hello.vivaldi ? 'vivaldi' : 'chrome';
   log.begin(inHome('log', `${profile}.log`));
-  log.note(`version ${VERSION} begins, process ${process.pid}, ${kind}`);
+  log.note(`version ${VERSION} begins, process ${process.pid}, chrome`);
 
   const files = await checkExtension();
   if (files === 'other version') return log.note('another version is in use');
@@ -76,8 +76,8 @@ async function main(): Promise<void> {
   const above = system.lineage(process.ppid);
   const browserRun = above.then(runOf);
   const known = above
-    .then((all) => findProfile(dataFolders(kind, all), profile, hello.extension))
-    .then((place) => remember(profile, kind, place));
+    .then((all) => findProfile(dataFolders(all), profile, hello.extension))
+    .then((place) => remember(profile, place));
   const [program] = await Promise.all([
     startProgram({
       browser,
@@ -95,7 +95,12 @@ async function main(): Promise<void> {
   server = await serve(
     key,
     VERSION,
-    async (ask) => (ask.ask === 'front' ? { ok: true, parts: [], front: await lastHere() } : program.handle(ask)),
+    async (ask) => {
+      if (ask.ask !== 'front') return program.handle(ask);
+      // Chrome can focus a profile without sending the extension a window event.
+      if ((await channel.ask('hello', {})).front) lastHere = Date.now();
+      return { ok: true, parts: [], front: lastHere };
+    },
     (what) => log.note(`error: ${what}`),
   );
   const { port } = server;
@@ -105,7 +110,7 @@ async function main(): Promise<void> {
     began: beganNow(),
     port,
     key,
-    browser: kind,
+    browser: 'chrome',
     profile,
     version: VERSION,
     ...(itsBrowser && { browserRun: itsBrowser }),

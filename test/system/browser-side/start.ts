@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, type TestContext } from 'node:test';
 import type { Page } from 'playwright-core';
-import type { BrowserKind, TabId } from '../../../src/shared/names.ts';
+import type { TabId } from '../../../src/shared/names.ts';
 import { type Agent, firstPage, startAgent } from '../../harness/agent.ts';
 import type { Options } from '../../harness/browser.ts';
 import type { Entry } from '../../harness/gate.ts';
@@ -13,8 +13,6 @@ import { LIMIT } from '../../harness/patience.ts';
 import { note, recordFailures } from '../../harness/record.ts';
 import { Site } from '../../site/server.ts';
 
-export const KIND: BrowserKind = process.env['TABCTL_TEST_BROWSER'] === 'vivaldi' ? 'vivaldi' : 'chrome';
-export const VIVALDI = KIND === 'vivaldi';
 export { LIMIT, SOON_MS, SLOWER } from '../../harness/patience.ts';
 
 export interface World {
@@ -34,7 +32,7 @@ async function world(front: string, options: Options = {}): Promise<World> {
   let count = 0;
   const here: World = {
     site,
-    agent: await startAgent(KIND, { ...options, url: first, observe: WATCH_FOCUS }),
+    agent: await startAgent({ ...options, url: first, observe: WATCH_FOCUS }),
     name: () => `page${++count}`,
     persons: async (path) => {
       const url = JSON.stringify(site.url(path));

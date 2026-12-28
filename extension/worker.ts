@@ -6,12 +6,10 @@ import * as downloads from './downloads.ts';
 import * as focus from './focus.ts';
 import * as frames from './frames.ts';
 import * as fullScreen from './full-screen.ts';
-import * as moves from './moves.ts';
 import * as port from './port.ts';
 import * as requests from './requests.ts';
 import * as serverPassword from './server-password.ts';
 import * as tabs from './tabs.ts';
-import * as waiting from './waiting.ts';
 import * as windows from './windows.ts';
 
 /** Made once and kept: a profile can be renamed. */
@@ -26,7 +24,6 @@ async function profile(): Promise<string> {
 async function hello(): Promise<Hello> {
   return {
     profile: await profile(),
-    vivaldi: await windows.isVivaldi(),
     userAgent: navigator.userAgent,
     extension: chrome.runtime.id,
     version: chrome.runtime.getManifest().version,
@@ -41,10 +38,6 @@ async function api({ name, args }: Ops['api']['give']): Promise<Json> {
   for (const step of path) owner = (owner as Record<string, unknown> | undefined)?.[step];
   const does = (owner as Record<string, unknown> | undefined)?.[last];
   if (typeof does !== 'function') throw Error(`The browser has no chrome.${name} for this extension.`);
-  if (name === 'tabs.move') {
-    const tabs = Array.isArray(args[0]) ? args[0] : [args[0]];
-    await moves.mayMove(tabs.filter((id) => typeof id === 'number'));
-  }
   return (await does.apply(owner, args)) ?? null;
 }
 
@@ -103,13 +96,11 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
   sync: async () => null,
   ready: async ({ tab }) => {
     await fullScreen.settled(tab);
-    await moves.mayOpen(tab);
     return none(debug.ready(tab));
   },
   cdp: async (give) => ((await focus.pressing(give.tab, give.params, () => debug.command(give))) ?? {}) as JsonObject,
   api,
   closedParts,
-  wouldShow: ({ count, away }) => waiting.wouldShow(count, away),
   reload: async () => {
     // The one on disk can be from before the browser was started again.
     await windows.remember();
@@ -125,8 +116,6 @@ tabs.listen();
 windows.listen();
 focus.listen();
 fullScreen.listen();
-moves.listen();
-waiting.listen();
 apps.listen();
 downloads.listen();
 serverPassword.listen();
@@ -141,8 +130,7 @@ port.start((op, give) => {
 void chrome.alarms.create('look', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(() => {
   port.connect();
-  waiting.fill();
-  void waiting.closeWhenEmpty();
+  void windows.closeWhenEmpty();
 });
 chrome.runtime.onStartup.addListener(port.connect);
 chrome.runtime.onInstalled.addListener(port.connect);

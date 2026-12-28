@@ -6,7 +6,7 @@ import type { Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
 import { IS_SLOW } from '../../harness/patience.ts';
 import { cornerOfFront, seen } from './observed.ts';
-import { LIMIT, oneWorld, VIVALDI } from './start.ts';
+import { LIMIT, oneWorld } from './start.ts';
 
 const here = oneWorld('observe.html?page=hand');
 
@@ -72,7 +72,6 @@ async function whileThePersonTypes(work: () => Promise<void>): Promise<{ lost: n
 
 test('the person types while an agent types and clicks in tabs of its own', LIMIT, async () => {
   const names = [here.name(), here.name()];
-  // Vivaldi's window for agents comes over the person's for a moment when it is made.
   const pages = await Promise.all(names.map((name) => here.agent.open(here.site.url(`form.html?page=${name}`))));
   const person = await whileThePersonTypes(async () => {
     await Promise.all(
@@ -117,11 +116,7 @@ test('an agent that clicks in a tab of the person gives the keyboard back each t
     for (let round = 0; round < CLICKS; round++) await page.locator('#count').click();
     assert.equal(await page.locator('#count').textContent(), String(CLICKS));
   });
-  // Vivaldi has one keyboard for all tabs of a window, so a key that is pressed in this moment goes astray. Usually that
-  // is one with every tenth click. If the keyboard stayed away until the browser has replied, it is one with every other.
-  // On a slow Windows it was up to 11 of 30, and 7 to 14 that way: there this only sees a keyboard that stays away.
-  const most = process.platform === 'win32' ? CLICKS / 2 : CLICKS / 3;
-  if (!VIVALDI || !IS_SLOW) assert.ok(lost <= (VIVALDI ? most : 0), `${lost} keys were lost`);
+  assert.equal(lost, 0);
   await here.agent.browser.close(tab);
 });
 
@@ -192,10 +187,7 @@ for (const [what, act] of Object.entries(SMALL_WINDOWS))
     await act(page);
     // The browser opens such a window before it answers the next few questions.
     for (let look = 0; look < 6; look++) {
-      await page.screenshot().catch((error: unknown) => {
-        // A slow Vivaldi gives none now and then, and says so.
-        if (!IS_SLOW || !String(error).includes('gives no picture')) throw error;
-      });
+      await page.screenshot();
       assert.deepEqual(await screen(), before);
     }
     await page.locator('#list').selectOption('two');
@@ -203,71 +195,47 @@ for (const [what, act] of Object.entries(SMALL_WINDOWS))
     await page.close();
   });
 
+test("the person minimizes the agents' window: clicks still arrive and the page gives a picture", LIMIT, async () => {
+  const name = here.name();
+  const page = await here.agent.open(here.site.url(`still.html?page=${name}`));
+  // One that never drew before gets no click there.
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  const window = `chrome.tabs.get(${String(here.agent.browser.tabOf(page))}).then(({ windowId }) => windowId)`;
+  const make = (state: string) =>
+    here.inExtension(`${window}.then((id) => chrome.windows.update(id, { state: '${state}', focused: false }))`);
+  await make('minimized');
+  await until('it is minimized', async () =>
+    here.inExtension(`${window}.then((id) => chrome.windows.get(id)).then(({ state }) => state === 'minimized')`),
+  );
+
+  await page.locator('#save').click();
+  await here.site.wait(name, 'clicked');
+  // Left to itself, a page that is not drawn takes a move after a second or never.
+  const from = performance.now();
+  for (const y of [200, 210, 220, 230, 240]) await page.mouse.move(60, y);
+  const took = performance.now() - from;
+  if (!IS_SLOW) assert.ok(took < 2_000, `five moves took ${Math.round(took)} ms`);
+  assert.ok((await page.screenshot()).length > 1_000);
+
+  const fresh = here.name();
+  const opened = await here.agent.open(here.site.url(`still.html?page=${fresh}`));
+  await opened.locator('#save').click();
+  await here.site.wait(fresh, 'clicked');
+  for (const y of [50, 100]) {
+    await opened.mouse.wheel(0, 50);
+    await until('it has scrolled', async () => (await opened.evaluate(() => scrollY)) === y);
+  }
+  await opened.close();
+
+  await make('normal');
+  assert.ok((await page.screenshot()).length > 1_000);
+  await page.close();
+});
+
 test(
-  "the person minimizes the agents' window: clicks still arrive, and a picture comes or says why not",
+  "a window of the person's hides the agents' window: pages that load there take clicks and give pictures",
   LIMIT,
   async () => {
-    const name = here.name();
-    const page = await here.agent.open(here.site.url(`still.html?page=${name}`));
-    // One that never drew before gets no click there.
-    await page.evaluate(() => new Promise(requestAnimationFrame));
-    const window = `chrome.tabs.get(${String(here.agent.browser.tabOf(page))}).then(({ windowId }) => windowId)`;
-    const make = (state: string) =>
-      here.inExtension(`${window}.then((id) => chrome.windows.update(id, { state: '${state}', focused: false }))`);
-    await make('minimized');
-    await until('it is minimized', async () =>
-      here.inExtension(`${window}.then((id) => chrome.windows.get(id)).then(({ state }) => state === 'minimized')`),
-    );
-
-    await page.locator('#save').click();
-    await here.site.wait(name, 'clicked');
-    // Left to itself, a page that is not drawn takes a move after a second or never.
-    const from = performance.now();
-    for (const y of [200, 210, 220, 230, 240]) await page.mouse.move(60, y);
-    const took = performance.now() - from;
-    if (!IS_SLOW) assert.ok(took < 2_000, `five moves took ${Math.round(took)} ms`);
-    if (VIVALDI) {
-      await assert.rejects(page.screenshot(), /window of this tab is minimized/);
-      // It turns only if the page still draws now and then.
-      const turned = await page.mouse.wheel(0, 50).then(() => 'turned', String);
-      assert.match(turned, /^turned$|window of this tab is minimized/);
-      if (turned === 'turned') await until('it has scrolled', async () => (await page.evaluate(() => scrollY)) === 50);
-      await page.locator('#save').click();
-      await until('the second click arrives', () => here.site.of(name, 'clicked').length === 2);
-    } else assert.ok((await page.screenshot()).length > 1_000);
-
-    const fresh = here.name();
-    const opened = await here.agent.open(here.site.url(`still.html?page=${fresh}`));
-    await opened.locator('#save').click();
-    await here.site.wait(fresh, 'clicked');
-    // After a few frames Vivaldi draws such a page once a second.
-    for (const y of [50, 100]) {
-      await opened.mouse.wheel(0, 50);
-      await until('it has scrolled', async () => (await opened.evaluate(() => scrollY)) === y);
-    }
-    await opened.close();
-
-    await make('normal');
-    // Vivaldi on macOS gives it no size then.
-    const bounds = '{ left: 100, top: 100, width: 700, height: 450 }';
-    await here.inExtension(
-      `${window}.then(async (id) => (await chrome.windows.get(id)).width || chrome.windows.update(id, ${bounds}))`,
-    );
-    // the page draws again soon after
-    await until('there is a picture', () =>
-      page.screenshot({ timeout: 5_000 }).then(
-        () => true,
-        () => false,
-      ),
-    );
-    await page.close();
-  },
-);
-
-test(
-  "a window of the person's hides the agents' window: pages that load there can be used, and a picture comes or says why not",
-  LIMIT,
-  async (t) => {
     const before = await here.agent.open(here.site.url('still.html'));
     const tab = here.agent.browser.tabOf(before);
     const [agents, persons] = (await here.inExtension(
@@ -285,21 +253,9 @@ test(
         return [windowId, persons];
       })`,
     )) as number[];
-    // Vivaldi tells no page of it, but those that are there stop drawing. In Chrome the agents' tabs draw on.
     const ours = await here.agent.test.outside.session(({ url }) => url.endsWith('/agents.html'));
-    const shows = (): Promise<unknown> =>
-      VIVALDI
-        ? before.evaluate(async () => {
-            const drawn = new Promise((done) => void requestAnimationFrame(() => done(true)));
-            return Promise.race([drawn, new Promise((done) => void setTimeout(done, 300, false))]);
-          })
-        : ours.run("document.visibilityState === 'visible'");
-    try {
-      await until("the agents' window is covered", async () => !(await shows()));
-    } catch (error) {
-      if (!IS_SLOW) throw error;
-      return t.skip('This Vivaldi goes on drawing a window that is covered');
-    }
+    const shows = (): Promise<unknown> => ours.run("document.visibilityState === 'visible'");
+    await until("the agents' window is covered", async () => !(await shows()));
 
     const name = here.name();
     const page = await here.agent.open(here.site.url(`still.html?page=${name}`));
@@ -307,12 +263,9 @@ test(
     await here.site.wait(name, 'clicked');
     await page.mouse.wheel(0, 50);
     await until('it has scrolled', async () => (await page.evaluate(() => scrollY)) > 0);
-    if (VIVALDI) await assert.rejects(page.screenshot(), /gives no picture of this page/);
-    else {
-      const picture = await page.screenshot();
-      await page.evaluate(() => void (document.body.style.background = 'green'));
-      assert.notDeepEqual(await page.screenshot(), picture, 'the picture shows the page');
-    }
+    const picture = await page.screenshot();
+    await page.evaluate(() => void (document.body.style.background = 'green'));
+    assert.notDeepEqual(await page.screenshot(), picture, 'the picture shows the page');
     await page.locator('#save').click();
     await until('the second click arrives', () => here.site.of(name, 'clicked').length === 2);
 
@@ -327,7 +280,7 @@ test(
   },
 );
 
-/** Moves the tab into a window of the person and back, as tabctl does it with one whose page does not begin to draw. */
+/** Moves the tab into a window of the person and back. */
 async function outAndBack(tab: number, other?: number): Promise<void> {
   const { windowId, index } = (await here.inExtension(`chrome.tabs.get(${tab})`)) as {
     windowId: number;

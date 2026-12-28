@@ -1,11 +1,10 @@
-// The person's window is as large as the screen, as it mostly is, and nothing of the agents' window can be seen. Vivaldi
-// draws nothing in such a window by itself.
+// The person's window covers the whole screen, including the agents' window.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { TabId } from '../../../src/shared/names.ts';
 import { until } from '../../harness/outside.ts';
-import { drawings, LIMIT, oneWorld, VIVALDI } from './start.ts';
+import { drawings, LIMIT, oneWorld } from './start.ts';
 
 const here = oneWorld();
 let earlier: Page;
@@ -50,12 +49,6 @@ async function click(page: Page): Promise<void> {
   assert.equal(await page.locator('#count').textContent(), '3');
 }
 const picture = async (page: Page): Promise<void> => assert.ok((await page.screenshot()).length > 1_000);
-/** Nothing of it was ever seen. The agent hears so soon, and not after half a minute that time ran out. */
-const noPicture = (page: Page): Promise<void> =>
-  assert.rejects(page.screenshot(), /gives no picture of this page\. .*other windows cover its window/);
-
-/** On macOS such a page has one if it was drawn before the window was covered. */
-const pictureOrNot = (page: Page): Promise<void> => picture(page).catch(() => noPicture(page));
 
 test('a tab that is opened now takes click after click, and is drawn as always', LIMIT, async () => {
   const page = await here.agent.open(here.site.url('form.html?page=now'));
@@ -65,7 +58,7 @@ test('a tab that is opened now takes click after click, and is drawn as always',
   await until('it is drawn as always', async () => (count = await drawings(page)) > 10).catch(() =>
     assert.fail(`${count} drawings in a second`),
   );
-  await (!VIVALDI ? picture : process.platform === 'darwin' ? pictureOrNot : noPicture)(page);
+  await picture(page);
   await page.close();
 });
 
@@ -77,5 +70,5 @@ test('one that was open before, and its picture', LIMIT, async () => {
 test('a tab of the person behind another one in a window that is covered too', LIMIT, async () => {
   const page = await here.agent.browser.connect(persons, 'person');
   await click(page);
-  await (VIVALDI ? noPicture : picture)(page);
+  await picture(page);
 });

@@ -1,12 +1,10 @@
 // 20 agents at once, each with a connector of its own. Each must get exactly its own things.
 import { readFileSync } from 'node:fs';
-import { IS_SLOW } from '../../harness/patience.ts';
 import { check, field, js, set } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import { word } from '../support/wait.ts';
 
-/** In Vivaldi one clicks after the other. Where each click takes long, the last of twenty would have no time left. */
-const MANY = IS_SLOW ? 6 : 20;
+const MANY = 20;
 
 export const twentyAgents = set('twenty-agents', {
   options: { atOnce: 1 },

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
 import type { Browser, Page } from 'playwright-core';
 import { view } from '../../src/look/view.ts';
@@ -14,6 +15,10 @@ import { openParts } from '../../src/page/closed-parts.ts';
 import { pageFacts, refusedFields } from '../../src/page/facts.ts';
 import { hiddenTexts } from '../../src/page/hidden.ts';
 import { contentsOf } from '../unit/words/snapshots.ts';
+
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { write: { type: 'boolean' } } });
+if (positionals.length > 1 || (positionals[0] ?? 'chrome') !== 'chrome')
+  throw Error('Usage: node test/system/words.ts [chrome] [--write]');
 
 const pages = new URL('../unit/words/pages/', import.meta.url);
 const plain = { clean: (text: string) => text, hidden: [], values: [] };
@@ -44,7 +49,7 @@ for (const file of readdirSync(pages).filter((name) => name.endsWith('.html')))
     // Where this folder is does not matter.
     const snapshot = (await snapshotOf(page)).replace(/\/baseURI: file:.*\/pages\//g, '/baseURI: file:///pages/');
     const saved = new URL(file.replace('.html', '.yaml'), pages);
-    if (process.argv.includes('--write')) writeFileSync(saved, snapshot);
+    if (values.write) writeFileSync(saved, snapshot);
     assert.equal(snapshot, readFileSync(saved, 'utf8'));
   });
 

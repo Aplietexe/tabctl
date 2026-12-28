@@ -1,21 +1,16 @@
-// The person goes from one of their windows to another while an agent opens tabs. A new tab can bring the agents' window
-// to the front, or in Vivaldi the one of the person's in which it is made. Then the front goes back to where they are.
+// The person goes from one of their windows to another while an agent opens tabs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { until } from '../../harness/outside.ts';
-import { IS_SLOW } from '../../harness/patience.ts';
 import { cornerOfFront, seen } from './observed.ts';
-import { KIND, LIMIT, oneWorld } from './start.ts';
+import { LIMIT, oneWorld } from './start.ts';
 
 const here = oneWorld('observe.html?page=left');
 
 const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
 
-// A new tab brings its window to the front within half a second. A click within that looks the same, so only time tells. While
-// Vivaldi's own interface stands still, nothing outside of it knows.
-const IN_TIME = { skip: IS_SLOW && 'a slow browser brings a window to the front when the person does', ...LIMIT };
-test('who goes to another window of theirs right after an agent opened a tab stays there', IN_TIME, async () => {
+test('who goes to another window of theirs right after an agent opened a tab stays there', LIMIT, async () => {
   const { agent, site } = here;
   const { hands } = agent.test.display;
   const right = JSON.stringify(site.url('observe.html?page=right'));
@@ -132,8 +127,7 @@ async function goTo(window: number): Promise<string> {
   });
 }
 
-/** Opens tabs until none that waited is left, so that Vivaldi has to make some. After each `inFront` must be there. */
-async function openTabs(count: number, inFront: () => Promise<string | undefined>): Promise<void> {
+async function openTabs(count: number, wanted: string): Promise<void> {
   const { agent, site } = here;
   const { hands } = agent.test.display;
   const pages: Page[] = [];
@@ -142,62 +136,18 @@ async function openTabs(count: number, inFront: () => Promise<string | undefined
     pages.push(page);
     // By then what the new tab does to the windows has been done.
     await page.locator('#text').click();
-    let [front, wanted] = ['', await inFront()];
-    await until('the front has settled', async () => {
-      [front, wanted] = [await hands.front(), await inFront()];
-      return front === wanted;
-    }).catch(() => assert.equal(front, wanted, `after ${at + 1} tabs the person's window is in front`));
+    await until(`after ${at + 1} tabs the person's window is in front`, async () => (await hands.front()) === wanted);
   }
   for (const page of pages) await page.close();
 }
 
-test(
-  'who goes to another window of theirs at the moment a tab is made in the one they were in stays there',
-  {
-    ...IN_TIME,
-    skip: IN_TIME.skip || (KIND !== 'vivaldi' && 'only Vivaldi makes new tabs beside those of the person'),
-  },
-  async () => {
-    await clickOnce();
-    const ordinary = "chrome.windows.getAll({ windowTypes: ['normal'], populate: true })";
-    const persons = `${ordinary}.then((all) => all.flatMap(({ id, tabs }) =>
-      tabs.some(({ url }) => url === chrome.runtime.getURL('agents.html')) ? [] : [id]))`;
-    if (((await here.inExtension(persons)) as number[]).length < 2)
-      await here.inExtension(`chrome.windows.create({ url: ${JSON.stringify(here.site.url('still.html'))} })`);
-    const [one = 0, other = 0] = (await here.inExtension(persons)) as number[];
-    const names = new Map([
-      [one, await goTo(one)],
-      [other, await goTo(other)],
-    ]);
-    assert.notEqual(names.get(one), names.get(other));
-    // From outside it would be too late: the window comes to the front 10 to 60 ms after the tab is made. Several can be
-    // made in a row, and nobody goes to a window and back in less than a second.
-    await here.inExtension(`(() => {
-      globalThis.personIsIn = ${other};
-      let since = Date.now();
-      globalThis.leaves = ({ windowId }) => {
-        if (windowId !== globalThis.personIsIn || Date.now() - since < 1_000) return;
-        since = Date.now();
-        globalThis.personIsIn = windowId === ${one} ? ${other} : ${one};
-        void chrome.windows.update(globalThis.personIsIn, { focused: true });
-      };
-      chrome.tabs.onCreated.addListener(globalThis.leaves);
-    })()`);
-    try {
-      await openTabs(12, async () => names.get(Number(await here.inExtension('globalThis.personIsIn'))));
-    } finally {
-      await here.inExtension('chrome.tabs.onCreated.removeListener(globalThis.leaves)');
-    }
-  },
-);
-
-test('a small window of the person stays in front, also when tabs are made in another one', IN_TIME, async () => {
+test('a small window of the person stays in front, also when tabs are made in another one', LIMIT, async () => {
   await clickOnce();
   const url = JSON.stringify(here.site.url('still.html'));
   const make = `chrome.windows.create({ url: ${url}, type: 'popup', width: 400, height: 300 }).then(({ id }) => id)`;
   const window = Number(await here.inExtension(make));
   const small = await goTo(window);
-  await openTabs(8, async () => small);
+  await openTabs(8, small);
   await here.inExtension(`chrome.windows.remove(${window})`);
 });
 

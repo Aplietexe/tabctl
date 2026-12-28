@@ -98,38 +98,6 @@ test('chrome() tells of a page that a secret tab has shown only the site, where 
     }
 });
 
-test('what Vivaldi notes of a tab has the address of its small picture: it is said as any other', async () => {
-  const [key, mine] = ['https://x.example/key?of=KEY', 'https://ada:pw@x.example/mine'];
-  const noted = (url: string): string =>
-    JSON.stringify({
-      group: 'g1',
-      thumbnail: `chrome://vivaldi-data/thumbnail/${url.length}.jpg`,
-      urlForThumbnail: url,
-    });
-  // The first tab is marked, and one that showed the same went to a blank page before it closed.
-  const tab = { windowId: 1, index: 0, url: 'about:blank', title: 'about:blank' };
-  const all = [
-    { ...tab, id: 812, vivExtData: noted('https://x.example/elsewhere?of=KEY') },
-    { ...tab, vivExtData: noted(key) },
-    { ...tab, id: 813, vivExtData: noted(mine) },
-    { ...tab, id: 814, vivExtData: '' },
-  ];
-  const browser = { call: async () => all } as unknown as Browser;
-  const knows = {
-    secrets: new Secrets(),
-    isSecret: (id: TabId) => id === 812,
-    isSecretPage: (url: string) => url === key,
-  };
-  const given = (await callBrowser({ browser, ...knows }, MAC, 'tabs.query', [])) as { vivExtData: string }[];
-  const secret = JSON.stringify({ secret: true, group: 'g1' });
-  const plain = noted(mine).replace('ada:pw@', '');
-  const says = given.map(({ vivExtData }) => vivExtData);
-  assert.deepEqual(
-    says.map((one) => one.replace(/\d+\.jpg/, '')),
-    [secret, secret, plain, ''].map((one) => one.replace(/\d+\.jpg/, '')),
-  );
-});
-
 test('chrome() tells of a frame that the debugger could connect to only the site: it can be in a secret tab', async () => {
   const frame = { id: 'F1', type: 'other', attached: true };
   const [url, worker] = ['https://x.example/frame?of=KEY', 'https://x.example/worker.js'];
@@ -211,7 +179,7 @@ test('the tabs that a call looks into are known, wherever they stand in it', () 
 });
 
 test('one of another browser is not taken for one of here', async () => {
-  for (const name of ['pc/chrome:812', 'mac/vivaldi:812', '[mac/chrome/Work:812 "Inbox"]', 'chrome:812', 'Inbox', '']) {
+  for (const name of ['pc/chrome:812', 'mac/firefox:812', '[mac/chrome/Work:812 "Inbox"]', 'chrome:812', 'Inbox', '']) {
     assert.equal(tabIn(name, MAC), undefined, name);
     assert.deepEqual(await given(MAC, name), { name: 'tabs.group', args: [name] });
   }

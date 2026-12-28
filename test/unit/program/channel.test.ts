@@ -136,16 +136,10 @@ test('the log has no page text, address or password', async () => {
 
 test('the log has nothing about tabs that no script has used, and no download', async () => {
   const { channel, say, log, settled } = browser();
-  // The person's tab in front, which gets the keyboard back.
-  const front = tab(7);
-  void channel.ask('attach', { tab: front, agents: false, light: true });
-  void channel.ask('cdp', { tab: front, method: 'Input.dispatchMouseEvent', params: {} });
-  void channel.ask('detach', { tab: front });
   say({ event: 1, is: { on: 'appeared', tab: 8, url: 'https://mine.test/', agents: false } });
   say({ event: 2, is: { on: 'removed', tab: 8 } });
   say({ event: 3, is: { on: 'detached', tab: 7, why: 'target_closed' } });
   say({ event: 4, is: { on: 'download', item: { filename: 'mine' }, created: true } });
-  for (const reply of [1, 2, 3]) say({ reply, result: reply === 1 ? { target: 'x' } : {} });
   await settled();
   assert.deepEqual(log, []);
 

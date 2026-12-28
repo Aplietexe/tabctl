@@ -30,7 +30,7 @@ export interface Hands {
    * page into the tab. `reads`: it needs an answer of the page now.
    */
   ask<T>(ends: AbortSignal, page: Page, does: 'loads' | 'reads' | 'other', run: () => T): T;
-  act<T>(script: Script, page: Page, run: () => Promise<T>, does: 'types' | 'acts'): Promise<T>;
+  act<T>(script: Script, page: Page, run: () => Promise<T>): Promise<T>;
   /** Resolves when it is known what password fields in these frames hold. Fails if they do not say. */
   learn(frames: readonly Frame[]): Promise<void>;
   runs<T>(script: Script, page: Page, run: () => Promise<T>): Promise<T>;

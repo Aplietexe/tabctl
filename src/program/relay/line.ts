@@ -39,12 +39,9 @@ export interface Outside {
   report(event: TabEvent): void;
   askAgain(tab: TabId): void;
   asks(tab: TabId): Promise<void>;
-  notAfter(line: Line, method: string, params: JsonObject): number | undefined;
   /** What the browser tells servers about the languages of the person. */
   languages(): Promise<string>;
   readonly numbers: Numbers;
-  /** This page does not begin to draw. */
-  push(line: Line): Promise<void>;
   readonly mark: string;
 }
 
@@ -53,13 +50,6 @@ export interface Outside {
  * the time keeps it drawing, however small.
  */
 const TINY = { format: 'jpeg', quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1 };
-
-const FOCUS = 'tabctl-focus';
-const FOCUSED = `(() => {
-  let at = document.activeElement;
-  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
-  return at;
-})()`;
 
 const TRIES = 4;
 /**
@@ -85,10 +75,7 @@ export class Line {
     (method, params, child) =>
       child === null ? this.#setup.send(method, params, this.#straight) : this.cdp(method, params, child),
   );
-  readonly #own = new Own(
-    (method, params, child) => this.cdp(method, params, child),
-    async () => (this.connected ? this.#outside.push(this) : undefined),
-  );
+  readonly #own = new Own((method, params, child) => this.cdp(method, params, child));
   readonly #worlds: Worlds;
   readonly #calls: Calls;
   readonly #frames: Frames;
@@ -100,7 +87,6 @@ export class Line {
   #went = '';
   #shown = 'about:blank';
   #isMoved = false;
-  #wasSeen = false;
 
   constructor(tab: TabId, owner: Owner, does: Does, target: string, session: string, outside: Outside) {
     this.tab = tab;
@@ -147,25 +133,17 @@ export class Line {
     await (this.use.acts ? said : Promise.race([said, this.#outside.asks(this.tab)]));
   }
 
-  #commands = 0;
   readonly #straight = (method: string, params: JsonObject): Promise<JsonObject> => this.cdp(method, params);
 
   get connected(): boolean {
     return this.#life.is === 'ready';
-  }
-  /** Ends when its page asks something, and stands still until that is answered. */
-  asks(): Promise<void> {
-    return this.#outside.asks(this.tab);
   }
   /** Another one each time that the tab is connected. */
   get connection(): string {
     return this.#own.name;
   }
 
-  /**
-   * Keeps the page drawing. By itself a page behind does so only until its first input. After that Chrome gives no
-   * picture of it, and in Vivaldi clicks wait for ever.
-   */
+  /** Without a screencast Chrome stops drawing a background page after its first input. */
   #draw(): void {
     this.#setup.note('Page.startScreencast', TINY);
     // refused where nothing can be drawn, such as behind a warning of the browser
@@ -175,13 +153,11 @@ export class Line {
   cdp(method: string, params: JsonObject = {}, child: Child = null): Promise<JsonObject> {
     const { channel } = this.#outside;
     const life = this.#life;
-    const notAfter = this.#outside.notAfter(this, method, params);
     const reply = channel.ask('cdp', {
       tab: this.tab,
       ...(child === null ? {} : { session: child }),
       method,
       params,
-      ...(notAfter === undefined ? {} : { notAfter }),
     });
     // The browser says so here before its event comes, and until then all that is sent would go nowhere, or too soon.
     reply.catch((error: unknown) => {
@@ -197,30 +173,12 @@ export class Line {
   /** Frames of other sites, right in the page or in this frame of another site. */
   hasFramesIn = (child: Child): boolean => this.#frames.sessions().some((one) => this.#frames.parent(one) === child);
   isMainWorld = (child: Child, params: JsonObject): boolean => this.#worlds.isMain(child, params);
-  draws = (ms: number): Promise<boolean | undefined> => this.#own.draws(ms);
   get firstDrawing(): Promise<void> | undefined {
     return this.#own.firstDrawing;
-  }
-  get hasDrawn(): boolean {
-    return this.#own.hasDrawn;
-  }
-  get neverDrew(): boolean {
-    return this.#own.neverDrew;
   }
   readonly #frameOf = (child: Child): string => (child === null ? this.target : (this.#frames.of(child) ?? ''));
   get top(): World | undefined {
     return this.#own.top;
-  }
-  get first(): World | undefined {
-    return this.#own.first;
-  }
-  /** Of the frame that has the focus in this document. */
-  async inFocus({ session, world }: World): Promise<World | undefined> {
-    const given = { contextId: world, expression: FOCUSED, objectGroup: FOCUS };
-    const { objectId = null } = objectIn(await this.cdp('Runtime.evaluate', given, session), 'result');
-    const said = await this.cdp('DOM.describeNode', { objectId }, session);
-    void this.cdp('Runtime.releaseObjectGroup', { objectGroup: FOCUS }, session).catch(() => {});
-    return this.#own.in(textIn(objectIn(said, 'node'), 'frameId'));
   }
   ownWorld(child: Child): number | undefined {
     return this.#worlds.own(child, this.#frameOf(child));
@@ -295,10 +253,6 @@ export class Line {
     return this.#shown;
   }
 
-  get wasSeen(): boolean {
-    return this.#wasSeen;
-  }
-
   ready(): Promise<void> | undefined {
     if (this.#life.is === 'ready' && this.#unknown.size === 0) return undefined;
     return this.whenConnected(() => this.#allKnown());
@@ -319,13 +273,7 @@ export class Line {
     this.#unknown.delete(child);
   }
 
-  /** How many commands of Playwright there were, those of the mouse and the keyboard apart. */
-  get commands(): number {
-    return this.#commands;
-  }
-
   send(child: Child, method: string, asked: JsonObject): Promise<JsonObject> {
-    this.#commands++;
     const wants = wantsCalls(method, asked);
     const said = this.references.goOn(method, this.#isMoved ? sayIsMoved(asked) : asked);
     const params = this.#calls.isOn ? hideNames(said) : said;
@@ -411,9 +359,6 @@ export class Line {
     // ours: Playwright learns of worlds from worlds.ts
     if (method.startsWith('Runtime.executionContext')) return;
     if (method === 'Fetch.requestPaused' && this.#fetched.hear(params, child)) return;
-    if (method === 'Page.screencastFrame') this.#wasSeen = true;
-    if (method === 'Page.frameNavigated' && child === null && !objectIn(params, 'frame')['parentId'])
-      this.#wasSeen = false;
     if (method === 'Page.screencastFrame' && this.#setup.get('Page.startScreencast') === TINY) {
       const { sessionId = null } = params;
       void this.cdp('Page.screencastFrameAck', { sessionId }).catch(() => {});

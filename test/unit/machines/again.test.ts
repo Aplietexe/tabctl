@@ -171,21 +171,23 @@ test('two profiles: a short name of a tab runs nothing and gives the full ones, 
 
 test('several machines: a tab without its machine is never guessed, a job is found anywhere', async (t) => {
   const far = newMachine('pc');
-  const there = await startStandIn({ ...far, browser: 'vivaldi' });
+  const there = await startStandIn(far);
   t.after(() => there.close());
   const { harness, running } = await start(t, newMachine('mac', { pc: serveCommand(far) }), {});
 
   const { text } = await harness.call({ code: 'x', tab: '812' });
-  assert.match(text, /did not run\..*full name: mac\/chrome:812, pc\/vivaldi:812/);
+  assert.match(text, /did not run\..*full name: mac\/chrome:812, pc\/chrome:812/);
   const [first] = running;
   assert.deepEqual([first?.ran(), there.ran()], [[], []]);
 
-  await harness.call({ code: 'x', on: 'pc/vivaldi' });
+  assert.equal((await harness.call({ code: 'x', on: 'pc/firefox' })).isError, true);
+  assert.deepEqual([first?.ran(), there.ran()], [[], []]);
+  await harness.call({ code: 'x', on: 'pc/chrome' });
   const [job = ''] = there.ran();
   assert.equal((await harness.call({ job: `job-${job}` })).text, 'ran x');
   assert.equal((await harness.call({ job })).text, 'ran x');
-  assert.match((await harness.call({ stop: `pc/vivaldi/job-${job}` })).text, /\] stopped/);
-  assert.match((await harness.call({ job: 'list' })).text, new RegExp(`\\] pc/vivaldi/job-${job}`));
+  assert.match((await harness.call({ stop: `pc/chrome/job-${job}` })).text, /\] stopped/);
+  assert.match((await harness.call({ job: 'list' })).text, new RegExp(`\\] pc/chrome/job-${job}`));
   const none = await harness.call({ job: 'mac/job-zzzz' });
   assert.equal(none.isError, true);
   assert.match(none.text, /There is no job mac\/job-zzzz/);
@@ -234,16 +236,16 @@ test('the jobs of a browser that is closed are listed, on each machine, and one 
 
 test('inside WSL, scripts start in the browser of its Windows', async (t) => {
   const far = newMachine('pc');
-  const there = await startStandIn({ ...far, browser: 'vivaldi' });
+  const there = await startStandIn(far);
   t.after(() => there.close());
   const wsl = newMachine('wsl', { pc: serveCommand(far) });
   const config = JSON.parse(readFileSync(path.join(wsl.home, 'config.json'), 'utf8')) as object;
-  writeFileSync(path.join(wsl.home, 'config.json'), JSON.stringify({ ...config, start: 'pc/vivaldi' }));
+  writeFileSync(path.join(wsl.home, 'config.json'), JSON.stringify({ ...config, start: 'pc/chrome' }));
   const { harness } = await start(t, wsl);
   assert.equal((await harness.call({ code: 'x' })).text, 'ran x');
   assert.equal(there.ran().length, 1);
   const { tools } = await harness.client.listTools();
-  assert.match(tools[0]?.description ?? '', /\[pc\/vivaldi:812 "Inbox"\]/);
+  assert.match(tools[0]?.description ?? '', /\[pc\/chrome:812 "Inbox"\]/);
 });
 
 test('what cannot be done is said, with what can', async (t) => {

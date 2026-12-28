@@ -108,7 +108,7 @@ const each = (x: string): Record<Kind<Fact>, Fact> => {
       is: 'not reached',
       machine: mac,
       error: x,
-      others: [Name.browser('pc/vivaldi')],
+      others: [Name.browser('pc/chrome')],
     },
     'machine: no such browser': { about: 'machine', is: 'no such browser', asked: x, browsers: [Name.browser(at)] },
     'machine: several browsers': { about: 'machine', is: 'several browsers', asked: x, browsers: [Name.browser(at)] },
@@ -202,6 +202,7 @@ const each = (x: string): Record<Kind<Fact>, Fact> => {
     'window: only a person': { about: 'window', is: 'only a person', tab, asks: 'passkey' },
     'window: printed': { about: 'window', is: 'printed', tab, pdf: { known: { path: `/home/me/${x}.pdf` } } },
     'window: wants a file': { about: 'window', is: 'wants a file', tab },
+    'window: early file request': { about: 'window', is: 'early file request', tab, what: 'file', refused: true },
     'window: file written': { about: 'window', is: 'file written', tab, name: x },
     'window: file deleted': { about: 'window', is: 'file deleted', tab, name: x },
     'window: download held back': { about: 'window', is: 'download held back', tab, name: x, danger: x, url },
@@ -231,9 +232,9 @@ const each = (x: string): Record<Kind<Fact>, Fact> => {
       isThere: true,
       isKnown: false,
     },
-    'window: opened again': { about: 'window', is: 'opened again', tab, what: 'page', stuckOn: 'print', address: url },
+    'window: opened again': { about: 'window', is: 'opened again', tab, address: url, trouble: x },
     'window: no full screen': { about: 'window', is: 'no full screen', tab },
-    'window: no input': { about: 'window', is: 'no input', tab, why: 'no way back', address: url },
+    'window: no input': { about: 'window', is: 'no input', tab, address: url },
     'file: not whole': {
       about: 'file',
       is: 'not whole',
@@ -243,7 +244,7 @@ const each = (x: string): Record<Kind<Fact>, Fact> => {
       why: { is: 'broke off', error: x },
     },
     'file: unknown': { about: 'file', is: 'unknown', tab, url },
-    'file: not started': { about: 'file', is: 'not started', tab, urls: [url, `data:,${x}`], vivaldi: true },
+    'file: not started': { about: 'file', is: 'not started', tab, urls: [url, `data:,${x}`] },
     'file: not given': { about: 'file', is: 'not given', tab, name: x, path: `/home/me/Downloads/${x}` },
     'login: filled in': {
       about: 'login',
@@ -397,6 +398,25 @@ test('a question of a page that nobody could read is told as such, and not as an
   );
 });
 
+test('a stalled popup is distinct from a known question, and its replacement can fail to load', () => {
+  const opened = (trouble?: string) =>
+    lines({ about: 'window', is: 'opened again', tab, address: 'https://a.example/', trouble }).join();
+  assert.match(opened(), /opened again in mac\/chrome:812.*may have happened twice/);
+  assert.doesNotMatch(opened(), /question|Cancel/);
+  assert.match(opened('net::ERR_FAILED'), /failed with "net::ERR_FAILED"/);
+});
+
+test('an early file request says how to handle the next one and reports only a known Cancel', () => {
+  const early = (what: 'file' | 'save', refused: boolean) =>
+    lines({ about: 'window', is: 'early file request', tab, what, refused }).join();
+  assert.match(early('file', true), /got Cancel.*filechooser.*setFiles/);
+  assert.match(early('save', true), /got Cancel.*download.*give/);
+  assert.doesNotMatch(early('file', false), /Cancel|refused/);
+  const blocked = lines({ about: 'window', is: 'wants a file', tab, cannot: 'no click' }).join();
+  assert.match(blocked, /blocked the file chooser.*real click.*No file was selected.*setInputFiles.*filechooser/);
+  assert.doesNotMatch(blocked, /Cancel/);
+});
+
 test('a download that did not arrive whole says why, and what helps', () => {
   const url = 'https://a.example/report?id=1';
   const why = (why: Extract<FileFact, { is: 'not whole' }>['why']) =>
@@ -414,15 +434,11 @@ test('a download that did not arrive whole says why, and what helps', () => {
 });
 
 test('downloads that the browser never started are named', () => {
-  const asked = (urls: string[], vivaldi: boolean) =>
-    lines({ about: 'file', is: 'not started', tab, urls, vivaldi }).join();
-  const many = asked(['https://a.example/1', 'https://a.example/2'], false);
+  const asked = (urls: string[]) => lines({ about: 'file', is: 'not started', tab, urls }).join();
+  const many = asked(['https://a.example/1', 'https://a.example/2']);
   assert.match(many, /asked for 2 downloads .*: https:\/\/a\.example\/1, https:\/\/a\.example\/2\. It takes ten/);
-  assert.match(
-    asked(['https://a.example/1'], true),
-    /Vivaldi asks the person .*request\.get\("https:\/\/a\.example\/1"\)/,
-  );
-  assert.ok(asked([`data:text/plain,${'x'.repeat(5000)}`], false).length < 400, 'without the content of the file');
+  assert.match(asked(['https://a.example/1']), /asked for 1 download .*Start those again, one at a time/);
+  assert.ok(asked([`data:text/plain,${'x'.repeat(5000)}`]).length < 400, 'without the content of the file');
 });
 
 test('a path for the next script is one that JavaScript understands', () => {

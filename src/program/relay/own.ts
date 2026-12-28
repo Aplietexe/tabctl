@@ -1,4 +1,3 @@
-import { draws } from '../../page/drawing.ts';
 import { drawn } from '../../page/own-world/drawn.ts';
 import { HELP, PARTS } from '../../page/own-world/parts.ts';
 import type { Json, JsonObject } from '../../shared/channel.ts';
@@ -17,39 +16,24 @@ export interface Said {
  * page takes seconds on a computer that has just started a browser, and what it gets too early is lost without a word.
  */
 const FIRST_MS = 10_000;
-/** After so long without a drawing the page gets a push. More than once, because what it waits for can come late. */
-const PUSHES_MS = [1_000, 3_000, 7_000];
 
 let count = 0;
 
 export class Own {
   readonly #cdp: (method: string, params: JsonObject, child: Child) => Promise<JsonObject>;
-  readonly #push: () => Promise<void>;
   /** Of the world and of the function through which it speaks. A new one each time, so that old ones are not heard. */
   #name = '';
   #top: number | undefined;
-  #first: number | undefined;
   #document = Symbol();
   #undrawn: PromiseWithResolvers<void> | undefined;
-  #hasDrawn = false;
-  /** The page came while the tab was connected. Of one that was there before nobody knows whether it has drawn. */
-  #isNew = false;
   #awaited: PromiseWithResolvers<void> | undefined;
-  #pushes: readonly NodeJS.Timeout[] = [];
-  #pushed: Promise<void> = Promise.resolve();
   #acts = true;
   readonly #says = new Map<Child, Promise<JsonObject>>();
   /** Our worlds by session, each with its frame. The newest of a frame is the last, and those before are gone. */
   readonly #worlds = new Map<Child, Map<number, string>>();
-  /** That of the document which each frame shows now. */
-  readonly #newest = new Map<string, World>();
 
-  constructor(
-    cdp: (method: string, params: JsonObject, child: Child) => Promise<JsonObject>,
-    push: () => Promise<void>,
-  ) {
+  constructor(cdp: (method: string, params: JsonObject, child: Child) => Promise<JsonObject>) {
     this.#cdp = cdp;
-    this.#push = push;
   }
 
   /** Has to go out before anything lets the page of this session run. `acts`: see relay/use.ts. */
@@ -59,9 +43,7 @@ export class Own {
       this.#top = undefined;
       this.#says.clear();
       this.#worlds.clear();
-      this.#newest.clear();
-      this.#isNew = false;
-      this.#begin();
+      this.#undrawn ??= Promise.withResolvers();
     }
     const name = this.#name;
     this.#acts = acts;
@@ -136,15 +118,11 @@ export class Own {
     void this.#cdp('Page.createIsolatedWorld', { frameId: frame, worldName: name }, child)
       .then(({ executionContextId: contextId }) => {
         if (name !== this.#name || typeof contextId !== 'number') return;
-        if (isTop && document === this.#document) {
-          this.#top = contextId;
-          this.#first ??= contextId;
-        }
+        if (isTop && document === this.#document) this.#top = contextId;
         const all = [...(this.#worlds.get(child) ?? [])];
         // with a new page all of the one before are gone, and only its own can still have something to say
         const before = isTop ? all.filter(([, its]) => its === frame).slice(-1) : all;
         this.#worlds.set(child, new Map([...before, [contextId, frame]]));
-        this.#newest.set(frame, { session: child, world: contextId });
         // By the number of the world. By its name the browser does this once, and again only after it was told to forget
         // it. What any document of the tab says in between is lost without a word.
         this.#send(child, 'Runtime.addBinding', { name, executionContextId: contextId });
@@ -167,14 +145,8 @@ export class Own {
     const { executionContextId } = params;
     if (typeof executionContextId !== 'number') return undefined;
     if (what === 'drawn' && child === null && executionContextId === this.#top) {
-      this.#hasDrawn = true;
-      this.#pushes.forEach(clearTimeout);
-      // It can draw in the middle of a push. There it is in the window of the person, and a click takes their keyboard.
-      void this.#pushed.then(() => {
-        if (!this.#hasDrawn) return;
-        this.#undrawn?.resolve();
-        this.#undrawn = undefined;
-      });
+      this.#undrawn?.resolve();
+      this.#undrawn = undefined;
     }
     return { what, more, from: { session: child, world: executionContextId } };
   }
@@ -190,42 +162,14 @@ export class Own {
     return { frame, isThere: [...all].findLast(([, its]) => its === frame)?.[0] === world };
   }
 
-  in = (frame: string): World | undefined => this.#newest.get(frame);
-
   get top(): World | undefined {
     return this.#top === undefined ? undefined : { session: null, world: this.#top };
   }
 
-  /** That of its listeners. Those of the later ones come after the page's own. */
-  get first(): World | undefined {
-    return this.#first === undefined ? undefined : { session: null, world: this.#first };
-  }
-
   startOver(): void {
     this.#top = undefined;
-    this.#first = undefined;
     this.#document = Symbol();
-    this.#isNew = true;
-    this.#begin();
-  }
-
-  #begin(): void {
     this.#undrawn ??= Promise.withResolvers();
-    this.#hasDrawn = false;
-    this.#pushes.forEach(clearTimeout);
-    const push = (): void => {
-      // Until the page can tell us it has drawn, a slow connection looks like a page that needs a push.
-      if (this.#top !== undefined) this.#pushed = this.#push();
-    };
-    this.#pushes = PUSHES_MS.map((ms) => setTimeout(push, ms).unref());
-  }
-
-  get hasDrawn(): boolean {
-    return this.#hasDrawn;
-  }
-
-  get neverDrew(): boolean {
-    return this.#isNew && !this.#hasDrawn;
   }
 
   /** Until the page has begun to draw. Undefined if it has. All that waits goes on in the order it came. */
@@ -235,15 +179,5 @@ export class Own {
       setTimeout(this.#undrawn.resolve, FIRST_MS).unref();
     }
     return this.#undrawn?.promise;
-  }
-
-  draws = (ms: number): Promise<boolean | undefined> => this.#ask(`(${String(draws)})(${ms})`);
-
-  async #ask(expression: string): Promise<boolean | undefined> {
-    if (this.#top === undefined) return undefined;
-    const params = { contextId: this.#top, expression, awaitPromise: true, returnByValue: true };
-    const { result } = await this.#cdp('Runtime.evaluate', params, null).catch(() => ({ result: null }));
-    const value = typeof result === 'object' && result !== null && 'value' in result ? result.value : undefined;
-    return typeof value === 'boolean' ? value : undefined;
   }
 }

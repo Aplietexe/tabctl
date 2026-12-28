@@ -1,4 +1,4 @@
-Use the person's real browsers, where they are already signed in, with a Playwright script. It runs next to the browser in hidden tabs, so the person keeps working. You can do anything on a page that they could.
+Use the person's signed-in Chrome profiles with a Playwright script. It runs next to the browser in hidden tabs, so the person keeps working. You can do anything on a page that they could.
 
 `code` is the body of an async function. You get what it returns, so act, check and return in one script. Example, for a page you do not know yet:
 const p = await open('https://example.com'); return look(p)

@@ -156,8 +156,7 @@ test('it comes over a frame and leaves it: page and frame hear the same as by ha
       await page.mouse.up();
     },
   });
-  // On a Mac the page around hears the release by hand, in Vivaldi both do. Not known: whether a real mouse does that too,
-  // or only one that a program moves.
+  // On a Mac the page around the frame hears the release by hand.
   const isMac = process.platform === 'darwin';
   if (!isMac) assert.match(byHand.join('\n'), /let go beside it, the frame: .*mouseup.*click/);
   const compared = (all: string[]): string[] => withoutLeaving(all.slice(0, isMac ? -4 : -2));
@@ -216,7 +215,6 @@ test(
   },
 );
 
-// Vivaldi gives up to a third of the events to the page around the frame then, and says nothing of it.
 test('other tabs open and close meanwhile: each click in a frame arrives there', LIMIT, async () => {
   const name = here.name();
   const page = await here.agent.open(here.site.url(`observe.html?page=${name}`));

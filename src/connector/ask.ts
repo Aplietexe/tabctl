@@ -51,7 +51,7 @@ const pending = object<
  * have another tool for browsers take that one.
  */
 export const instructions = (): string =>
-  "For web pages: the person's own signed-in Chrome or Vivaldi, with open tabs, forms, files and localhost.";
+  "For web pages: the person's own signed-in Chrome, with open tabs, forms, files and localhost.";
 
 export async function tool(): Promise<object> {
   const guide = await readFile(new URL('guide.txt', import.meta.url), 'utf8');

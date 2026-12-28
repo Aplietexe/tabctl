@@ -10,7 +10,7 @@ import type { Early, Tab, Tabs } from './tabs.ts';
 const PATIENCE = 10 * SECOND;
 /** After this without use the connection goes, and with it Chrome's "being debugged" bar. */
 const LET_GO = MINUTE;
-/** Connecting takes milliseconds. Some tabs never answer, such as one that Vivaldi put to sleep. */
+/** Connecting takes milliseconds. A sleeping tab may never answer. */
 export const CONNECT = 15 * SECOND;
 /** A window that a page opened and that says nothing, mostly because it asked something before we were there. Shorter
  *  than the 10 s that a click has: the page that opened it may stand still too. */

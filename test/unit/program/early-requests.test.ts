@@ -37,14 +37,15 @@ test('Playwright gets what a window sent once it knows the page, in order and wi
 async function opening(late = false) {
   const played = browser();
   const { channel, heard, say, settled } = played;
-  // In Chrome it would first look for a box of the browser in the window.
-  const hello = { profile: 'p', vivaldi: true, userAgent: 'u', extension: 'e', version: '0', front: true };
   const reported: string[] = [];
-  const relay = new Relay(channel, hello, ({ on }) => void reported.push(on), new Front(channel, hello, {}));
-  const announce = () =>
+  const relay = new Relay(channel, 'u', ({ on }) => void reported.push(on), new Front(channel, {}));
+  const announce = async () => {
     say({ event: 1, is: { on: 'popup', tab: WINDOW, opener: 6, url: 'https://a.example/', attached: true } });
-  if (!late) announce();
-  await settled();
+    await settled();
+    const probe = heard.find((one) => 'op' in one && one.give['method'] === 'Performance.getMetrics');
+    if (probe && 'id' in probe) say({ reply: probe.id, result: {} });
+  };
+  if (!late) await announce();
   const connecting = relay.openTab(WINDOW, 'agents');
   const attach = await until('the request to connect', () => heard.find((one) => 'op' in one && one.op === 'attach'));
   const connected = async () => {
@@ -95,7 +96,7 @@ test('a window found by number before its announcement delivers replies once Pla
     const { relay, say, settled, connected, reported, announce } = await opening(true);
     await connected();
     if (known) relay.known(WINDOW);
-    announce();
+    await announce();
     say({ event: 2, is: { on: 'came', tab: WINDOW, method: 'POST', url: 'https://a.example/save', at: 1 } });
     await settled();
     if (!known) {
@@ -108,7 +109,7 @@ test('a window found by number before its announcement delivers replies once Pla
   }
 });
 
-test('Vivaldi closes a silent popup without navigating away first', async () => {
+test('closing a popup while it connects does not navigate its page', async () => {
   const { relay, heard, say, connected } = await opening();
   await connected();
   const closing = relay.closeTab(WINDOW);

@@ -5,8 +5,7 @@ import path from 'node:path';
 import { run } from 'node:test';
 import { inspect, parseArgs } from 'node:util';
 
-const KINDS = ['chrome', 'vivaldi'];
-const USAGE = `[chrome] [vivaldi] [part of a file's name …]
+const USAGE = `[chrome] [part of a file's name …]
   --name <pattern>   only the checks whose names fit it
   --times <number>   each file so many times
   --slow <number>    with late messages, as on a busy computer. The number decides which, and each time adds one to it
@@ -15,7 +14,6 @@ const USAGE = `[chrome] [vivaldi] [part of a file's name …]
 const FILE_MS = 25 * 60_000;
 
 interface Round {
-  readonly kind: string;
   readonly file: string;
   readonly number: number;
 }
@@ -36,8 +34,7 @@ function asked(folder: string) {
     if (!Number.isInteger(given) || given < 0) throw Error(`--${key} takes a number.\n${USAGE}`);
     return given;
   };
-  const parts = positionals.filter((word) => !KINDS.includes(word));
-  const kinds = positionals.filter((word) => KINDS.includes(word));
+  const parts = positionals[0] === 'chrome' ? positionals.slice(1) : positionals;
   const all = readdirSync(folder).filter((file) => file.endsWith('.test.ts'));
   const unknown = parts.filter((part) => !all.some((file) => file.includes(part)));
   if (unknown.length) throw Error(`No file has such a name: ${unknown.join(', ')}. There is: ${all.join(', ')}`);
@@ -45,10 +42,8 @@ function asked(folder: string) {
   // Only Linux gives each browser a screen, a mouse and a keyboard of its own. A busy one takes a processor and a half.
   const together = process.platform === 'linux' ? Math.max(1, Math.floor(availableParallelism() / 1.5)) : 1;
   return {
-    rounds: (kinds.length ? kinds : KINDS).flatMap((kind) =>
-      Array.from({ length: number('times', 1) }, (_, i) => i + 1).flatMap((n) =>
-        files.map((file): Round => ({ kind, file: path.join(folder, file), number: n })),
-      ),
+    rounds: Array.from({ length: number('times', 1) }, (_, i) => i + 1).flatMap((n) =>
+      files.map((file): Round => ({ file: path.join(folder, file), number: n })),
     ),
     name: values.name || undefined,
     slow: values.slow ? number('slow', 0) : undefined,
@@ -56,11 +51,7 @@ function asked(folder: string) {
   };
 }
 
-async function runOne(
-  { kind, file, number }: Round,
-  name?: string,
-  slow?: number,
-): Promise<Outcome & { said: string }> {
+async function runOne({ file, number }: Round, name?: string, slow?: number): Promise<Outcome & { said: string }> {
   const failed: { name: string; why: unknown }[] = [];
   let count = 0;
   let skipped = 0;
@@ -71,7 +62,6 @@ async function runOne(
     execArgv: ['--test-force-exit'],
     env: {
       ...process.env,
-      TABCTL_TEST_BROWSER: kind,
       TABCTL_TEST_ROUND: String(number),
       ...(slow !== undefined && { TABCTL_TEST_SLOW: String(slow + number - 1) }),
     },
@@ -106,7 +96,7 @@ export async function runFiles(folder: string): Promise<void> {
       const { count: own, skipped, failed, said } = await runOne(round, name, slow);
       if (own === 0 && skipped === 0 && failed.length === 0) continue;
       count += own;
-      const { kind, file, number } = round;
+      const { file, number } = round;
       const seed = slow === undefined ? '' : ` --slow ${slow + number - 1}`;
       const of = failed.length ? `${failed.length} failed` : `${own}`;
       const state = failed.length ? 'FAIL' : own ? 'ok  ' : 'skip';
@@ -117,10 +107,10 @@ export async function runFiles(folder: string): Promise<void> {
       for (const one of failed) {
         const why = inspect(one.why);
         console.log(`  ${one.name}\n    ${why.replaceAll('\n', '\n    ')}`);
-        const known = failures.get(`${kind}: ${one.name}`);
-        failures.set(`${kind}: ${one.name}`, { times: (known?.times ?? 0) + 1, why: why.split('\n')[0] ?? '' });
+        const known = failures.get(one.name);
+        failures.set(one.name, { times: (known?.times ?? 0) + 1, why: why.split('\n')[0] ?? '' });
       }
-      console.log(`${state} ${kind} ${path.basename(file)}${seed}: ${of}${omitted}, ${took}`);
+      console.log(`${state} chrome ${path.basename(file)}${seed}: ${of}${omitted}, ${took}`);
     }
   };
   await Promise.all(Array.from({ length: Math.min(together, rounds.length) }, work));

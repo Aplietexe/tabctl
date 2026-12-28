@@ -15,9 +15,9 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { BrowserKind } from '../../src/shared/names.ts';
 import { EXTENSION_ID, NATIVE_HOST } from '../../src/shared/extension-id.ts';
 import { type Host, startHost } from './channel-test-host.ts';
+import { findChrome } from './chrome.ts';
 import { type Display, startDisplay } from './display.ts';
 import { comesToFront } from './hands.ts';
 import { Outside, type Target, until } from './outside.ts';
@@ -27,26 +27,6 @@ import { pauseProcesses } from './slow.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '../..');
-
-const { LOCALAPPDATA = '', ProgramFiles = '' } = process.env;
-const PLACES: Readonly<Record<BrowserKind, Readonly<Record<string, readonly string[]>>>> = {
-  chrome: {
-    linux: ['/opt/google/chrome/chrome'],
-    darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
-    win32: [ProgramFiles, LOCALAPPDATA].map((place) => path.join(place, 'Google/Chrome/Application/chrome.exe')),
-  },
-  vivaldi: {
-    linux: ['/opt/vivaldi/vivaldi'],
-    darwin: ['/Applications/Vivaldi.app/Contents/MacOS/Vivaldi'],
-    win32: [LOCALAPPDATA, ProgramFiles].map((place) => path.join(place, 'Vivaldi/Application/vivaldi.exe')),
-  },
-};
-function find(kind: BrowserKind): string {
-  const places = PLACES[kind][process.platform] ?? [];
-  const found = places.find((place) => existsSync(place));
-  if (!found) throw Error(`${kind} is not installed here. Looked in: ${places.join(', ')}`);
-  return found;
-}
 
 async function freePort(): Promise<number> {
   const server = createServer();
@@ -71,24 +51,22 @@ function register(home: string, profile: string): void {
   const origin = `chrome-extension://${EXTENSION_ID}/`;
   const about = { name: NATIVE_HOST, description: 'tabctl test', path: script, type: 'stdio' };
   writeFileSync(manifest, JSON.stringify({ ...about, allowed_origins: [origin] }));
-  if (windows)
-    for (const name of ['Google\\Chrome', 'Vivaldi']) {
-      const key = `HKCU\\Software\\${name}\\NativeMessagingHosts\\${NATIVE_HOST}`;
-      execFileSync('reg', ['add', key, '/ve', '/d', manifest, '/f']);
-    }
+  if (windows) {
+    const key = `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST}`;
+    execFileSync('reg', ['add', key, '/ve', '/d', manifest, '/f']);
+  }
 }
 
 const PREFERENCES = (downloads: string, asks: boolean) => ({
   profile: { name: 'Main' },
   extensions: { ui: { developer_mode: true } },
   download: { default_directory: downloads, prompt_for_download: asks },
-  vivaldi: { downloads: { start_automatically: !asks } },
 });
 
 export interface Options {
   /** What the person has open. */
   readonly url?: string;
-  /** The browser asks the person where to save each download. Vivaldi comes like that. */
+  /** The browser asks the person where to save each download. */
   readonly asks?: boolean;
   /** Pages of one site share a process, as they do when a person has many tabs. */
   readonly shares?: boolean;
@@ -98,14 +76,12 @@ export interface Options {
   readonly observe?: string;
 }
 
-/** Vivaldi stays when a test ends without closing it, and some of those take all memory. */
 const running = new Set<ChildProcess>();
 process.once('exit', () => {
   for (const browser of running) browser.kill('SIGKILL');
 });
 
 export class TestBrowser {
-  readonly kind: BrowserKind;
   /** `TABCTL_HOME` of this browser, with everything that belongs to it. */
   readonly home: string;
   readonly outside: Outside;
@@ -117,16 +93,7 @@ export class TestBrowser {
   readonly #shares: boolean;
   #process: ChildProcess | null = null;
 
-  private constructor(
-    kind: BrowserKind,
-    home: string,
-    host: Host,
-    display: Display,
-    port: number,
-    url: string,
-    shares: boolean,
-  ) {
-    this.kind = kind;
+  private constructor(home: string, host: Host, display: Display, port: number, url: string, shares: boolean) {
     this.home = home;
     this.host = host;
     this.display = display;
@@ -137,11 +104,14 @@ export class TestBrowser {
     this.#shares = shares;
   }
 
-  static async start(
-    kind: BrowserKind,
-    { url = 'about:blank', asks = false, shares = false, lateAtMost, observe }: Options = {},
-  ): Promise<TestBrowser> {
-    const home = mkdtempSync(path.join(process.env['RUNNER_TEMP'] ?? tmpdir(), `tabctl-${kind}-`));
+  static async start({
+    url = 'about:blank',
+    asks = false,
+    shares = false,
+    lateAtMost,
+    observe,
+  }: Options = {}): Promise<TestBrowser> {
+    const home = mkdtempSync(path.join(process.env['RUNNER_TEMP'] ?? tmpdir(), 'tabctl-chrome-'));
     const profile = path.join(home, 'profile');
     const downloads = path.join(home, 'downloads');
     for (const folder of [path.join(profile, 'Default'), downloads]) mkdirSync(folder, { recursive: true });
@@ -155,7 +125,7 @@ export class TestBrowser {
       appendFileSync(path.join(extension, background.service_worker), `\n;${observe}\n`);
     }
     const host = await startHost(path.join(home, 'gate.json'), path.join(home, 'gate.log'), lateAtMost);
-    const browser = new TestBrowser(kind, home, host, await startDisplay(), await freePort(), url, shares);
+    const browser = new TestBrowser(home, host, await startDisplay(), await freePort(), url, shares);
     try {
       await browser.launch();
     } catch (error) {
@@ -166,7 +136,7 @@ export class TestBrowser {
   }
 
   /** `again`: with the tabs from before, as after a restart of the computer. */
-  launch = (again = false): Promise<void> => comesToFront(this.kind, () => this.#launch(again));
+  launch = (again = false): Promise<void> => comesToFront(() => this.#launch(again));
 
   async #launch(again: boolean): Promise<void> {
     const others = path.join(HERE, 'other-extension');
@@ -185,21 +155,16 @@ export class TestBrowser {
       '--use-fake-device-for-media-stream',
       ...(again ? ['--restore-last-session'] : []),
       ...(this.#shares ? ['--process-per-site'] : []),
-      // Chrome takes extensions only over a pipe since 137
-      ...(this.kind === 'chrome'
-        ? // The pipe also makes pages see `navigator.webdriver`, which they do not in the person's browser.
-          [
-            '--remote-debugging-pipe',
-            '--enable-unsafe-extension-debugging',
-            '--disable-blink-features=AutomationControlled',
-          ]
-        : [`--load-extension=${this.extension},${others}`]),
-      ...(again ? [] : [this.kind === 'chrome' ? 'about:blank' : this.#url]),
+      // Since Chrome 137, extensions load over a pipe. It also makes navigator.webdriver visible to pages.
+      '--remote-debugging-pipe',
+      '--enable-unsafe-extension-debugging',
+      '--disable-blink-features=AutomationControlled',
+      ...(again ? [] : ['about:blank']),
     ];
     const log = openSync(path.join(this.home, 'browser.log'), 'a');
     const env = { ...process.env, ...this.display.env, TABCTL_HOME: this.home, TMPDIR: this.home };
-    const started = this.#pid;
-    const browser = spawn(find(this.kind), args, { stdio: ['ignore', log, log, 'pipe', 'pipe'], env });
+    const started = this.host.pid;
+    const browser = spawn(findChrome(), args, { stdio: ['ignore', log, log, 'pipe', 'pipe'], env });
     this.#process = browser;
     running.add(browser);
     browser.once('exit', (code, signal) => {
@@ -209,22 +174,17 @@ export class TestBrowser {
       if (this.#process === browser) note('browser', `has ended by itself: ${why}`);
     });
     const { Browser } = await until('the browser answers', () => this.outside.version(), 30_000);
-    // Vivaldi updates itself while it runs, and the next start is another version.
-    console.log(`${this.kind} on ${Browser}`);
+    console.log(Browser);
     if (SLOW !== undefined && browser.pid) pauseProcesses(browser.pid, SLOW);
     // Chrome forgets extensions that came over the pipe when it ends. What they had saved stays.
-    if (this.kind === 'chrome') for (const folder of [this.extension, others]) await this.#load(folder);
-    if (this.kind === 'chrome' && !again) {
+    for (const folder of [this.extension, others]) await this.#load(folder);
+    if (!again) {
       // Only now: while an extension is loaded, Chrome loses what a page is just asking for.
       const front = await this.outside.session(({ type, url }) => type === 'page' && url === 'about:blank');
       await front.send('Page.navigate', { url: this.#url });
       front.close();
     }
     await until('the extension starts the program', () => this.host.pid !== started, 30_000);
-  }
-
-  get #pid(): number {
-    return this.host.pid;
   }
 
   #load(folder: string): Promise<void> {
@@ -260,10 +220,9 @@ export class TestBrowser {
     const worker = await this.worker();
     const id = await worker.run("chrome.tabs.create({ url: 'chrome://extensions' }).then((tab) => tab.id)");
     try {
-      // In Vivaldi a tab that is connected to before it has its first page stays dead.
       const ready = `chrome.tabs.get(${String(id)}).then(({ status, url }) => status === 'complete' && url !== '')`;
       await until('the page has loaded', async () => (await worker.run(ready)) === true, 20_000);
-      const isIt = ({ type, url }: Target) => type === 'page' && /^\w+:\/\/extensions/.test(url);
+      const isIt = ({ type, url }: Target) => type === 'page' && url === 'chrome://extensions/';
       const page = await until('the page of extensions', () => this.outside.session(isIt), 2_000);
       const on = await page.run(
         `chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })
@@ -272,10 +231,7 @@ export class TestBrowser {
       page.close();
       return on === true;
     } finally {
-      // Also the tab of a try before this one, on a computer that was too slow for it. It has no address until it has its
-      // page.
-      const those = `all.filter(({ id, url }) => id === ${String(id)} || /^\\w+:\\/\\/extensions/.test(url)).map(({ id }) => id)`;
-      await worker.run(`chrome.tabs.query({}).then((all) => chrome.tabs.remove(${those})).then(() => 0)`);
+      await worker.run(`chrome.tabs.remove(${String(id)}).then(() => 0)`);
       worker.close();
     }
   }
@@ -290,7 +246,6 @@ export class TestBrowser {
     const timer = setTimeout(() => process.kill('SIGKILL'), 15_000);
     if (how === 'killed') process.kill('SIGKILL');
     else
-      // Vivaldi on Windows can close the connection before it answers. The process tells us how it ended.
       void this.outside.browser().then(
         (browser) => browser.send('Browser.close').catch(() => {}),
         () => process.kill(),
@@ -311,15 +266,12 @@ export class TestBrowser {
 
   /** What helps when it fails. */
   errors(): string {
-    return (
-      ['gate.err', 'browser.log']
-        .map((name) => path.join(this.home, name))
-        .filter((file) => existsSync(file))
-        .flatMap((file) => readFileSync(file, 'utf8').split('\n').slice(-200))
-        // the browser's own troubles on a machine without a desktop, and those of Vivaldi's interface
-        .filter((line) => line && !/dbus|ERROR:CONSOLE|^ +at |gcm|gpu|vaapi/i.test(line))
-        .slice(-20)
-        .join('\n')
-    );
+    return ['gate.err', 'browser.log']
+      .map((name) => path.join(this.home, name))
+      .filter((file) => existsSync(file))
+      .flatMap((file) => readFileSync(file, 'utf8').split('\n').slice(-200))
+      .filter((line) => line && !/dbus|gcm|gpu|vaapi/i.test(line))
+      .slice(-20)
+      .join('\n');
   }
 }

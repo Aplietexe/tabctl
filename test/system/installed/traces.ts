@@ -45,23 +45,20 @@ export function putBack(files: Readonly<Record<string, string>>): void {
   for (const [file, text] of Object.entries(files)) writeFileSync(path.join(homedir(), file), text);
 }
 
-/** The keys in which Windows keeps who may be started by which browser. Elsewhere it is a file in the browser's folder. */
-const KEYS = ['Google\\Chrome', 'Vivaldi'].map((name) => `HKCU\\Software\\${name}\\NativeMessagingHosts`);
+const KEY = 'HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts';
 
 /** What a check that was stopped has left. */
 export async function clean(): Promise<void> {
   rmSync(path.join(homedir(), '.tabctl'), { recursive: true, force: true, maxRetries: 10 });
   if (!isWindows) return;
-  for (const key of KEYS) {
-    await run('reg.exe', ['delete', `${key}\\${NATIVE_HOST}`, '/f']);
-    if ((await run('reg.exe', ['query', key, '/s'])).text.trim() === '') await run('reg.exe', ['delete', key, '/f']);
-  }
+  await run('reg.exe', ['delete', `${KEY}\\${NATIVE_HOST}`, '/f']);
+  if ((await run('reg.exe', ['query', KEY, '/s'])).text.trim() === '') await run('reg.exe', ['delete', KEY, '/f']);
 }
 
 export async function registered(): Promise<string> {
   if (!isWindows) return '';
-  const all = await Promise.all(KEYS.map((key) => run('reg.exe', ['query', key, '/s'])));
-  return all.map(({ text, code }) => (code ? 'no such key' : text.trim())).join('\n');
+  const { text, code } = await run('reg.exe', ['query', KEY, '/s']);
+  return code ? 'no such key' : text.trim();
 }
 
 export interface Process {

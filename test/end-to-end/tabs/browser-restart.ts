@@ -10,7 +10,7 @@ import { reply } from '../support/site/server.ts';
 import { sleep, until } from '../support/wait.ts';
 import { numberOf } from '../support/witness.ts';
 
-const names = (r: Said) => [...r.told.matchAll(/[\w.-]+\/(?:chrome|vivaldi)(?:\/[^\s:"\]]+)?:\d+/g)].map(([x]) => x);
+const names = (r: Said) => [...r.told.matchAll(/[\w.-]+\/chrome(?:\/[^\s:"\]]+)?:\d+/g)].map(([x]) => x);
 
 /** Browsers write their tabs down in order, some seconds late. What is not there when they are killed, they cannot bring back. */
 const hasWrittenDown = (t: Test, last: string): Promise<unknown> =>
@@ -44,7 +44,7 @@ async function through(t: Test, kill: boolean): Promise<void> {
   await until('the file and the second part', () => t.told('ready').length > 0);
   const list = await t.ask({ job: 'list' });
   const job =
-    [...list.text.matchAll(/([\w.-]+\/\w+(?:\/[^\s"':]+)?\/job-\w+)[^\n]*runn/gi)].map((m) => m[1] ?? '')[0] ?? '';
+    [...list.text.matchAll(/([\w.-]+\/chrome(?:\/[^\s"':]+)?\/job-\w+)[^\n]*runn/gi)].map((m) => m[1] ?? '')[0] ?? '';
   t.is(job !== '', 'the job runs', list.text);
   if (kill) {
     await hasWrittenDown(t, last);
@@ -130,7 +130,7 @@ async function sameNumbers(t: Test): Promise<void> {
     const address = t.page('/state', { n });
     old.push({ tab: (await t.run(`await page.goto(${js(address)}); return 'left open'`)).tab, page: address });
   }
-  // It skips 50, and Vivaldi needs some for its own pages.
+  // Chrome skips 50 numbers after a restart. Leave room for the windows and tabs it restores.
   await killedAndCountsFrom(t, Math.min(...old.map(({ tab }) => numberOf(tab))) - 130);
   await t.bench.startBrowser();
   const numbers = async () => new Set((await t.witness.tabs()).map(({ id }) => id));

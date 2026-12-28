@@ -1,10 +1,8 @@
 import type { BrowserTab } from '../src/shared/channel.ts';
 import type { TabId } from '../src/shared/names.ts';
-import { complete } from './complete.ts';
 import { isUsed, tellOpening } from './debug.ts';
 import { tell } from './port.ts';
-import { isWaiting, take } from './waiting.ts';
-import { agentsWindow, isOurPage, laidOut } from './windows.ts';
+import { agentsWindow, isOurPage, openAgentsWindow } from './windows.ts';
 
 const seen = (tab: chrome.tabs.Tab, agents: number | undefined): BrowserTab => ({
   id: (tab.id ?? chrome.tabs.TAB_ID_NONE) as TabId,
@@ -20,22 +18,42 @@ const seen = (tab: chrome.tabs.Tab, agents: number | undefined): BrowserTab => (
 export async function all(): Promise<BrowserTab[]> {
   const agents = await agentsWindow();
   const tabs = await chrome.tabs.query({});
-  return tabs.filter((tab) => !isOurPage(tab) && !isWaiting(tab)).map((tab) => seen(tab, agents));
+  return tabs.filter((tab) => !isOurPage(tab)).map((tab) => seen(tab, agents));
 }
 
 export async function create(): Promise<{ tab: TabId }> {
-  const tab = await take();
-  await complete(tab);
+  const windowId = await openAgentsWindow();
+  const { id, status } = await chrome.tabs.create({ url: 'about:blank', windowId, active: false });
+  if (id === undefined) throw Error('The browser did not open a tab.');
+  if (status !== 'complete') await complete(id);
   // The browser unloads unused tabs to save memory, and what was typed there would vanish.
-  const made = await chrome.tabs.update(tab, { autoDiscardable: false });
-  // Vivaldi can finish loading a moved tab while its size is still 0 by 0.
-  if (!made?.width || !made.height) await laidOut(tab);
-  return { tab: tab as TabId };
+  await chrome.tabs.update(id, { autoDiscardable: false });
+  return { tab: id as TabId };
+}
+
+async function complete(tab: number): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const updated = (id: number, change: { status?: string | undefined }) => {
+    if (id === tab && change.status === 'complete') resolve();
+  };
+  const removed = (id: number) => {
+    if (id === tab) reject(Error(`No tab with id: ${tab}.`));
+  };
+  chrome.tabs.onUpdated.addListener(updated);
+  chrome.tabs.onRemoved.addListener(removed);
+  try {
+    // The tab may have loaded between creation and registering the listeners.
+    void chrome.tabs.get(tab).then((now) => updated(tab, now), reject);
+    await promise;
+  } finally {
+    chrome.tabs.onUpdated.removeListener(updated);
+    chrome.tabs.onRemoved.removeListener(removed);
+  }
 }
 
 async function appeared(tab: chrome.tabs.Tab): Promise<void> {
   const agents = await agentsWindow();
-  if (tab.id === undefined || isOurPage(tab) || isWaiting(tab) || isUsed(tab.id)) return;
+  if (tab.id === undefined || isOurPage(tab) || isUsed(tab.id)) return;
   tell({
     on: 'appeared',
     tab: tab.id as TabId,

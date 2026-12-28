@@ -1,4 +1,3 @@
-export type BrowserKind = 'chrome' | 'vivaldi';
 /**
  * The browser's own number of a tab. It counts on after a restart, but a browser that was killed right after its start
  * can give the same numbers again. So what is kept about one also says in which run of the browser that was.
@@ -9,6 +8,6 @@ export type ProfileId = string & { readonly __profile: never };
 
 export interface Place {
   readonly machine?: string;
-  readonly browser?: BrowserKind;
+  readonly browser?: 'chrome';
   readonly profile?: string;
 }

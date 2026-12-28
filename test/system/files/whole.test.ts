@@ -4,7 +4,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { until } from '../../harness/outside.ts';
-import { IS_SLOW } from '../../harness/patience.ts';
 import { hashOf } from './server.ts';
 import { completeIn, download, LIMIT, oneWorld, read } from './start.ts';
 
@@ -110,18 +109,13 @@ test('a script downloads through the browser itself, and gives the file by its p
   assert.equal(read(await here.files.give(script, filename)).length, 80_000);
 });
 
-test('from an address without https: it arrives, or the script hears why not', LIMIT, async () => {
+test('a download from an address without https arrives whole', LIMIT, async () => {
   const script = here.script();
   const page = await script.open(here.name());
-  const plain = here.server.url('/same', 'plain.test');
-  const [made] = await Promise.all([
-    page.waitForEvent('download', { timeout: IS_SLOW ? 20_000 : 3_000 }).catch(() => undefined),
-    page.goto(here.server.url('/page?page=plain', 'plain.test')).then(() => page.click('#same')),
-  ]);
-  if (made) assert.match(read(await here.files.give(script, made)), /^file \d+ for plain$/);
+  await page.goto(here.server.url('/page?page=plain', 'plain.test'));
+  const made = await download(page, '#same');
+  assert.match(read(await here.files.give(script, made)), /^file \d+ for plain$/);
   await here.files.over(script);
-  if (!made)
-    assert.match(script.said(), new RegExp(`had not started when your script ended: ${plain}\\. Vivaldi asks`));
 });
 
 const DISK = { ...LIMIT, skip: !canMount() && 'Only a Linux where sudo asks nothing can put a small disk there.' };

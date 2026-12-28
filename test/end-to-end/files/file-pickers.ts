@@ -34,8 +34,18 @@ const chosen = (id: string, file: string) =>
 
 export const filePickers = set('file-pickers', {
   options: { atOnce: 4 },
-  pages: { '/pick': PICK },
+  pages: {
+    '/pick': PICK,
+    '/early': page('Early', `${PICK.body}<script>document.getElementById('a-file').click()</script>`),
+  },
   checks: [
+    check('a file request before a click is reported and can be tried again', async (t) => {
+      const first = await t.run(`await page.goto(${js(t.page('/early'))})`);
+      t.has(first.told, /blocked the file chooser.*No file was selected.*filechooser.*page\.click/, 'how to try again');
+      t.is(t.told('got').length === 0, 'nothing went to the page', first.text);
+      const next = await t.run(chosen('old', path.join(folder(t), 'one.txt')), { tab: first.tab });
+      t.is((await t.heard('got')) && t.told('got')[0]?.data === 'one.txt: content one', 'the page got it', next.text);
+    }),
     ...(['old', 'open'] as const).map((id) =>
       check(`a file chosen in a window of the ${id === 'old' ? 'usual' : 'newer'} kind`, async (t) => {
         const r = await t.run(

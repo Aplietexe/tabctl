@@ -32,7 +32,12 @@ export function openWindows(around: Around, { saved }: Pick<Files, 'saved'>): Wi
       const permission = PERMISSIONS.find((name) => name === what);
       if (permission) tell(tab, { is: 'permission', permission });
       if (what === 'full screen') tell(tab, { is: 'no full screen' });
-      if (what === 'file' || what === 'save') pickers.get(tab)?.refused(what);
+      if (what === 'file without a click') tell(tab, { is: 'wants a file', cannot: 'no click' });
+      if (what === 'file' || what === 'save') {
+        const picker = pickers.get(tab);
+        if (picker) picker.refused(what);
+        else tell(tab, { is: 'early file request', what, refused });
+      }
       if (isForPerson(what)) tell(tab, { is: 'only a person', asks: what, ...(refused ? {} : { waits: true }) });
     }
     if (event.on === 'toApp') {
@@ -50,16 +55,14 @@ export function openWindows(around: Around, { saved }: Pick<Files, 'saved'>): Wi
       pickers.delete(event.tab);
     }
   });
-  browser.onCdp(({ tab, session, method, params }) => {
-    if (method === 'Page.windowOpen' && params['url'] === 'about:blank') prints.opening(tab, session);
+  browser.onCdp(({ tab, method, params }) => {
     if (method !== 'Page.fileChooserOpened') return;
+    const picker = pickers.get(tab);
+    if (!picker) return tell(tab, { is: 'early file request', what: 'file', refused: false });
     // It fails when the tab closes.
-    void pickers
-      .get(tab)
-      ?.asked('backendNodeId' in params)
-      .catch(() => {});
+    void picker.asked('backendNodeId' in params).catch(() => {});
   });
-  // Leaving the page can close the preview before the copy is ready and bring Vivaldi to the front.
+  // Leaving the page can close the preview before the copy is ready.
   browser.beforeEach((tab, method) =>
     /^(goto|reload|goBack|goForward|close)$/.test(method)
       ? prints.pending(tab).then(() => returning.get(tab))

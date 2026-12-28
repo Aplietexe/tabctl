@@ -84,7 +84,7 @@ test(
           end = performance.now() - start;
         });
         const over = seen.flatMap(({ app: now, at }, index) =>
-          (process.platform === 'darwin' ? now !== persons : /vivaldi|chrome/i.test(now))
+          (process.platform === 'darwin' ? now !== persons : /chrome/i.test(now))
             ? [Math.round((seen[index + 1]?.at ?? end) - at)]
             : [],
         );

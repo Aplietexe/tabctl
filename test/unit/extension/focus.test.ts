@@ -17,16 +17,16 @@ let behind: readonly number[] = [];
 let ours: number | undefined;
 /** It answers nothing. */
 let isStill = false;
-let previews: Promise<{ id: string; url: string }[]> = Promise.resolve([]);
 
 function answer(name: string, [first]: readonly unknown[]): unknown {
   if (name === 'runtime.getURL') return `chrome-extension://tabctl/${String(first)}`;
   if (name === 'windows.update') brought.push(first);
-  if (name === 'debugger.getTargets') return previews;
+  if (name === 'runtime.connectNative') return api('port');
+  if (name === 'port.postMessage' && (first as { is: { on: string } }).is.on === 'front') here++;
   if (name === 'windows.getAll') {
     if (isStill) return new Promise(() => {});
     const all = [...behind, ...(inFront === undefined ? [] : [inFront])];
-    return Promise.resolve(all.map((id) => ({ id, focused: id === inFront, vivExtData: '' })));
+    return Promise.resolve(all.map((id) => ({ id, focused: id === inFront })));
   }
   if (name === 'tabs.query') return Promise.resolve(ours === undefined ? [] : [{ windowId: ours }]);
   return Promise.resolve(undefined);
@@ -44,9 +44,7 @@ Object.assign(globalThis, { chrome: api() });
 
 interface Focus {
   listen(): void;
-  makingIn<T>(window: number, make: () => Promise<T>): Promise<T>;
   markAgents(window: number): void;
-  onPerson(listener: () => void): void;
   onFocus(listener: (window: number, at: number) => void): void;
   takeBack(moment: number): Promise<void>;
   pressing<T>(tab: number, press: { type?: unknown }, run: () => Promise<T>): Promise<T>;
@@ -54,8 +52,8 @@ interface Focus {
 // By name: the compiler knows the browser's functions only in the extension.
 const its = <T>(file: string): Promise<T> => import(new URL(`../../../extension/${file}`, import.meta.url).href);
 const focus = await its<Focus>('focus.ts');
-const prints = await its<{ hearsPrint(method: string): void }>('prints.ts');
-const windows = await its<{ listen(): void; isVivaldi(): Promise<boolean> }>('windows.ts');
+const windows = await its<{ listen(): void }>('windows.ts');
+const port = await its<{ connect(): void }>('port.ts');
 
 const settle = (): Promise<void> => new Promise((next) => setImmediate(next));
 function happens(name: string, what: unknown): void {
@@ -80,12 +78,11 @@ let here = 0;
 mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
 windows.listen();
 focus.listen();
-focus.onPerson(() => here++);
+port.connect();
 await settle();
 
 const [LEFT, RIGHT, AGENTS] = [1, 2, 3];
 beforeEach(async () => {
-  previews = Promise.resolve([]);
   await pass(60_000);
   await comes(LEFT);
   await pass(60_000);
@@ -201,66 +198,19 @@ test('focus from a popup waits for the browser, but a later visit is the personâ
   assert.equal(here, 1);
 });
 
-/** A tab is made in this window. Gives what ends that. */
-function making(window: number): () => Promise<void> {
-  const made = Promise.withResolvers<void>();
-  void focus.makingIn(window, () => made.promise);
-  return async () => {
-    made.resolve();
-    await settle();
-  };
-}
-
-for (const [when, ends] of [
-  ['while', false],
-  ['right after', true],
-] as const)
-  test(`who goes to another window stays there, when the one they were in comes to the front ${when} a slow browser makes a tab there`, async () => {
-    const end = making(LEFT);
-    await comes(RIGHT);
-    assert.deepEqual([brought, here], [[], 1]);
-    await pass(5_000);
-    if (ends) {
-      await end();
-      await pass(60);
-    }
-    await comes(LEFT);
-    assert.deepEqual([brought, here], [[RIGHT], 1]);
-    await end();
-  });
-
-test('who comes back after the tab brought the window to the front once is not sent away again', async () => {
-  const end = making(LEFT);
-  await comes(RIGHT);
-  await end();
-  await comes(LEFT);
-  await comes(RIGHT);
-  await pass(100);
-  brought.length = 0;
-  await comes(LEFT);
-  await pass(5_000);
-  assert.deepEqual([brought, here], [[], 2]);
-});
-
-test('nor is who comes back later, when the tab brought nothing to the front', async () => {
-  const end = making(LEFT);
-  await comes(RIGHT);
-  await end();
-  await pass(600);
-  await comes(LEFT);
-  assert.deepEqual([brought, here], [[], 2]);
-});
-
-test('a browser that stands still brings it later', async () => {
-  const end = making(LEFT);
-  await comes(RIGHT);
-  await end();
+test('when Chrome stops answering, a popup can bring its window to the front later', async () => {
+  focus.markAgents(AGENTS);
+  await pass(4_000);
+  happens('tabs.onCreated', { id: 20, windowId: AGENTS, active: true });
   await pass(100);
   isStill = true;
   await pass(2_000);
   isStill = false;
+  await comes(AGENTS);
+  assert.deepEqual([brought, here], [[LEFT], 0]);
   await comes(LEFT);
-  assert.deepEqual([brought, here], [[RIGHT], 1]);
+  await comes(AGENTS);
+  assert.deepEqual([brought, here], [[LEFT], 1], 'a subsequent switch is the personâ€™s');
 });
 
 test('the front that is on its way back does not take the person out of the window they go to meanwhile', async () => {
@@ -271,14 +221,6 @@ test('the front that is on its way back does not take the person out of the wind
   assert.deepEqual(brought, [LEFT, RIGHT]);
 });
 
-test('who comes back to the window they were in is noticed, also while a tab is made there', async () => {
-  const end = making(LEFT);
-  await comes(NONE);
-  await comes(LEFT);
-  assert.deepEqual([brought, here], [[], 1]);
-  await end();
-});
-
 test('that the front was given back is not taken for the person', async () => {
   focus.markAgents(AGENTS);
   await comes(AGENTS);
@@ -287,78 +229,4 @@ test('that the front was given back is not taken for the person', async () => {
   await comes(NONE);
   await comes(LEFT);
   assert.equal(here, 1, 'the next time it is the person');
-});
-
-const preview = [{ id: 'a', url: 'chrome://print/' }];
-
-async function openVivaldi(): Promise<void> {
-  await windows.isVivaldi();
-  focus.markAgents(AGENTS);
-  await pass(4_000);
-  await comes(NONE);
-  await pass(300);
-}
-
-test('Vivaldi brings print preview to the front before the frame says it printed', async () => {
-  await openVivaldi();
-  previews = Promise.resolve(preview);
-  prints.hearsPrint('Page.documentOpened');
-  await pass(2_000);
-  await comes(NONE);
-  await pass(5);
-  await comes(AGENTS);
-  assert.deepEqual([brought, here], [[LEFT], 0]);
-});
-
-test('a late answer about print preview cannot undo another visit in the same millisecond', async () => {
-  await openVivaldi();
-  const first = Promise.withResolvers<typeof preview>();
-  previews = first.promise;
-  prints.hearsPrint('Page.documentOpened');
-  await comes(AGENTS);
-  await comes(RIGHT);
-  previews = Promise.resolve([]);
-  await comes(AGENTS);
-  first.resolve(preview);
-  await settle();
-  assert.deepEqual([brought, here], [[], 2]);
-});
-
-test('the person can switch windows while their own preview is open', async () => {
-  await openVivaldi();
-  previews = Promise.resolve(preview);
-  await comes(NONE);
-  await pass(300);
-  prints.hearsPrint('Page.documentOpened');
-  await comes(AGENTS);
-  assert.deepEqual([brought, here], [[], 1]);
-});
-
-test('a new preview takes focus even when the person already has one open', async () => {
-  await openVivaldi();
-  previews = Promise.resolve(preview);
-  await comes(NONE);
-  await pass(300);
-  previews = Promise.resolve([...preview, { id: 'b', url: 'chrome://print/' }]);
-  await comes(AGENTS);
-  assert.deepEqual([brought, here], [[LEFT], 0]);
-});
-
-test('closing an unrelated window during the lookup leaves the focus decision intact', async () => {
-  await openVivaldi();
-  const first = Promise.withResolvers<typeof preview>();
-  previews = first.promise;
-  prints.hearsPrint('Page.documentOpened');
-  await comes(AGENTS);
-  happens('windows.onRemoved', RIGHT);
-  first.resolve(preview);
-  await settle();
-  assert.deepEqual([brought, here], [[LEFT], 0]);
-});
-
-test('a visit counts even when the browser cannot list previews', async () => {
-  await openVivaldi();
-  previews = Promise.reject(Error('target closed'));
-  await comes(AGENTS);
-  assert.deepEqual([brought, here], [[], 1]);
 });

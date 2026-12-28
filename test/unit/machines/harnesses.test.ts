@@ -307,10 +307,10 @@ test(
   { skip: process.platform !== 'linux' && 'the place is that of Linux' },
   async () => {
     const file = full('.config/google-chrome/NativeMessagingHosts/dev.tabctl.program.json');
-    await register(['chrome']);
+    await register();
     const right = readFileSync(file, 'utf8');
     chmodSync(file, 0);
-    await register(['chrome']);
+    await register();
     assert.equal(readFileSync(file, 'utf8'), right);
     chmodSync(file, 0);
     assert.deepEqual(await unregister(), []);
@@ -319,21 +319,19 @@ test(
 );
 
 test(
-  'browsers are told of tabctl where they look at the time of setup, and it is undone there',
+  'Chrome finds tabctl where it looked at setup, and removal undoes it there',
   { skip: process.platform !== 'linux' && 'only on Linux a variable moves that place' },
   async () => {
-    const [chrome, vivaldi] = (['chrome', 'vivaldi'] as const).map((browser) => () => system.hostFile(browser, 'x'));
-    const name = 'dev.tabctl.program.json';
-    // Another program has its file in the folder of one of them.
     write({ 'desktop/google-chrome/NativeMessagingHosts/other.json': '{}' });
-    process.env['XDG_CONFIG_HOME'] = full('desktop');
-    const moved = [chrome, vivaldi].map((at) => path.join(path.dirname(at?.() ?? ''), name));
-    await register(['chrome', 'vivaldi']);
-    process.env['XDG_CONFIG_HOME'] = full('second');
-    await register(['vivaldi']);
+    const files: string[] = [];
+    for (const folder of ['desktop', 'second']) {
+      process.env['XDG_CONFIG_HOME'] = full(folder);
+      await register();
+      files.push(system.hostFile('dev.tabctl.program'));
+    }
     delete process.env['XDG_CONFIG_HOME'];
-    await register(['chrome']);
-    for (const file of [...moved, full(`second/vivaldi/NativeMessagingHosts/${name}`)])
+    await register();
+    for (const file of [...files, system.hostFile('dev.tabctl.program')])
       assert.equal(JSON.parse(readFileSync(file, 'utf8')).path, path.join(home, '.tabctl/bin/program'));
 
     assert.deepEqual(await unregister(), []);

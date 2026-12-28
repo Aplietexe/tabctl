@@ -35,7 +35,7 @@ const LOOK_EVERY_MS = 100;
 const HELD_BACK_MS = 3_000;
 /** Many pages send a code by themselves when the last digit is there. */
 const SENDS_ITSELF_MS = 400;
-/** A busy browser, or the input of other tabs, can keep Enter back. */
+/** A busy browser can keep Enter back. */
 const ARRIVES_MS = 15_000;
 /** How long the page is looked for that Enter was pressed in. It may show a question now, and answer nothing. */
 const GONE_MS = 5_000;

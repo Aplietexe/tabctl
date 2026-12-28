@@ -4,7 +4,6 @@ import type { Json } from '../../shared/channel.ts';
 import { apps, noApps, opensApp } from './apps.ts';
 import { downloads } from './downloads.ts';
 import { fullScreen } from './full-screen.ts';
-import { keys } from './keys.ts';
 import { typedPasswords } from '../passwords.ts';
 import { passwords } from './passwords.ts';
 import { prints } from './prints.ts';
@@ -18,6 +17,6 @@ export type Tell = (what: string, more?: Json) => void;
  * When a tab was let go and is used again, they run once more in a document that is still there. What the ones from before
  * tell then goes nowhere, but their listeners stay.
  */
-export const PARTS: readonly ((tell: Tell) => void)[] = [prints, apps, downloads, fullScreen, keys, passwords];
+export const PARTS: readonly ((tell: Tell) => void)[] = [prints, apps, downloads, fullScreen, passwords];
 /** Functions that the parts use. Their text goes along. */
 export const HELP: readonly ((...of: never[]) => unknown)[] = [opensApp, noApps, typedPasswords];

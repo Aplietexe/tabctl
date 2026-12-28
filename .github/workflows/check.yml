@@ -1,6 +1,6 @@
-# The checks, in real browsers on each system. A release runs all of it (release.yml), and nothing less.
+# Chrome checks on each system. A release runs all of it (release.yml), and nothing less.
 # A push and a pull request run what needs no browser.
-#   gh workflow run check.yml -f os=windows-2025 -f browser=vivaldi -f part=browser-side -f only='person acting'
+#   gh workflow run check.yml -f os=windows-2025 -f part=browser-side -f only='person acting'
 #   … -f name='a click by hand' -f times=10 -f slow=1
 name: check
 on:
@@ -10,7 +10,6 @@ on:
   workflow_dispatch:
     inputs:
       os: { description: 'ubuntu-24.04, windows-2025, macos-26 or all', default: all }
-      browser: { description: 'chrome, vivaldi or all', default: all }
       part: { description: 'browser-side, files, login, windows, installed, end-to-end, people or all', default: all }
       only: { description: 'with a part: only its files with such names, for example "person acting"', default: '' }
       name: { description: 'with a part: only checks with this in their names', default: '' }
@@ -101,7 +100,6 @@ jobs:
       fail-fast: false
       matrix:
         os: *systems
-        browser: &kinds ${{ fromJSON((inputs.browser || 'all') == 'all' && '["chrome","vivaldi"]' || format('["{0}"]', inputs.browser)) }}
         # Each is a program in test/system.
         part: ${{ fromJSON((inputs.part || 'all') == 'all' && '["browser-side","files","login","windows","installed"]' || format('["{0}"]', inputs.part)) }}
     runs-on: ${{ matrix.os }}
@@ -125,18 +123,18 @@ jobs:
       # A machine can come with an old Chrome, and what a page can notice changes between versions.
       - &chrome
         name: The current Chrome on Linux
-        if: matrix.browser == 'chrome' && runner.os == 'Linux'
+        if: runner.os == 'Linux'
         run: |
           curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o "$RUNNER_TEMP/chrome.deb"
           sudo apt-get install -y -qq "$RUNNER_TEMP/chrome.deb"
           google-chrome --version
       - name: The current Chrome on macOS
-        if: matrix.browser == 'chrome' && runner.os == 'macOS'
+        if: runner.os == 'macOS'
         run: scripts/ci/install-chrome-on-mac.sh
       - name: The current Chrome on Windows
-        if: matrix.browser == 'chrome' && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         run: scripts/ci/install-chrome.ps1
-      - name: Let browsers ask for the place
+      - name: Let Chrome ask for the place
         if: runner.os == 'Windows'
         run: scripts/ci/allow-location.ps1
       # Only this part reads what was printed. Linux has it from above.
@@ -146,13 +144,6 @@ jobs:
       - name: Who reads PDFs on Windows
         if: matrix.part == 'windows' && runner.os == 'Windows'
         run: scripts/ci/install-poppler.ps1
-      - &vivaldi
-        name: Vivaldi
-        if: matrix.browser == 'vivaldi' && runner.os != 'Windows'
-        run: bash scripts/ci/install-vivaldi.sh
-      - name: Vivaldi on Windows
-        if: matrix.browser == 'vivaldi' && runner.os == 'Windows'
-        run: scripts/ci/install-vivaldi.ps1
       - name: The harnesses
         if: matrix.part == 'installed'
         run: npm install --global @anthropic-ai/claude-code @openai/codex
@@ -175,12 +166,12 @@ jobs:
           if [[ "${{ matrix.part }}" != installed ]]; then
             args+=(--name "$CHECK" --times "$TIMES" --slow "$SLOW")
           fi
-          node "test/system/${{ matrix.part }}.ts" "${{ matrix.browser }}" "${args[@]}"
+          node "test/system/${{ matrix.part }}.ts" chrome "${args[@]}"
       - name: What happened in the checks that failed
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: failed-${{ matrix.os }}-${{ matrix.browser }}-${{ matrix.part }}
+          name: failed-${{ matrix.os }}-chrome-${{ matrix.part }}
           path: |
             test-results
             ${{ runner.temp }}/screen
@@ -194,7 +185,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: *kinds
         # Split only when there is enough for each.
         share: ${{ fromJSON((inputs.only || inputs.name) && '["1/1"]' || '["1/4","2/4","3/4","4/4"]') }}
     runs-on: ubuntu-24.04
@@ -206,9 +196,8 @@ jobs:
       - *packages
       - *screens
       - *chrome
-      - *vivaldi
       - run: >-
-          node test/end-to-end/run.ts ${{ matrix.browser }} --part ${{ matrix.share }} "$SETS"
+          node test/end-to-end/run.ts chrome --part ${{ matrix.share }} "$SETS"
           --only "$CHECK" --times "$TIMES" --slow "$SLOW"
         env:
           SETS: ${{ inputs.only }}
@@ -219,6 +208,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: failed-end-to-end-${{ matrix.browser }}-${{ strategy.job-index }}
+          name: failed-end-to-end-chrome-${{ strategy.job-index }}
           path: test-results
           retention-days: 7

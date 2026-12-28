@@ -46,9 +46,7 @@ function numbered(value: unknown, here: Here): Json {
 
 const TAB = /^(tabId|openerTabId|addedTabId|removedTabId)$/;
 
-const OF_PAGE = /^(url|pendingUrl|finalUrl|referrer|title|fav[iI]conUrl|filename|thumbnail|urlForThumbnail)$/;
-/** What Vivaldi notes of a tab, as a text: also which page its small picture shows, which can be one from before. */
-const NOTED = 'vivExtData';
+const OF_PAGE = /^(url|pendingUrl|finalUrl|referrer|title|fav[iI]conUrl|filename)$/;
 const siteOf = (address: string): string => {
   if (!URL.canParse(address)) return '';
   const { origin, protocol } = new URL(address);
@@ -100,8 +98,6 @@ function named(value: unknown, at: string, knows: KnowsPages, of?: TabId): unkno
       if (typeof one === 'number' && one >= 0 && (TAB.test(key) || (isTab && key === 'id')))
         return [key, `${at}:${one}`];
       if (key === 'tabIds' && Array.isArray(one)) return [key, one.map((id) => `${at}:${id}`)];
-      if (key === NOTED && typeof one === 'string' && one !== '')
-        return [key, JSON.stringify(named(JSON.parse(one), at, knows, isNamed ? (tab as TabId) : of))];
       return [key, named(one, at, knows, of)];
     }),
   ]);

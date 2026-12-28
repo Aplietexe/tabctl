@@ -295,7 +295,7 @@ export async function startProgram(around: Around): Promise<Program> {
       closeTab: close,
       answer: (tab, yes, text) => tabs.shell.answer(tab, yes, text),
       ask: (ends, page, does, run) => calledOff.during(ends, page, does, run),
-      act: (script, page, run, does) => doings.act(script, page, () => calledOff.during(script.done, page, does, run)),
+      act: (script, page, run) => doings.act(script, page, () => calledOff.during(script.done, page, 'acts', run)),
       learn: (frames) => learnIn({ browser, secrets }, frames),
       runs: (script, page, run) => doings.runs(script, page, run),
       hasRead: (script, page, what) => doings.hasRead(script, page, what),

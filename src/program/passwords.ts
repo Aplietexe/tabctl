@@ -53,7 +53,7 @@ async function learnFrom(
   if (tab === undefined) return true;
   // A page that asks stands still until its script has answered, and that may wait for this.
   const asks = Promise.withResolvers<true>();
-  const deaf = browser.onEvent((event) => {
+  const stopListening = browser.onEvent((event) => {
     if (event.on === 'question' && event.tab === tab) asks.resolve(true);
   });
   if (browser.asks(tab)) asks.resolve(true);
@@ -63,7 +63,7 @@ async function learnFrom(
     return typed !== undefined;
   });
   const isDone = await within(patience, Promise.race([learned, asks.promise]));
-  deaf();
+  stopListening();
   return isDone === true;
 }
 

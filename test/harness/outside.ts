@@ -22,7 +22,7 @@ export interface Session {
   close(): void;
 }
 
-async function open(url: string, isQuiet = false): Promise<Session> {
+async function open(url: string): Promise<Session> {
   const socket = new WebSocket(url);
   await new Promise<void>((done, fail) => {
     socket.addEventListener('open', () => done());
@@ -48,8 +48,7 @@ async function open(url: string, isQuiet = false): Promise<Session> {
     });
     waiting.delete(id);
     const took = Date.now() - since;
-    if (!isQuiet || reply.error || took > 100)
-      note('outside', `${method} ${JSON.stringify(params)} after ${took} ms: ${JSON.stringify(reply)}`);
+    note('outside', `${method} ${JSON.stringify(params)} after ${took} ms: ${JSON.stringify(reply)}`);
     if (reply.error) throw Error(`${method}: ${reply.error.message}`);
     return reply.result ?? {};
   };
@@ -85,12 +84,11 @@ export class Outside {
 
   targets = (): Promise<Target[]> => this.#ask('list');
 
-  /** `isQuiet`: it does the same all the time, and only what fails or takes long is worth a line in the record. */
-  async session(where: (target: Target) => boolean, isQuiet = false): Promise<Session> {
+  async session(where: (target: Target) => boolean): Promise<Session> {
     const list = await this.#ask<(Target & { webSocketDebuggerUrl: string })[]>('list');
     const target = list.find(where);
     if (!target) throw Error(`Nothing like that is open. There is: ${list.map(({ url }) => url).join(', ')}`);
-    return open(target.webSocketDebuggerUrl, isQuiet);
+    return open(target.webSocketDebuggerUrl);
   }
 
   async browser(): Promise<Session> {
@@ -99,7 +97,7 @@ export class Outside {
     return open(version.webSocketDebuggerUrl);
   }
 
-  /** A tab in front, as one that the person opened. Not in Vivaldi: tabs made this way stay dead there. */
+  /** A tab in front, as one that the person opened. */
   open = (url: string): Promise<Target> => this.#ask(`new?${encodeURIComponent(url)}`, 'PUT');
   close = (id: string): Promise<unknown> => this.#ask(`close/${id}`).catch(() => {});
 }

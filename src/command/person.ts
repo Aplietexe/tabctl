@@ -1,11 +1,9 @@
 // What only the person can do. An agent passes it on, so it is short, in simple English, and has nothing else in it.
-import { browserLabel } from './browsers.ts';
 import type { System } from '../os/system.ts';
-import type { BrowserKind } from '../shared/names.ts';
 
 export interface Left {
   readonly kind: System['kind'];
-  readonly missing: ReadonlyMap<BrowserKind, readonly string[]>;
+  readonly missing: readonly string[] | undefined;
   readonly extension: string;
   readonly hasLogins: boolean;
   readonly command: string;
@@ -19,25 +17,17 @@ const HIDDEN: Readonly<Record<System['kind'], string>> = {
 };
 
 export function forPerson({ kind, missing, extension, hasLogins, command }: Left): string {
-  const steps = [...missing].map(([browser, profiles]) => {
-    const where = profiles.length > 1 ? `, in each profile that agents should use (${profiles.join(', ')})` : '';
-    const own = [
-      `In ${browserLabel[browser]}${where}:`,
-      `   - Open ${browser}://extensions and switch on "Developer mode". It has to stay on.`,
+  const all = missing ? ['Only the person can do this, once:'] : ['The person has nothing to do.'];
+  if (missing) {
+    const where = missing.length > 1 ? `, in each profile that agents should use (${missing.join(', ')})` : '';
+    all.push(
+      `1. In Chrome${where}:`,
+      '   - Open chrome://extensions and switch on "Developer mode". It has to stay on.',
       `   - Click "Load unpacked" and choose ${extension}.${HIDDEN[kind]}`,
       '   - Only if agents should also use private windows: click "Details" at tabctl and allow them there.',
-    ];
-    // Vivaldi comes with it off, and then it tells nobody that a page wanted to download something.
-    if (browser === 'vivaldi')
-      own.push(
-        '   - In the settings of Vivaldi, under Downloads, "Save Files to Default Location Without Asking" has to be on.',
-      );
-    if (kind === 'macos') own.push('   - When macOS asks about the folder Downloads, click "Allow".');
-    return own.join('\n');
-  });
-  const all = steps.length
-    ? ['Only the person can do this, once:', ...steps.map((step, i) => `${i + 1}. ${step}`)]
-    : ['The person has nothing to do.'];
+    );
+    if (kind === 'macos') all.push('   - When macOS asks about the folder Downloads, click "Allow".');
+  }
   if (!hasLogins)
     all.push(
       '',

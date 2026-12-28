@@ -31,9 +31,8 @@ const listed = (finalUrl = URL) => ({ on: 'download', created: true, item: { id:
 async function heardOf(...all: JsonObject[]): Promise<string[]> {
   const { channel, say, settled } = browser();
   const heard: TabEvent[] = [];
-  const hello = { profile: 'p', vivaldi: false, userAgent: 'u', extension: 'e', version: '0', front: true };
   const report = (event: TabEvent): void => void heard.push(event);
-  new Relay(channel, hello, report, new Front(channel, hello, {}));
+  new Relay(channel, 'u', report, new Front(channel, {}));
   all.forEach((is, at) => say({ event: at + 1, is }));
   await settled();
   return heard.flatMap((event) =>
