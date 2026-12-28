@@ -14,6 +14,7 @@ export function openWindows(around: Around, { saved }: Pick<Files, 'saved'>): Wi
   const { browser } = around;
   const busy = new Busy();
   const prints = new Prints(around, busy);
+  const returning = new Map<TabId, Promise<void>>();
   const pickers = new Map<TabId, Pickers>();
   const tell = (tab: TabId, fact: Happened): void => {
     around.userOf(tab)?.tell({ about: 'window', tab: around.nameOf(tab), ...fact });
@@ -35,9 +36,13 @@ export function openWindows(around: Around, { saved }: Pick<Files, 'saved'>): Wi
       if (isForPerson(what)) tell(tab, { is: 'only a person', asks: what, ...(refused ? {} : { waits: true }) });
     }
     if (event.on === 'toApp') {
-      tell(event.tab, { is: 'app', address: event.url });
+      const { tab, url } = event;
+      tell(tab, { is: 'app', address: url });
+      if (event.back === false || returning.has(tab)) return;
       // It fails when the tab closes.
-      void goBack(browser, event.tab).catch(() => {});
+      const work = goBack(browser, tab).catch(() => {});
+      returning.set(tab, work);
+      void work.then(() => returning.delete(tab));
     }
     if (event.on === 'cut') pickers.get(event.tab)?.connected();
     if (event.on === 'removed') {
@@ -55,7 +60,9 @@ export function openWindows(around: Around, { saved }: Pick<Files, 'saved'>): Wi
   });
   // Leaving the page can close the preview before the copy is ready and bring Vivaldi to the front.
   browser.beforeEach((tab, method) =>
-    /^(goto|reload|goBack|goForward|close)$/.test(method) ? prints.pending(tab) : undefined,
+    /^(goto|reload|goBack|goForward|close)$/.test(method)
+      ? prints.pending(tab).then(() => returning.get(tab))
+      : undefined,
   );
   browser.beforeClosing((tab) => pickers.get(tab)?.leave());
   return {

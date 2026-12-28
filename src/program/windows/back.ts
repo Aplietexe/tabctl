@@ -16,5 +16,10 @@ export async function goBack(browser: Browser, tab: TabId): Promise<void> {
   }
   const { currentIndex, entries } = await command(browser, tab, null, 'Page.getNavigationHistory');
   const before = Array.isArray(entries) ? (entries as { id: number }[])[Number(currentIndex) - 1] : undefined;
-  if (before) await command(browser, tab, null, 'Page.navigateToHistoryEntry', { entryId: before.id });
+  if (!before) return;
+  const page = browser.pageOf(tab);
+  await Promise.all([
+    page?.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: COMES }),
+    command(browser, tab, null, 'Page.navigateToHistoryEntry', { entryId: before.id }),
+  ]);
 }

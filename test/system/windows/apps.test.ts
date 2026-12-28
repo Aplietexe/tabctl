@@ -61,6 +61,23 @@ for (const { way, address = APP, heard } of [
     await page.close();
   });
 
+test('the next navigation wins even when the browser is slow to go back', LIMIT, async (t) => {
+  const original = here.site.url(`windows/apps.html?page=${here.name()}`);
+  const page = await here.agent.open(original);
+  const history = await here.agent.test.host.when(
+    { to: 'program', method: 'Page.getNavigationHistory', tab: here.tabOf(page) },
+    { does: 'delay', ms: 1_100, times: 1 },
+  );
+  t.after(() => history.release());
+  await go(page, 'form');
+  await history.caught;
+  const back = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame() && frame.url() === original);
+  const next = here.site.url('form.html?page=another').replace('site.test', 'localhost');
+  await Promise.all([back, page.goto(next)]);
+  assert.equal(page.url(), next);
+  await page.close();
+});
+
 test('the pages of the person, in tabs that no agent uses, get none of our rules', LIMIT, async () => {
   const name = here.name();
   const tab = await here.persons(`windows/apps.html?page=${name}`);

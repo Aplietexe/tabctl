@@ -62,7 +62,7 @@ const close = (tab: number): void => void chrome.tabs.remove(tab).catch(() => {}
 export function onlyLeadsToApp(tab: number, opener: number, url: string): boolean {
   if (opensApp(url)) {
     close(tab);
-    tell({ on: 'toApp', tab: opener as TabId, url });
+    tell({ on: 'toApp', tab: opener as TabId, url, back: false });
     return true;
   }
   empty.set(tab, opener);
@@ -123,7 +123,7 @@ export function listen(): void {
     const tab = tabId as TabId;
     if (app !== undefined) {
       if (frameId !== 0) emptyFrame(tabId, parentFrameId, url);
-      tell({ on: 'toApp', tab, url: app });
+      tell({ on: 'toApp', tab, url: app, back: frameId === 0 });
     } else if (frameId === 0) tell({ on: 'refused', tab, url, error, ...(last && { answer: last.answer }) });
   });
 }
