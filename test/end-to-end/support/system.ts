@@ -14,6 +14,7 @@ const run = promisify(execFile);
 /** On Linux every set has a screen of its own, so that several can type and click at once. */
 export class Display {
   readonly name: string;
+  readonly focus: { window: number; at: number }[] = [];
   readonly #programs: ChildProcess[];
 
   private constructor(name: string, programs: ChildProcess[]) {
@@ -33,8 +34,9 @@ export class Display {
     const manager = spawn('openbox', ['--sm-disable'], { env: { ...process.env, DISPLAY: name }, stdio: 'ignore' });
     manager.once('error', () => undefined);
     await sleep(200);
-    noteFront({ ...process.env, DISPLAY: name });
-    return new Display(name, [manager, server]);
+    const display = new Display(name, [manager, server]);
+    noteFront({ ...process.env, DISPLAY: name }, (window) => display.focus.push({ window, at: Date.now() }));
+    return display;
   }
 
   async xdotool(...args: string[]): Promise<string> {

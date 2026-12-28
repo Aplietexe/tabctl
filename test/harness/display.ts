@@ -36,11 +36,12 @@ export async function startDisplay(): Promise<Display> {
 }
 
 /** Writes down each window that comes to the front. It ends with the screen. */
-export function noteFront(env: NodeJS.ProcessEnv): void {
+export function noteFront(env: NodeJS.ProcessEnv, changed?: (window: number) => void): void {
   const spy = spawn('xprop', ['-root', '-spy', '_NET_ACTIVE_WINDOW'], { stdio: ['ignore', 'pipe', 'ignore'], env });
   spy.unref();
   createInterface({ input: spy.stdout }).on('line', (line) => {
     const window = /0x[1-9a-f][0-9a-f]*/.exec(line)?.[0];
+    changed?.(Number(window ?? 0));
     if (!window) return note('screen', 'no window is in front');
     const at = Date.now();
     execFile('xdotool', ['getwindowname', window], { env }, (_, title) => {

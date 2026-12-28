@@ -24,6 +24,7 @@ interface Outcome {
   readonly strange: string;
   /** How long the person's page was without the keyboard, each time, in ms. On a slow computer that is longer than a key. */
   readonly away: readonly number[];
+  readonly outside: readonly number[];
   /** At the end: the window in front, and whether and where the person's page has the keyboard. */
   readonly keyboard: unknown;
   readonly text: string;
@@ -49,7 +50,7 @@ export function compare(typed: string, arrived: string): { lost: number; strange
 }
 
 /** The person types into their own tab in front; `code` runs in a loop until it has gone on for about 8 seconds. */
-async function whileTyping(t: Test, setUp: string, code: string, tab?: string): Promise<Outcome> {
+async function whileTyping(t: Test, code: string, tab: string): Promise<Outcome> {
   const { display } = t.bench;
   if (!display) throw new Error('this needs a screen');
   const mine = (await t.witness.tabs()).find((x) => /k=start/.test(x.url));
@@ -57,29 +58,42 @@ async function whileTyping(t: Test, setUp: string, code: string, tab?: string): 
   await t.witness.browser(`chrome.tabs.update(${mine.id}, { active: true }).then(() => 0)`);
   await t.witness.page(
     mine.id,
-    `mine.value = ''; mine.focus(); globalThis.away = []; globalThis.left = 0;
+    `mine.value = ''; mine.focus(); mine.onkeyup = () => { mine.onkeyup = null }; globalThis.away = []; globalThis.left = 0;
      onblur = () => { left = performance.now() }; onfocus = () => { if (left) away.push(Math.round(performance.now() - left)); left = 0 }; 0`,
   );
   const { windowId } = mine;
   await t.witness.browser(`chrome.windows.update(${windowId}, { focused: true }).then(() => 0)`);
-  await until('the person’s page to have the keyboard', () => t.witness.page(mine.id, 'document.hasFocus()'));
+  await until('a real key to reach the person’s field', async () => {
+    await display.xdotool('key', 'End');
+    return t.witness.page(mine.id, 'mine.onkeyup === null && document.hasFocus() && document.activeElement === mine');
+  });
+  const front = Number(await display.xdotool('getactivewindow'));
   const running = t.run(
-    `${setUp}; await sleep(700); let done = 0; const end = Date.now() + 8000; while (Date.now() < end) { ${code}; done++; await sleep(60) } return 'done ' + done`,
-    tab ? { tab } : {},
+    `let done = 0; const end = Date.now() + 8000; while (Date.now() < end) { ${code}; done++; await sleep(60) } return 'done ' + done`,
+    { tab },
   );
   const text = Array.from({ length: 900 }, () => ABC[Math.floor(Math.random() * 26)]).join('');
-  // The set-up is not in it: the first tab of a script is one of the exceptions of the spec.
-  await sleep(500);
   // On Ubuntu, xdotool type sends a key every half of its --delay.
+  const since = display.focus.length;
   const typing = display.type(text, 2 * EVERY);
   const r = await running;
   const pressed = await typing.stop();
+  const outside: number[] = [];
+  let left = 0;
+  for (const { window, at } of display.focus.slice(since)) {
+    if (window !== front) left ||= at;
+    else if (left) {
+      outside.push(at - left);
+      left = 0;
+    }
+  }
   await sleep(300);
   const arrived = String(await t.witness.page(mine.id, 'mine.value'));
   return {
     pressed: pressed.length,
     ...compare(pressed, arrived),
     away: (await t.witness.page(mine.id, 'away')) as readonly number[],
+    outside,
     keyboard: [
       await display.inFront(),
       await t.witness.page(mine.id, '[document.hasFocus(), document.activeElement.id]'),
@@ -98,8 +112,11 @@ const strays = (t: Test) =>
  * that time are gone, and one more each time, because a key goes down and up. Any other loss is a fault.
  */
 const LONGEST = IS_SLOW ? 1_500 : 100;
-const whileAway = ({ away }: Outcome): number =>
-  away.every((ms) => ms <= LONGEST) ? away.reduce((sum, ms) => sum + 1 + ms / EVERY, 0) : 0;
+const whileAway = ({ away, outside }: Outcome): number => {
+  const elapsed = (times: readonly number[]) => times.reduce((sum, ms) => sum + ms, 0);
+  if (Math.max(...away, ...outside) > LONGEST) return 0;
+  return away.length + Math.max(elapsed(away), IS_SLOW ? elapsed(outside) : 0) / EVERY;
+};
 const POPS = (id: string) =>
   `const [p] = await Promise.all([page.waitForEvent('popup'), page.click('${id}')]); await p.close()`;
 const KINDS: { name: string; code: string; allowed: (o: Outcome) => number }[] = [
@@ -137,7 +154,9 @@ export const typing = set('typing', {
   pages: { '/form': FORM },
   checks: KINDS.map(({ name, code, allowed }) =>
     check(`the person types while an agent ${name} in its own tab`, async (t) => {
-      const o = await whileTyping(t, `await page.goto(${js(t.page('/form'))})`, code);
+      const opened = await t.run(`await page.goto(${js(t.page('/form'))}); return 1`);
+      t.is(opened.ok, 'the agent opened its page', opened.text);
+      const o = await whileTyping(t, code, opened.tab);
       judge(t, o, allowed(o));
     }),
   ),
@@ -163,7 +182,6 @@ export const typingInPersonsTabs = set('typing-in-persons-tabs', {
     check('the person types while an agent fills in another of their tabs', async (t) => {
       const o = await whileTyping(
         t,
-        '',
         `await page.fill('#name', 'AGENT' + done); await page.selectOption('#size', 'L')`,
         await another(t),
       );
@@ -174,7 +192,6 @@ export const typingInPersonsTabs = set('typing-in-persons-tabs', {
     check('the person types while an agent clicks in another of their tabs', async (t) => {
       const o = await whileTyping(
         t,
-        '',
         `await page.click('#go'); await page.setChecked('#gift', done % 2 === 0)`,
         await another(t),
       );
@@ -184,7 +201,6 @@ export const typingInPersonsTabs = set('typing-in-persons-tabs', {
     check('the person types while an agent presses keys in another of their tabs', async (t) => {
       const o = await whileTyping(
         t,
-        '',
         `await page.locator('#name').pressSequentially('AG'); await page.locator('#name').press('Enter')`,
         await another(t),
       );
