@@ -17,6 +17,7 @@ const isDock = (app) => ObjC.unwrap(app.bundleIdentifier) === 'com.apple.dock';
 // oxlint-disable-next-line no-unused-vars -- osascript calls it
 function run([browser]) {
   const workspace = $.NSWorkspace.sharedWorkspace;
+  const me = $.NSProcessInfo.processInfo.processIdentifier;
   let had = null;
   // A window can cover the other app before the browser has ever had the keyboard.
   let its = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(browser).firstObject;
@@ -27,6 +28,7 @@ function run([browser]) {
   let unwantedUntil = 0;
   let gave = 0;
   let looked = 0;
+  let retryAt = 0;
   const sincePress = () => $.CGEventSourceSecondsSinceLastEventType(OF_THE_PERSON, LEFT_DOWN);
   let quiet = sincePress();
   let isSwitching = false;
@@ -78,6 +80,10 @@ function run([browser]) {
   function look() {
     const app = workspace.frontmostApplication;
     const time = Date.now();
+    if (app.processIdentifier === me) {
+      if (had && !had.terminated) had.activateWithOptions(2);
+      return;
+    }
     const was = isInFront;
     seeWhereTo(time);
     isInFront = ObjC.unwrap(app.bundleIdentifier) === browser;
@@ -90,6 +96,7 @@ function run([browser]) {
     // It arrives on the standard error.
     if (isInFront !== was || !said) console.log(isInFront ? 'here' : 'away');
     said = true;
+    if (isInFront || app.processIdentifier !== had?.processIdentifier) retryAt = 0;
     if (isInFront) its = app;
     else {
       // There they are. On the way is the Dock.
@@ -105,12 +112,28 @@ function run([browser]) {
     }
     if (!isInFront && had && time < unwantedUntil && time - looked > 100 && !(isOnTheWay && goal === 'browser')) {
       looked = time;
-      if (isCovered(had)) had.activateWithOptions(2);
+      if (!isCovered(had)) retryAt = 0;
+      else {
+        // macOS can report success for seconds without raising an app that already has the keyboard. Give it
+        // a fresh activation through this windowless helper only if the ordinary handoff has not worked.
+        if (!retryAt) retryAt = time + 250;
+        if (time >= retryAt && (!isOnTheWay || goal === 'had')) {
+          // The window list can take long enough for the person to have switched in the meantime.
+          if (workspace.frontmostApplication.processIdentifier !== had.processIdentifier || sincePress() < quiet)
+            return;
+          const helper = $.NSApplication.sharedApplication;
+          helper.setActivationPolicy(1); // accessory, with no Dock icon
+          helper.activateIgnoringOtherApps(true);
+          retryAt = time + 600;
+        }
+        had.activateWithOptions(2);
+      }
     }
     if (!isInFront && goal === 'browser' && gave <= goes && time - gave < LATE) its.activateWithOptions(2);
   }
   function unwanted() {
     if (wanted || (isInFront && Date.now() - came > 1000)) return;
+    if (Date.now() >= unwantedUntil) retryAt = 0;
     unwantedUntil = Date.now() + 3000;
     look();
   }

@@ -84,9 +84,11 @@ test(
           end = performance.now() - start;
         });
         const over = seen.flatMap(({ app: now, at }, index) =>
-          /vivaldi|chrome/i.test(now) ? [Math.round((seen[index + 1]?.at ?? end) - at)] : [],
+          (process.platform === 'darwin' ? now !== persons : /vivaldi|chrome/i.test(now))
+            ? [Math.round((seen[index + 1]?.at ?? end) - at)]
+            : [],
         );
-        t.diagnostic(`${what}: the browser was in front for ${over.join(' and ') || 0} ms`);
+        t.diagnostic(`${what}: the app lost the front for ${over.join(' and ') || 0} ms`);
         if (over.some((ms) => ms > SHORT_MS)) wrong.push(`${what}: ${over.join(' and ')} ms`);
         const now = withoutNumber(await hands.front());
         if (now !== persons) wrong.push(`${what}: in front is ${now} and not ${persons}`);
