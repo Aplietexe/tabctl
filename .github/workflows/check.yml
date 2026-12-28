@@ -79,10 +79,17 @@ jobs:
       - *pins
       - *node
       - *packages
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool wmctrl x11-utils openbox faketime acl xfsprogs btrfs-progs openssh-server
-      - run: |
+      - name: System packages for the throwaway machines
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb xdotool wmctrl x11-utils openbox faketime acl xfsprogs btrfs-progs openssh-server
+      - &chrome
+        name: The current Chrome on Linux
+        if: runner.os == 'Linux'
+        run: |
           curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o "$RUNNER_TEMP/chrome.deb"
           sudo apt-get install -y -qq "$RUNNER_TEMP/chrome.deb"
+          google-chrome --version
       - name: What the users find on their machines
         run: |
           sudo ln -sf "$(command -v node)" /usr/local/bin/node
@@ -112,7 +119,9 @@ jobs:
       - &screens
         name: Screens, a mouse and a keyboard
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool wmctrl x11-utils openbox faketime poppler-utils libnss3-tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb xdotool wmctrl x11-utils openbox faketime poppler-utils libnss3-tools
       # Else it is smaller than the window of a browser. No person has that.
       - name: A larger screen on Windows
         if: runner.os == 'Windows'
@@ -121,13 +130,7 @@ jobs:
         if: runner.os == 'macOS'
         run: swift scripts/ci/larger-screen.swift
       # A machine can come with an old Chrome, and what a page can notice changes between versions.
-      - &chrome
-        name: The current Chrome on Linux
-        if: runner.os == 'Linux'
-        run: |
-          curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o "$RUNNER_TEMP/chrome.deb"
-          sudo apt-get install -y -qq "$RUNNER_TEMP/chrome.deb"
-          google-chrome --version
+      - *chrome
       - name: The current Chrome on macOS
         if: runner.os == 'macOS'
         run: scripts/ci/install-chrome-on-mac.sh
