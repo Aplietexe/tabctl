@@ -122,7 +122,7 @@ export const passwords = set('passwords', {
         });
         await Promise.all(runs);
       },
-      { within: 120_000 },
+      { alone: true, within: 120_000 },
     ),
     check('one that could not be typed is in no error and no line of the script', async (t) => {
       const ways: ((pw: string) => string)[] = [
