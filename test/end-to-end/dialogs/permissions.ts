@@ -27,12 +27,32 @@ export const permissions = set('permissions', {
        ${ask('paste', "navigator.clipboard.readText().then(() => say('read'), (e) => say('refused ' + e.name))")}
        <button id="after" onclick="tell('after')">After</button>`,
     ),
+    '/early-paste': page(
+      'Early paste',
+      `${FILLER}${ASKING}<script>ask(say => navigator.clipboard.readText().then(() => say("read"), e => say(e.name)))</script>`,
+    ),
     '/asks-at-once': page(
       'Asks at once',
       `${FILLER}${ASKING}<script>ask((say) => Notification.requestPermission().then(say))</script>`,
     ),
   },
   checks: [
+    check('a clipboard request in the first script is reported before any click', async (t) => {
+      const origin = js(`${t.site.url}/*`);
+      const change = (setting: string) =>
+        `await chrome('contentSettings.clipboard.set', { primaryPattern: ${origin}, setting: ${js(setting)} })`;
+      await t.run(change('ask'));
+      const r = await t.run(`await page.goto(${js(t.page('/early-paste'))}); await sleep(600)`);
+      t.has(r.told, /permission: clipboard.*contentSettings.*again/, 'permission and recovery');
+      t.is(t.told('state').length === 1, 'the page has asked', t.told('state'));
+      await t.run(`${change('allow')}; await page.reload()`, { tab: r.tab });
+      t.is(
+        (await t.heard('state', 3)) && String(t.told('state')[2]?.data).endsWith('read'),
+        'read after reload',
+        t.told('state'),
+      );
+      await t.run(change('ask'));
+    }),
     ...WHAT.map(({ id, setting, words, right }) =>
       check(
         `${setting}: the page waits, the agent is told how to allow it, and then the page can have it`,
