@@ -289,9 +289,18 @@ for (const kind of ['agent', 'person', 'pastWarning', 'pastWarning on another ho
         assert.equal(browser.does(tab), 'reads');
         await browser.use(tab, 'acts');
       }
-      const removed = page.unrouteAll();
-      if (replace) await page.route(next, (route) => route.fulfill({ status: 209 }));
-      await removed;
+      if (replace) {
+        const drain = await machine.host.when({ to: 'program', op: 'sync' }, { does: 'hold', times: 1 });
+        t.after(() => drain.release());
+        const removed = page.unrouteAll();
+        await drain.caught;
+        const announced = page.waitForRequest(url);
+        late.release();
+        await announced;
+        await page.route(next, (route) => route.fulfill({ status: 209 }));
+        drain.release();
+        await removed;
+      } else await page.unrouteAll();
     } finally {
       late.release();
     }

@@ -36,18 +36,23 @@ export class Fetched {
       this.#theirs.set(child, { params, pending: pending ?? new Map() });
       return this.#say(child);
     }
+    const disabling = method === 'Fetch.disable';
+    const held = disabling && pending ? [...pending] : [];
     // Chrome can announce a cancellation after the page got AbortError. Playwright may continue the request
     // before disabling interception. Drain those events before the program itself could send anything.
-    if (pending?.size && this.#hosts.size && (method === 'Fetch.continueRequest' || method === 'Fetch.disable')) {
+    if (pending?.size && this.#hosts.size && (method === 'Fetch.continueRequest' || disabling)) {
       await this.#outside.sync();
-      const current = this.#theirs.get(child);
-      if (current?.pending !== pending || (method === 'Fetch.disable' && current !== routes)) return {};
+      if (this.#theirs.get(child)?.pending !== pending) return {};
     }
-    if (method === 'Fetch.disable') {
-      this.#theirs.delete(child);
+    if (disabling) {
+      const replaced = this.#theirs.get(child) !== routes;
       // Playwright can stop routing before Network announces the request.
-      for (const [requestId, paused] of pending ?? [])
+      for (const [requestId, paused] of replaced ? held : (pending ?? [])) {
+        if (!pending?.delete(requestId)) continue;
         void this.#continue(child, { requestId }, paused.local).catch(() => {});
+      }
+      if (replaced) return {};
+      this.#theirs.delete(child);
       return this.#say(child);
     }
     if (method !== 'Fetch.continueRequest' && method !== 'Fetch.fulfillRequest' && method !== 'Fetch.failRequest')
