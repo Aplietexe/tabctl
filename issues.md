@@ -29,10 +29,24 @@ Neon H03, steps 7–12. OpenStreetMap directions showed `button "Go" e65`. The r
 
 `enhancement` `focus`
 
-Astra cmub-011, call 42. The agent called `await page.bringToFront()`, waited 700 ms and took another PDF screenshot. The [implementation](src/program/scripts/own-methods.ts) immediately resolves without switching tabs. This protects the person's active tab but leaves the agent guessing whether activation helped.
+Astra cmub-011, call 42. After the PDF turned gray, the agent called `await page.bringToFront()`, waited 700 ms and took another screenshot. Native Chrome activation cleared the overlay in a reproduction. The [tabctl implementation](src/program/scripts/own-methods.ts) immediately resolves without switching tabs. This protects the person's active tab but leaves the agent guessing whether activation helped.
 
 - [ ] Give a short hint on use. Direct the agent to the target page or a specific field for keyboard focus.
 - [ ] Keep the [background interaction test](test/end-to-end/tabs/tab-names.ts) passing. Repeated calls in a script should produce at most one hint.
+
+## Help agents recover from a gray selection overlay in Chrome's PDF viewer
+
+`bug` `screenshots` `upstream`
+
+Astra cmub-011, calls 40–43 and 51. Repeatedly replacing the page number with Ctrl+A, typing and pressing Enter can leave the entire viewer tinted, including the toolbar. Color judgments from these images are unreliable.
+
+**Reproduction.** On Linux with Chrome 159.0.8154.112, open a PDF in a background tab and repeat the sequence above while scrolling and capturing screenshots for several minutes. This also reproduced over Chrome's debugging protocol without tabctl. Chrome painted a full-frame `#99A3A3A3` layer over the PDF iframe, consistent with [Blink's selection tint](https://github.com/chromium/chromium/blob/159.0.8154.112/third_party/blink/renderer/core/paint/replaced_painter.cc#L211-L249).
+
+In three trials, 6 of 10 background tabs using Ctrl+A dimmed. All 10 using the other two selection methods stayed clear. Clearing the top document's selection restored all six affected tabs. The exact timing that leaves the highlight painted is unknown.
+
+- [ ] Recommend selecting the page number with Home then Shift+End, or a triple click. Verify the requested page after navigation.
+- [ ] In an agent-owned PDF tab with no selection to preserve, verify that `await page.evaluate(() => window.getSelection()?.removeAllRanges())` restores contrast. This worked even when `rangeCount` was zero.
+- [ ] Keep the tab in the background and preserve the page, zoom and scroll position. Never clear a person's selection automatically.
 
 ## Make the lifetime of viewport overrides clear
 
