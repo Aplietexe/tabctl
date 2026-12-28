@@ -30,6 +30,7 @@ export class World {
   private lastAsk = 0;
   private lastJob = 0;
   private lastRequest = 0;
+  private heardThrough = 0;
   private lastPage = 0;
   private readonly replies = new Map<number, (reply: Reply) => void>();
   /** Tabs whose questions a script listens to. */
@@ -136,7 +137,8 @@ export class World {
     this.browser.send({ id, ...request });
   }
   private command(tab: TabId, method: string, params: JsonObject, then: (reply: Reply) => void): void {
-    this.ask({ op: 'cdp', give: { tab, method, params } }, then);
+    const seen = method === 'Page.handleJavaScriptDialog' ? { heardThrough: this.heardThrough } : {};
+    this.ask({ op: 'cdp', give: { tab, method, params, ...seen } }, then);
   }
 
   deliver(kind: 'replies' | 'events'): boolean {
@@ -145,7 +147,10 @@ export class World {
     if ('reply' in message) {
       this.replies.get(message.reply)?.(message);
       this.replies.delete(message.reply);
-    } else if ('event' in message) this.event(message.is);
+    } else if ('event' in message) {
+      this.heardThrough = message.event;
+      this.event(message.is);
+    }
     return true;
   }
 
@@ -248,6 +253,7 @@ export class World {
     else this.browser.restart();
     if (how !== 'update' && this.run) this.run = { ...this.run, pid: this.run.pid + 1 };
     this.replies.clear();
+    this.heardThrough = 0;
     this.listeners.clear();
     this.judge.ended(how === 'update', this.run !== undefined, this.now);
     this.begin();
@@ -288,7 +294,7 @@ export class World {
     for (const tab of this.browser.tabs.values()) {
       const record = this.judge.tab(tab.id);
       check(!tab.attached || record.listened, 'an unused tab stays connected', tab);
-      check(!tab.question?.announced || !record.mine, 'a page stands still for ever', tab);
+      check(!tab.question?.announcedAt || !record.mine, 'a page stands still for ever', tab);
       check(!record.secret || this.state.open.get(tab.id)?.secret === true, 'a tab is no longer secret', tab);
     }
     // Something still records in some of them, and says where.

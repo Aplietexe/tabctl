@@ -1,5 +1,5 @@
 // The one way for commands to the debugger.
-import { isRead } from './debug.ts';
+import { isRead, stillAsks } from './debug.ts';
 import { guard } from './frames.ts';
 
 const INPUT = /^Input\./;
@@ -18,12 +18,18 @@ export const isRefused = (error: unknown): boolean => String(error).includes('ch
  * What is clicked and typed is not tried again here: the connection can be back between a press and its release, and then
  * the page would get only the second. The program knows their order (`once` in src/program/relay/line.ts).
  */
-export async function send(at: At, method: string, params: object = {}): Promise<object | undefined> {
+export async function send(
+  at: At,
+  method: string,
+  params: object = {},
+  heardThrough?: number,
+): Promise<object | undefined> {
   if (INPUT.test(method)) return chrome.debugger.sendCommand(at, method, params);
   const tab = at.tabId ?? -1;
   for (let left = TRIES; ; left--) {
     const refusing = refuses.get(tab);
     if (refusing) await refusing;
+    if (heardThrough !== undefined && !stillAsks(tab, heardThrough)) return;
     try {
       return await chrome.debugger.sendCommand(at, method, params);
     } catch (error) {

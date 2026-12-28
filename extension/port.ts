@@ -27,8 +27,10 @@ function say(to: Line, message: ToProgram): void {
 }
 
 /** Told to the program that is there now. With none there, nobody needs to know: a new one asks how things are. */
-export function tell(event: BrowserEvent): void {
-  if (line) say(line, { event: ++line.events, is: event });
+export function tell(event: BrowserEvent): number {
+  if (!line) return 0;
+  say(line, { event: ++line.events, is: event });
+  return line.events;
 }
 
 async function answer(to: Line, id: number, op: Op, give: JsonObject): Promise<void> {

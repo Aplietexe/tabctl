@@ -19,6 +19,8 @@ import { agentsWindow, isShowing, isVivaldi, showOnce } from './windows.ts';
  */
 type Hold = 'agents' | Does | 'light';
 const held = new Map<number, Hold>();
+const askedAt = new Map<number, number>();
+export const stillAsks = (tab: number, heardThrough: number): boolean => (askedAt.get(tab) ?? Infinity) <= heardThrough;
 
 const listeners: ((used: readonly number[]) => void)[] = [];
 export const onUsed = (listener: (used: readonly number[]) => void): void => void listeners.push(listener);
@@ -151,6 +153,7 @@ async function targetOf(tab: number): Promise<string> {
 
 function letGo(tab: number): void {
   hold(tab, null);
+  askedAt.delete(tab);
   chosen.delete(tab);
   framed.delete(tab);
   stops.forget(tab);
@@ -208,7 +211,7 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
   if ('userGesture' in params && params['userGesture'] === true) await mayOpen(tab);
   if (isUsed(tab)) closesPrint(method, params);
   const goes = (): Promise<object | undefined> =>
-    send(session ? { tabId: tab, sessionId: session } : { tabId: tab }, method, params);
+    send(session ? { tabId: tab, sessionId: session } : { tabId: tab }, method, params, give.heardThrough);
   const answer = await (method === 'Page.printToPDF' ? prints(tab, goes) : goes());
   if (method === 'Emulation.setDeviceMetricsOverride') chosen.add(tab);
   if (method === 'Emulation.clearDeviceMetricsOverride') {
@@ -280,13 +283,15 @@ export function listen(adopted: (tab: number) => void): void {
       hearsPrint(method, params);
     }
     if (method === 'Network.requestWillBeSent') requests.hears(source.tabId, params ?? {});
-    tell({
+    const event = tell({
       on: 'cdp',
       tab: source.tabId as TabId,
       ...(source.sessionId ? { session: source.sessionId } : {}),
       method,
       params: (params ?? {}) as JsonObject,
     });
+    if (method === 'Page.javascriptDialogOpening') askedAt.set(source.tabId, event);
+    if (method === 'Page.javascriptDialogClosed') askedAt.delete(source.tabId);
   });
   chrome.debugger.onDetach.addListener((source, why) => {
     if (source.tabId === undefined) return;

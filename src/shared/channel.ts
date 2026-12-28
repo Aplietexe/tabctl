@@ -77,6 +77,7 @@ export interface Ops {
       readonly method: string;
       readonly params: JsonObject;
       readonly notAfter?: number;
+      readonly heardThrough?: number;
     };
     get: JsonObject;
   };

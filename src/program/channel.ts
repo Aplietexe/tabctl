@@ -105,8 +105,10 @@ export class Channel {
         };
       this.#waiting.set(id, { op, tab: tabOf(give), done: settle(done), failed: settle(failed) });
       // the types of the requests hold nothing but plain data
-      const text = JSON.stringify({ id, op, give: give as JsonObject } satisfies ToExtension);
-      this.#note(tabOf(give), { to: 'extension', kind: op, id, ...methodIn(give), size: text.length });
+      const about = methodIn(give);
+      const data = about.method === 'Page.handleJavaScriptDialog' ? { ...give, heardThrough: this.#events } : give;
+      const text = JSON.stringify({ id, op, give: data as JsonObject } satisfies ToExtension);
+      this.#note(tabOf(give), { to: 'extension', kind: op, id, ...about, size: text.length });
       this.#write(text);
     }).then(RESULTS[op]);
   }

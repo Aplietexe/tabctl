@@ -31,7 +31,7 @@ export interface AskedInPage {
   /** Different for each, so that it can be found again in what agents are told. */
   readonly says: string;
   /** Whoever connects later never hears of it, and cannot answer it. */
-  announced: boolean;
+  announcedAt?: number;
   answer?: 'yes' | 'no' | 'unknown';
 }
 export interface PageTab {
@@ -146,14 +146,15 @@ export class Browser {
     if (!tab.attached) throw Error(`Debugger is not attached to the tab with id: ${tab.id}.`);
     if (op === 'detach') {
       tab.attached = false;
-      if (tab.question) tab.question.announced = false;
+      if (tab.question) delete tab.question.announcedAt;
       this.failConnecting(tab.id);
       return null;
     }
     if (op !== 'cdp') throw Error(`The imitation has no ${op}`);
     const params = give['params'] as JsonObject;
     if (give['method'] === 'Page.handleJavaScriptDialog') {
-      if (!tab.question?.announced) throw Error('{"code":-32602,"message":"No dialog is showing"}');
+      if (!tab.question?.announcedAt) throw Error('{"code":-32602,"message":"No dialog is showing"}');
+      if (Number(give['heardThrough']) < tab.question.announcedAt) return null;
       return this.answer(tab, params['accept'] === true);
     }
     if (give['method'] === 'Page.navigate') return this.go(tab, textOf(params, 'url'));
@@ -209,17 +210,18 @@ export class Browser {
 
   asks(tab: PageTab, kind: DialogKind, shown = true): void {
     if (tab.question) return;
-    const question: AskedInPage = { tab: tab.id, kind, says: `question ${this.asked.length}`, announced: tab.attached };
+    const question: AskedInPage = { tab: tab.id, kind, says: `question ${this.asked.length}` };
     this.asked.push(question);
     if (!shown && !tab.attached && kind !== 'beforeunload') {
       question.answer = 'no';
-      question.announced = true;
       tab.suppressed.push(`${suppressedText(kind)} ${question.says}`);
       return;
     }
     tab.question = question;
-    if (tab.attached)
+    if (tab.attached) {
       this.cdp(tab.id, 'Page.javascriptDialogOpening', { type: kind, message: question.says, url: tab.url });
+      question.announcedAt = this.lastEvent;
+    }
   }
 
   answer(tab: PageTab, accept: boolean): JsonObject {
@@ -259,7 +261,7 @@ export class Browser {
   cut(tab: PageTab): void {
     if (!tab.attached) return;
     tab.attached = false;
-    if (tab.question) tab.question.announced = false;
+    if (tab.question) delete tab.question.announcedAt;
     this.failConnecting(tab.id);
     this.event({ on: 'detached', tab: tab.id, why: 'canceled_by_user' });
   }
@@ -269,7 +271,7 @@ export class Browser {
     for (const list of [this.replies, this.events, this.doing, this.unannounced]) list.length = 0;
     for (const tab of this.tabs.values()) {
       tab.attached = false;
-      if (tab.question) tab.question.announced = false;
+      if (tab.question) delete tab.question.announcedAt;
     }
     this.log.length = 0;
     this.lastEvent = 0;

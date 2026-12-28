@@ -144,6 +144,29 @@ test('a question that comes while the tab is still being connected', LIMIT, asyn
   await page.close();
 });
 
+test('a late answer cannot dismiss the next question, even with the same words', LIMIT, async (t) => {
+  const { browser } = here.agent;
+  const page = await here.agent.open(here.site.url('form.html'));
+  t.after(() => page.close());
+  const tab = browser.tabOf(page);
+  assert.ok(tab);
+  const method = 'Page.handleJavaScriptDialog';
+  const held = await here.agent.test.host.when({ to: 'extension', method, tab }, { does: 'hold', times: 1 });
+  t.after(() => held.release());
+  const since = here.agent.events.length;
+  here.agent.answers = null;
+  const answers = page.evaluate(() => [confirm('Continue?'), confirm('Continue?')]);
+  const first = await until('the first question', () => asked(since)[0]);
+  const late = browser.answer(tab, first.question.id, true);
+  await held.caught;
+  await here.inExtension(`chrome.debugger.sendCommand({tabId: ${tab}}, '${method}', {accept: false})`);
+  const second = await until('the second question', () => asked(since)[1]);
+  held.release();
+  await late;
+  await browser.answer(tab, second.question.id, false);
+  assert.deepEqual(await answers, [false, false]);
+});
+
 test('a script that listens gets the question', LIMIT, async () => {
   const name = here.name();
   here.agent.answers = () => 'scripts';
