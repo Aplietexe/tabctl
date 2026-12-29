@@ -287,7 +287,6 @@ const workerScripts = new Map<string, { readonly parent: At; requestId?: string;
 function startWorker(parent: At, sessionId: string, requestId: string): void {
   const worker = { ...parent, sessionId };
   workerScripts.set(sessionId, { parent, requestId, timestamp: 0 });
-  // Send both at once so the worker can run. Only its script interests us, never its console or its own requests.
   void Promise.all([send(worker, 'Network.enable'), send(worker, 'Runtime.runIfWaitingForDebugger')]).catch(() =>
     post(parent, 'Target.detachFromTarget', { sessionId }),
   );

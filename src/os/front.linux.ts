@@ -59,7 +59,6 @@ x.XSelectInput(display, root, SUBSTRUCTURE | PROPERTY);
 
 let front = property(root, active);
 // The extension can ask for the person's Chrome window before the window manager has shown the popup's.
-// Keep both requests. Each is good for one arrival in front, and only while still in the same app.
 const requests = new Map<bigint, { from: bigint; stamp: bigint; at: number; sent: boolean }>();
 let until = 0;
 
@@ -91,7 +90,6 @@ function look(now: bigint): void {
   request.sent = true;
 }
 
-// Wait for X11 or for the program to tell us about a popup or a press. Either can come first.
 const event = new BigUint64Array(24);
 const type = new Int32Array(event.buffer);
 // Two pollfd records, each an fd followed by the POLLIN flag and space for the result.

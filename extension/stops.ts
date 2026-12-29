@@ -56,7 +56,6 @@ type Watched = {
   mark: string | undefined;
   /** Our script on its way into a part, and documents in which it has just begun. */
   readonly starting: Set<Promise<unknown>>;
-  /** A call can be known while we still check whether a camera or microphone is there. */
   readonly reporting: Set<Promise<void>>;
   /** A click has to wait for it, */
   busy: Promise<unknown> | null;
@@ -320,7 +319,6 @@ async function isOpen(what: string, primaryUrl: string | undefined): Promise<boo
   return (await settings[what].get({ primaryUrl })).setting === 'ask';
 }
 
-// Limit the total number of source lookups across the tab, including frames. A bundle can be one long line.
 const SCRIPTS = 4;
 const MAX_SOURCE = 1_048_576;
 
@@ -370,7 +368,6 @@ async function possibleIn(
   if (!url || pendingUrl || !/^https?:/.test(url)) return [];
 
   // Runtime.queryObjects collects garbage. Even while a read waits, Chrome can lose the wrapper after a navigation.
-  // A direct call as the script's very first statement is a clue even then. A definition or string is not.
   const objectGroup = newName();
   const evidence = async (method: 'readText' | 'getUserMedia', first: RegExp): Promise<boolean> => {
     const { objectId } = await evaluate(at, document.world, `${name}.prototypes.${method}`, { objectGroup });

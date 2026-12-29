@@ -75,7 +75,6 @@ for (const [want, permission] of [
 test('an external script requests permission before its breakpoint is set', LIMIT, async () => {
   const page = await here.agent.open(secure('form.html'));
   const tab = here.tabOf(page);
-  // The site can finish loading without waiting for the debugger.
   const read = `navigator.clipboard.readText().then(() => document.title = 'Read', e => document.title = e.name);
     document.title = 'Asked'`;
   await page.route('**/early*', (route) =>

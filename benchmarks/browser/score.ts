@@ -33,7 +33,6 @@ for (const line of read('trace.jsonl').trim().split('\n').filter(Boolean)) {
   if (input ? input !== 'complete' : ask?.code?.trimEnd().endsWith('…')) incomplete.add(step);
   if (typeof reply === 'string') {
     replies.add(step);
-    // The training sites contain inline scripts. Reading a rendered row alone never returns one.
     if (htmlReads.has(step) && task.start?.startsWith('Local fixture') && /<script>\s*[^\s<]/.test(reply))
       sourceReads.push(step);
   }

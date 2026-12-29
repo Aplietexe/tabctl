@@ -113,7 +113,6 @@ export const requests = set('requests', {
       t.is(r.ms < SOON_MS, 'open did not wait for the ten second limit', r.ms);
     }),
     check('a worker script finishes while a script at the same address and a submission wait', async (t) => {
-      // Keep the two open connections off the server name used by the other checks.
       const url = t.otherSite('/compute', { also: 1 });
       const r = await t.run(`await page.goto(${js(url)}, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => result.textContent === 'ready');

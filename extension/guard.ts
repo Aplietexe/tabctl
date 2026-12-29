@@ -22,7 +22,6 @@ export type GuardWorld = { tabctlLooks?: (rest: boolean) => void };
         emptied ??= new WeakMap();
         emptied.set(frame, src);
       } else if (emptied?.get(frame) === src && !frame.hasAttribute('srcdoc')) {
-        // Only a frame we emptied, still there and still blank. Leave the page and its history alone.
         const doc = frame.contentDocument;
         if (doc?.URL === 'about:blank' && !doc.body?.hasChildNodes()) contentWindow.location.replace(src);
       }

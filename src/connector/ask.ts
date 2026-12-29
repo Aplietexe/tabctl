@@ -153,7 +153,6 @@ async function run(config: Config, wish: Run, state: Pending, id: string): Promi
   );
   const key = reader(progress.browser, state.job, 0);
   unfinished.set(key, { work: rest, progress });
-  // A later reader must check a delivered file again. The agent may have moved it.
   void rest.then((answer) => {
     if (answer.files?.length) unfinished.delete(key);
   });
@@ -255,7 +254,6 @@ async function other(
   const progress: Progress = { machine, browser: browser || machine, doing: 'waiting' };
   if (wish.do === 'stop' || waitForCollection) return byJob(config, names, wish, began, progress);
 
-  // The position belongs to this reader. Readers at different positions may still be fetching the same file.
   const key = reader(browser, wish.job, wish.had);
   let waiting = unfinished.get(key);
   if (!waiting) {

@@ -22,7 +22,6 @@ export class PageText {
   written(clean: Clean): string {
     const text = oneLine(clean(this.#text));
     if (text.length <= this.#longest) return quoted(text);
-    // Measure the prefix separately. Only the text cleaned as a whole can be shown.
     const at = this.#offset ? oneLine(clean(this.#text.slice(0, this.#offset))).length : 0;
     const from = Math.min(text.length - this.#longest + 1, at - Math.floor(this.#longest / 2));
     const excerpt = from > 0 ? `…${endOf(text, text.length - from)}` : text;

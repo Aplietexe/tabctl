@@ -259,7 +259,6 @@ export const personsTabsServer = set('persons-tabs-server', {
     check(
       'an app redirect with a time in its query in a person’s tab and a new window',
       async (t) => {
-        // Register a harmless handler in just this browser's disposable home.
         const home = t.bench.product.env['HOME']!;
         const apps = path.join(home, '.local/share/applications');
         mkdirSync(apps, { recursive: true });

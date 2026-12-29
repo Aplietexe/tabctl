@@ -1,4 +1,3 @@
-// Exercise the actual JSON-lines driver and scorer without a model or a public site.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';

@@ -1,4 +1,3 @@
-// One disposable profile, workspace and fixture per attempt.
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';

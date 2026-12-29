@@ -120,7 +120,6 @@ export const focus = set('focus', {
       await d.xdotool('type', 'def');
       t.is((await d.xdotool('getactivewindow')) === app.id, 'the page left the other app in front', d.focus);
       t.is(await happens(() => app.typed() === 'abcdef', SOON_MS), 'all the letters arrived', app.typed());
-      // In the part of the person's window that the app does not cover.
       await d.click(700, 500);
       await d.xdotool('type', 'ghi');
       t.is((await t.witness.tab(mine))?.active === true, 'the same tab is selected');

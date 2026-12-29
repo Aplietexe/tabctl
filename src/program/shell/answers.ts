@@ -80,7 +80,6 @@ function ofJob(reply: OfJob, { at, stop }: Around): Answer {
 
 function stopped(reply: OfJob, at: string): Fact {
   const job = Name.job(at, reply.job);
-  // When even the report timed out, we cannot rule out code still running in a page.
   const tabs = !reply.answer && reply.now === 'stopped' ? [] : reply.answer?.pageCode;
   const pageCode = tabs?.map((tab) => Name.tab(at, tab));
   return { about: 'job', is: 'stopped', job, afterMs: ranFor(reply), by: 'agent', pageCode };

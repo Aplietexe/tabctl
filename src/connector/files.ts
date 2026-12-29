@@ -126,7 +126,6 @@ async function sendOne(link: Link, from: string, name: string): Promise<string> 
 const fetching = new Map<string, Promise<string>>();
 const delivered = new Map<string, string>();
 
-/** The same job can be read again, or by several readers at once. Only share this particular file. */
 export function fetchOne(link: () => Link, from: string, folder: string): Promise<string> {
   const key = JSON.stringify([link().name, folder, from]);
   const active = fetching.get(key);

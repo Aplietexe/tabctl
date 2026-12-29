@@ -114,7 +114,6 @@ export const permissions = set('permissions', {
     ),
     check('a permission while a password manager disconnects the debugger', async (t) => {
       const { tab } = await t.run(`await page.goto(${js(t.page('/gap'))})`);
-      // The other extension adds its frame on focus. Hold the reconnect until the page has asked.
       const held = await t.bench.gate.when({ to: 'extension', op: 'attach', tab: numberOf(tab) }, { does: 'hold' });
       const answer = t.run("await page.click('#go'); return page.title()", { tab });
       try {
