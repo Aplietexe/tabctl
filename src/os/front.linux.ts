@@ -164,8 +164,7 @@ function look(now: bigint): void {
     watchFocus(front, false);
     front = now;
     watchFocus(front, true);
-    if (property(now, pid) === chrome) switchingUntil = 0;
-    else if (front !== back && !requests.has(front)) requests.clear();
+    if (front !== back && !requests.has(front) && property(now, pid) !== chrome) requests.clear();
     chosen = 0n;
     leaving = false;
   }
