@@ -79,6 +79,8 @@ Astra H09 call 2 shows the risk of dropping diffs. The script returned the old q
 - [x] Reduce repeated lines in the sliced-list example. Preserve genuinely new content, repeated items with distinct identities, moves and messages outside the requested slice.
 - [x] Verify that the late response table, rejected fields, dialogs and uncertain submissions still reach the agent. Measure reply characters on both examples.
 
+**Result.** In three paired Chrome runs with generated identifiers normalized, the sliced list shrank from 869 to 557 characters. The workshop reply shrank from 1,669 to 1,357 and retained all 12 late rows (`09c5bd0` to `5568e16`).
+
 ## Shorten long URLs in recurring diagnostics
 
 `enhancement` `diagnostics`
@@ -165,7 +167,8 @@ These reports come from [the extended spec](SPEC-EXTENDED.md#18-not-solved) and 
 
 With another app active, a page opening a new tab can leave Chrome in front. Tabs opened directly by a script already have different handling.
 
-- [x] Check a page-created tab and a script-created tab against an independent foreground-window observer. Preserve a deliberate user switch to Chrome.
+- [x] Check a page-created tab and a script-created tab against an independent foreground-window observer. Preserve a deliberate click or Alt+Tab to Chrome.
+- [ ] Distinguish a link opened from another app while the agent is pressing keys. The tab can open behind the other app on X11.
 
 ## Prevent Chrome taking focus when acting in a person's selected tab on X11
 
@@ -279,7 +282,7 @@ The [published test scope](SPEC.md) covers test profiles. Existing extensions, s
 
 - [x] Distinguish an already-running browser from a cold start on each supported OS. Record what completes, what fails promptly and whether work resumes cleanly after unlock.
 
-**Result.** Chrome 159 completed both locked starts and continued after unlock on Linux X11 with i3lock, Windows Server 2025 and macOS. Sleep and other lock mechanisms remain untested.
+**Result.** Linux X11 with i3lock submitted a form. Windows Server 2025 clicked and captured a screenshot. Warm and cold starts on both systems continued after unlock. On macOS, both starts submitted a form in harness-launched Chrome with a mock keychain. Only the cold-start tab was kept through unlock. The installed Mac launcher, sleep and other lock mechanisms remain untested.
 
 # Benchmark improvements
 
