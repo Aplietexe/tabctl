@@ -1,4 +1,4 @@
-// On macOS a window opened by a page can bring Chrome to the front. A helper watches while agents use the browser,
+// A window opened by a page can bring Chrome to the front. A helper watches while agents use the browser,
 // so it knows which app to put back in front.
 import type { FrontWatch, System } from '../os/system.ts';
 import type { TabId } from '../shared/names.ts';

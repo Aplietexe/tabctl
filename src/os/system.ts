@@ -34,6 +34,8 @@ export interface FrontWatch {
    * goes somewhere else meanwhile, they stay there.
    */
   giveBack(): void;
+  /** On X11 a press in a selected tab can bring Chrome over another app too. */
+  pressing?(): Promise<void>;
   stop(): void;
 }
 

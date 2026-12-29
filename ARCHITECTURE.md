@@ -198,7 +198,7 @@ What versions agree on for good, because one starts the other: `prepare` and `ta
 | The extension attaches to a popup as it opens. The program checks Chrome's log and any dialog close event. | Chrome sometimes dismisses a question before sending its text. A missing message must stay distinct from an empty one. |
 | Permission checks start while the page loads. The agent gets a separate warning for a possible early request. | Pausing the first script can prevent a frame in another tab from ever loading. Adding a report-only permission policy makes Chrome send extra reports to the page. |
 | Input waits for the page to draw | Chrome can acknowledge an early click even though the page received nothing |
-| A helper keeps track of the app in front while agents work on macOS and Windows | A Chrome popup can take the focus before anyone learns that it opened |
+| A helper keeps track of the app in front while agents work on macOS, Windows and X11 | A Chrome popup can take the focus before anyone learns that it opened. On X11 a press in a selected tab can too. The helper matches Chrome’s activation requests to the window manager’s answer so a click or Alt+Tab can still switch apps |
 | The box of a window that asked something too early is closed, and that is told | The page and the one that opened it stood still for ever |
 | No time limit on commands that run code | Pages working for more than 15 s failed |
 | Files cross in the connection that is already open, with their hash | No second login for each file, works for any way to reach a machine, and "complete" is checked |
