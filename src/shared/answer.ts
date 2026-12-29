@@ -22,8 +22,9 @@ export class PageText {
   written(clean: Clean): string {
     const text = oneLine(clean(this.#text));
     if (text.length <= this.#longest) return quoted(text);
-    const at = this.#offset ? oneLine(clean(this.#text.slice(0, this.#offset))).length : 0;
-    const from = Math.min(text.length - this.#longest + 1, at - Math.floor(this.#longest / 2));
+    const prefix = this.#text.slice(0, this.#offset);
+    const column = prefix ? oneLine(clean(prefix)).length : 0;
+    const from = Math.min(text.length - this.#longest + 1, column - Math.floor(this.#longest / 2));
     const excerpt = from > 0 ? `…${endOf(text, text.length - from)}` : text;
     return `${quoted(startOf(excerpt, this.#longest))} (cut short, ${text.length} characters in all)`;
   }

@@ -107,6 +107,19 @@ const INSTEAD = {
     "That would apply to all tabs. For this page only: await page.setExtraHTTPHeaders({authorization: 'Basic ' + Buffer.from('name:password').toString('base64')})",
 } as const satisfies Readonly<Record<SharedByAll, string>>;
 
+function recovery(error: string): readonly Draft[] {
+  if (error.includes('page.waitForEvent: Timeout') && error.includes('waiting for event "download"'))
+    return [line`Check await tabs() for a new viewer tab before trying the download again.`];
+  if (
+    /locator resolved to <(?:input|button) [^>\n]*aria-hidden="true"/.test(error) &&
+    error.includes('intercepts pointer events')
+  )
+    return [
+      line`Another element covered a control marked aria-hidden. Look for its visible label or button. Use Enter in a form field only if you intend to submit.`,
+    ];
+  return [];
+}
+
 export function sayJob(fact: JobFact): readonly Draft[] {
   switch (fact.is) {
     case 'still running':
@@ -141,13 +154,7 @@ export function sayJob(fact: JobFact): readonly Draft[] {
     case 'failed':
       return [
         line`Your script failed${failedAt(fact.at)}`,
-        ...(typeof fact.error === 'string' &&
-        /locator resolved to <(?:input|button) [^>\n]*aria-hidden="true"/.test(fact.error) &&
-        fact.error.includes('intercepts pointer events')
-          ? [
-              line`Another element covered a control marked aria-hidden. Look for its visible label or button. Use Enter in a form field only if you intend to submit.`,
-            ]
-          : []),
+        ...(typeof fact.error === 'string' ? recovery(fact.error) : []),
         ...(fact.error === undefined
           ? []
           : [typeof fact.error === 'string' ? new Shown(fact.error) : line`The error: ${unsaid(fact.error)}`]),

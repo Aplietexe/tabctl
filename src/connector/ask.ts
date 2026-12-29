@@ -151,12 +151,15 @@ async function run(config: Config, wish: Run, state: Pending, id: string): Promi
     (late) => ('again' in late ? says({ about: 'machine', is: 'wait', machine: at, why: 'updating' }) : late.answer),
     failed,
   );
-  const key = reader(progress.browser, state.job, 0);
-  unfinished.set(key, { work: rest, progress });
-  void rest.then((answer) => {
-    if (answer.files?.length) unfinished.delete(key);
-  });
+  keepUntilCollected(reader(progress.browser, state.job, 0), rest, progress);
   return toResult(longer(progress, state.job), state.job);
+}
+
+function keepUntilCollected(key: string, work: Promise<Answer>, progress: Progress): void {
+  unfinished.set(key, { work, progress });
+  void work.then((answer) => {
+    if (answer.files?.length && unfinished.get(key)?.work === work) unfinished.delete(key);
+  });
 }
 
 async function perform(

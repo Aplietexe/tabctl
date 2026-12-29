@@ -80,8 +80,8 @@ function ofJob(reply: OfJob, { at, stop }: Around): Answer {
 
 function stopped(reply: OfJob, at: string): Fact {
   const job = Name.job(at, reply.job);
-  const tabs = !reply.answer && reply.now === 'stopped' ? [] : reply.answer?.pageCode;
-  const pageCode = tabs?.map((tab) => Name.tab(at, tab));
+  const missingReport = reply.now === 'stopped' && !reply.answer;
+  const pageCode = missingReport ? [] : reply.answer?.pageCode?.map((tab) => Name.tab(at, tab));
   return { about: 'job', is: 'stopped', job, afterMs: ranFor(reply), by: 'agent', pageCode };
 }
 

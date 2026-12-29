@@ -120,7 +120,8 @@ export const focus = set('focus', {
       await d.xdotool('type', 'def');
       t.is((await d.xdotool('getactivewindow')) === app.id, 'the page left the other app in front', d.focus);
       t.is(await happens(() => app.typed() === 'abcdef', SOON_MS), 'all the letters arrived', app.typed());
-      await d.click(700, 500);
+      const exposedChrome = [700, 500] as const;
+      await d.click(...exposedChrome);
       await d.xdotool('type', 'ghi');
       t.is((await t.witness.tab(mine))?.active === true, 'the same tab is selected');
       t.has(await d.inFront(), /Watches/, 'the person is in Chrome');

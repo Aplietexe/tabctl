@@ -56,7 +56,7 @@ type Watched = {
   mark: string | undefined;
   /** Our script on its way into a part, and documents in which it has just begun. */
   readonly starting: Set<Promise<unknown>>;
-  readonly reporting: Set<Promise<void>>;
+  readonly pendingReports: Set<Promise<void>>;
   /** A click has to wait for it, */
   busy: Promise<unknown> | null;
   /** but only until this. */
@@ -103,7 +103,7 @@ export function watch(tabId: number, on: boolean): void {
     on,
     mark: undefined,
     starting: new Set(),
-    reporting: new Set(),
+    pendingReports: new Set(),
     busy: null,
     limit: null,
   };
@@ -325,7 +325,7 @@ const MAX_SOURCE = 1_048_576;
 export async function earlyPermissions(tab: TabId): Promise<EarlyPermission[]> {
   const watching = watched.get(tab);
   if (!watching?.on) return [];
-  await Promise.allSettled(watching.reporting);
+  await Promise.allSettled(watching.pendingReports);
   const checks: Promise<EarlyPermission[]>[] = [];
   let left = SCRIPTS;
   for (const part of watching.parts.values()) {
@@ -455,8 +455,8 @@ export function hears(tabId: number, sessionId: string | undefined, method: stri
   if (method === 'Debugger.paused' && part) {
     const { callFrames } = params as { callFrames: { callFrameId: string }[] };
     const work = stopped(part, callFrames[0]?.callFrameId).catch(() => {});
-    tab.reporting.add(work);
-    void work.then(() => tab.reporting.delete(work));
+    tab.pendingReports.add(work);
+    void work.then(() => tab.pendingReports.delete(work));
   }
   if (method === 'Log.entryAdded') {
     const { source, text = '' } = (params as { entry: { source: string; text?: string } }).entry;
