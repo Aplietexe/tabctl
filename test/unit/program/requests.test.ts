@@ -40,6 +40,8 @@ const ALL = 'https://a.example/graphql';
 
 void test('a missing end cannot keep a page loading or renew a warning on every timeout', () => {
   const { sends, loading, waitedFor, unfinished } = setUp();
+  sends(ALL);
+  mock.timers.tick(20 * SECOND);
   const lost = sends(ALL);
   mock.timers.tick(10 * SECOND);
   waitedFor();
