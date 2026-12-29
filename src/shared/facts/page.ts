@@ -76,7 +76,8 @@ export type Question =
   /** The browser closed it before tabctl could read it. Sometimes even the kind is unknown. */
   | { readonly kind: 'alert' | 'confirm' | 'prompt' | 'unknown'; readonly says?: never };
 
-export function sayPage(fact: PageFact): readonly Draft[] {
+export function sayPage(fact: PageFact, count = 1): readonly Draft[] {
+  const times = count > 1 ? line` ×${count}` : '';
   switch (fact.is) {
     case 'new':
       return [
@@ -103,14 +104,16 @@ export function sayPage(fact: PageFact): readonly Draft[] {
     case 'refused by server': {
       const refused = line`The server refused ${sent(fact.request)}: ${fact.status}`;
       return [
-        fact.says.trim() ? line`${refused} ${new PageText(fact.says)} ${where(fact)}` : line`${refused} ${where(fact)}`,
+        fact.says.trim()
+          ? line`${refused} ${new PageText(fact.says)} ${where(fact)}${times}`
+          : line`${refused} ${where(fact)}${times}`,
       ];
     }
     case 'request failed':
       return [
         fact.arrived === 'no'
-          ? line`${sent(fact.request)} did not reach the server: ${new PageText(fact.error)} ${where(fact)}`
-          : line`The connection broke before the server answered ${sent(fact.request)}: ${new PageText(fact.error)}. It may have gone through, so check before sending it again ${where(fact)}`,
+          ? line`${sent(fact.request)} did not reach the server: ${new PageText(fact.error)} ${where(fact)}${times}`
+          : line`The connection broke before the server answered ${sent(fact.request)}: ${new PageText(fact.error)}. It may have gone through, so check before sending it again ${where(fact)}${times}`,
       ];
     case 'closed too early':
       return [
@@ -153,7 +156,11 @@ function compared(fact: Extract<PageFact, { is: 'compared' }>): readonly Draft[]
       // With an answer still to come, "no change" would be read as the result.
       if (still.length) return went ? [went, ...still] : still;
       // Not that nothing changed: a page can show more than look() sees, and do more than it shows.
-      return [went ? line`${went} look(page) shows no other change.` : line`look(page) shows no change in ${tab}.`];
+      return [
+        went
+          ? line`${went} look(page) shows no other change in the text.`
+          : line`look(page) shows no change in the text of ${tab}.`,
+      ];
     }
     case 'not compared': {
       const at = new Address(change.address, 'brief');
@@ -184,13 +191,15 @@ function more(tab: Name, { waiting, coming }: Open): readonly Said[] {
   return said ? [line`${said} (in ${tab}).`] : [];
 }
 
-const OK = "To answer OK, put this before what makes it ask: page.once('dialog', d => d.accept())";
+function retry(kind: 'confirm' | 'prompt'): Said {
+  return line`Check the result before retrying. To accept only an authorized question, set expected to its exact text and use page.once('dialog', d => d.type() === '${kind}' && d.message() === expected ? d.accept() : d.dismiss()) before the action.`;
+}
 
 function asked(question: Question): Said {
   if (question.kind === 'leave')
     return question.answer === 'left'
       ? line`The page asked whether to leave, because what is typed there is not saved. The answer was yes, so it is lost.`
-      : line`The page was not left, because what is typed there is not saved. To leave anyway and lose it: page.once('dialog', d => d.accept()) before that.`;
+      : line`The page was not left, because what is typed there is not saved. To leave anyway and lose it: page.once('dialog', d => d.type() === 'beforeunload' ? d.accept() : d.dismiss()) before that.`;
   if (question.says === undefined) {
     if (question.kind === 'alert') return line`The browser suppressed an alert before tabctl could read it.`;
     const what =
@@ -205,9 +214,9 @@ function asked(question: Question): Said {
     case 'ok':
       return line`${says} The answer was OK.`;
     case 'cancel':
-      return line`${says} The answer was Cancel. ${OK}`;
+      return line`${says} The answer was Cancel. ${retry(question.kind)}`;
     case 'closed by the browser':
-      return line`${says} The browser closed the question by itself, which counts as Cancel. ${OK}`;
+      return line`${says} The browser closed the question by itself, which counts as Cancel. ${retry(question.kind)}`;
     default:
       return line`${says} The answer was ${new PageText(question.answer.typed)}.`;
   }

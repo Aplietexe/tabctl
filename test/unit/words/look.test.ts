@@ -204,6 +204,7 @@ test('a part names the headings to come, and going on from one of them works', (
   assert.ok(read(page, { from: ref }).startsWith(`## Part ${shown}\n`));
   assert.ok(read(page, { from: 'e399' }).startsWith('## Part 399\n'));
   assert.match(read(page, { from: 'e9999' }), /^There is no e9999 on the page now/);
+  assert.match(read(page, { from: title }), /reference.*line number.*find/);
   assert.match(read(page, { from: 5000 }), /has only 800 lines/);
 });
 
@@ -229,6 +230,7 @@ test('find gives the lines with one of the texts, under their headings', () => {
 
 test('find says so when nothing matches', () => {
   assert.equal(read(handbook, { find: 'cost|fee' }), 'Nothing on the page contains "cost" or "fee".');
+  assert.match(read(handbook, { find: '^price.*' }), /literally.*RegExp/);
   assert.equal(read(handbook, { find: /x{9}/ }), 'Nothing on the page contains /x{9}/.');
 });
 

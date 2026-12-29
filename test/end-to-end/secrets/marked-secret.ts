@@ -205,7 +205,7 @@ export const markedSecret = set('marked-secret', {
       };
       for (const [what, code] of Object.entries(does)) {
         const r = await t.run(`${go(what)} ${code}`);
-        t.has(r.told, /marked secret, so nothing its page shows/, `${what}: it says so`);
+        t.has(r.told, /marked secret\. Page details and errors hidden/, `${what}: it says so`);
         hides(r, what);
       }
       const { tab } = await t.run(`${go('closed')} await page.click('#moves');`);

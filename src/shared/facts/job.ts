@@ -47,6 +47,7 @@ export type JobFact = { readonly about: 'job' } &
         readonly at: ScriptLine | undefined;
         readonly became: Became;
       }
+    | { readonly is: 'background' }
     | { readonly is: 'shared by all tabs'; readonly what: SharedByAll }
     /** Its tabs are offline, and their pages can see nothing of it but that requests fail. */
     | { readonly is: 'says online' }
@@ -128,6 +129,13 @@ export function sayJob(fact: JobFact): readonly Draft[] {
     case 'failed':
       return [
         line`Your script failed${failedAt(fact.at)}`,
+        ...(typeof fact.error === 'string' &&
+        /locator resolved to <(?:input|button) [^>\n]*aria-hidden="true"/.test(fact.error) &&
+        fact.error.includes('intercepts pointer events')
+          ? [
+              line`Another element covered a control marked aria-hidden. Look for its visible label or button. Use Enter in a form field only if you intend to submit.`,
+            ]
+          : []),
         ...(fact.error === undefined
           ? []
           : [typeof fact.error === 'string' ? new Shown(fact.error) : line`The error: ${unsaid(fact.error)}`]),
@@ -165,6 +173,10 @@ export function sayJob(fact: JobFact): readonly Draft[] {
     }
     case 'shared by all tabs':
       return [line`${INSTEAD[fact.what]}`];
+    case 'background':
+      return [
+        line`bringToFront() leaves the tab in the background. Use its page directly. For keyboard input, focus the field with locator.focus().`,
+      ];
     case 'says online':
       return [
         line`Your tabs are offline: every request fails. But \`navigator.onLine\` still says true there and no \`offline\` event came, because the browser can change that only for other tabs too, also those of the person. If your page goes by it: await page.evaluate(() => { Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true }); dispatchEvent(new Event('offline')) })`,

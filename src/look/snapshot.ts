@@ -8,8 +8,7 @@
 //
 // Quoting is YAML's, but one element never takes more than one line.
 //
-// Playwright marks as clickable only the outermost of the elements with a hand as pointer, and gives a reference only to
-// what is visible and not covered by something else.
+// Playwright marks only the outermost hand cursor. A reference can still point to a covered control.
 
 /** How texts are treated on their way in, before anything can cut or join them. */
 export type Reads = (text: string) => string;

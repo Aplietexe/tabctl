@@ -25,7 +25,11 @@ export interface Read {
 export function read(view: View, { find, from }: Wanted = {}): Read {
   const lines = view.flatMap(short);
   const start = from === undefined ? 0 : startAt(lines, from);
-  if (start === undefined) return only(`There is no ${from} on the page now. look(page) shows what there is.`);
+  if (start === undefined) {
+    if (typeof from === 'string' && /^(?:f\d+)?e\d+$/.test(from))
+      return only(`There is no ${from} on the page now. Use look(page) for fresh references.`);
+    return only("Use a reference or line number for from. To search for text, use look(page, {find: 'price'}).");
+  }
   if (start >= lines.length && start > 0) return only(`The page has only ${lines.length} lines now.`);
   return find === undefined ? part(lines, start) : matches(view, start ? lines[start] : undefined, find);
 }
@@ -85,7 +89,7 @@ function rest(lines: View, end: number): string {
   const more = headings.length > shown.length ? ` · … ${headings.length} in all` : '';
   return [
     `… ${lines.length - end} more lines. Go on with look(page, {from: ${end + 1}}) or search with look(page, {find: 'one text|another'}).`,
-    ...(shown.length ? [`Headings to come, which also work as \`from\`: ${shown.join(' · ')}${more}`] : []),
+    ...(shown.length ? [`Headings to come, with their references for \`from\`: ${shown.join(' · ')}${more}`] : []),
   ].join('\n');
 }
 
@@ -121,7 +125,13 @@ function matches(view: View, start: Piece | undefined, find: string | RegExp): R
     found.push(...group);
     for (const one of [...above, line]) if (group.includes(one.text)) whole.add(one);
   }
-  if (!count) return only(`Nothing on the page contains ${words}${start ? ' from there on' : ''}.`);
+  if (!count) {
+    const hint =
+      typeof find === 'string' && /[\\^$*+?[\]{}]/.test(find)
+        ? ' Strings match literally. For a pattern, pass a RegExp.'
+        : '';
+    return only(`Nothing on the page contains ${words}${start ? ' from there on' : ''}.${hint}`);
+  }
   const total = `${count} ${count === 1 ? 'line matches' : 'lines match'}`;
   found.push(shown < count ? `… ${total}, the first ${shown} are above. Search for something narrower.` : `(${total})`);
   return { text: found.join('\n'), lines: [...whole] };

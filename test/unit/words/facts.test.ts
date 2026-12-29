@@ -101,6 +101,7 @@ const each = (x: string): Record<Kind<Fact>, Fact> => {
       became: 'unknown',
     },
     'job: shared by all tabs': { about: 'job', is: 'shared by all tabs', what: 'clock' },
+    'job: background': { about: 'job', is: 'background' },
     'job: says online': { about: 'job', is: 'says online' },
     'machine: connection broke': { about: 'machine', is: 'connection broke', machine: mac, job, error: x },
     'machine: not reached': {
@@ -378,7 +379,7 @@ test('what is not known is never called unchanged', () => {
     waiting = [order],
     coming = waiting.slice(1),
   ) => lines({ about: 'page', is: 'compared', ...same, change, waiting, coming }).join(' ');
-  assert.match(compared({ is: 'nothing' }, []), /^look\(page\) shows no change in mac\/chrome:812\.$/);
+  assert.match(compared({ is: 'nothing' }, []), /^look\(page\) shows no change in the text of mac\/chrome:812\.$/);
   assert.match(compared({ is: 'nothing' }), /^No reply yet to POST \/order \(in mac\/chrome:812\)\.$/);
   assert.match(compared({ is: 'unknown', why: 'too slow' }), /not known.* No reply yet/);
   assert.doesNotMatch(compared({ is: 'unknown', why: 'too slow' }, []), /nothing/i);
@@ -479,6 +480,28 @@ test('a path for the next script is one that JavaScript understands', () => {
   assert.match(given('/home/me/Downloads/r.zip'), /give\("\/home\/me\/Downloads\/r\.zip"\)$/);
 });
 
+test('identical refusals leave room for a different failure', () => {
+  const failed = {
+    about: 'page',
+    is: 'refused by server',
+    request: order,
+    status: 429,
+    tab,
+    closed: false,
+    says: '',
+  } as const;
+  const messages = lines(
+    ...Array<Fact>(12).fill(failed),
+    { ...failed, status: 500 },
+    { ...failed, tab: now },
+    { ...failed, request: { ...order, url: 'https://shop.example/order?x=2' } },
+  );
+  assert.equal(messages.length, 4);
+  assert.match(messages[0]!, /429.*×12/);
+  assert.match(messages[1]!, /500/);
+  assert.match(messages[2]!, /chrome:930/);
+});
+
 test('a page cannot fill the answer', () => {
   const question = (i: number): Fact => ({
     about: 'page',
@@ -498,7 +521,7 @@ test('a page cannot fill the answer', () => {
     coming: [],
   });
   assert.equal(said.length, 8 + 8 + 1 + 1);
-  assert.equal(said.at(-2), 'look(page) shows no change in mac/chrome:812.');
+  assert.equal(said.at(-2), 'look(page) shows no change in the text of mac/chrome:812.');
   assert.equal(
     said.at(-1),
     'Left out here, because there were too many: 992 questions of pages, 992 things that pages asked the browser for.',

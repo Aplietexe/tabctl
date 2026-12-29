@@ -55,7 +55,7 @@ const SENDS = /^(post|put|patch|delete|fetch)$/;
 
 const INSTEAD: Readonly<Record<string, string>> = {
   'Browser.newContext':
-    "There is only the person's own browser here. For another tab use open(url). For one with other cookies, a private window: chrome('windows.create', {incognito: true}).",
+    "There is only the person's own browser here. For another tab use open(url). For viewport size use page.setViewportSize(). A private window requires permission for the extension in Incognito.",
   'Browser.newPage': "There is only the person's own browser here. For another tab use open(url).",
   'BrowserType.launch': "There is only the person's own browser here. For another tab use open(url).",
   'BrowserContext.grantPermissions':

@@ -73,6 +73,7 @@ function asData(
   if (named !== undefined) return named;
   const kind = kindOf(value);
   if (kind !== undefined) return `(${kind})`;
+  if (value instanceof Promise) return '(Promise, use await before returning this value)';
   if (value instanceof Error) return `${value.name}: ${value.message}`;
   const inside = new Set([...above, value]);
   const next = (one: unknown): unknown => asData(one, stand, inside, met);

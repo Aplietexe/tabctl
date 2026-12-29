@@ -129,9 +129,7 @@ export function sayTab(fact: TabFact): readonly Draft[] {
           : []),
       ];
     case 'secret':
-      return [
-        line`${fact.tab} is marked secret, so nothing its page shows, asks or says in errors is given here, and of this answer only what the script gave with give() is in a file.`,
-      ];
+      return [line`${fact.tab} is marked secret. Page details and errors hidden. Only give() saves files.`];
     case 'passwords unknown':
       return [
         line`The page in ${fact.tab} did not answer at the end. A password that it has put into a field by itself is not known then, and not hidden here.`,

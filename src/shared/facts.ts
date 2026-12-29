@@ -63,12 +63,24 @@ const isKind = (is: string): is is Kind => Object.hasOwn(CAUSED_BY_PAGE, is);
 /** All facts of one answer, in their order. */
 export function sayAll(facts: readonly Fact[]): readonly Draft[] {
   const counts = new Map<Kind, number>();
-  const drafts = facts.flatMap((fact) => {
+  const groups = Map.groupBy(facts, (fact, i) => {
+    if (fact.is !== 'refused by server' && fact.is !== 'request failed') return i;
+    const { method, url } = fact.request;
+    const reason = fact.is === 'refused by server' ? [fact.status, fact.says] : [fact.arrived, fact.error];
+    return JSON.stringify([fact.tab.written(), fact.closed, method, url, ...reason]);
+  });
+  const drafts = [...groups.values()].flatMap((group) => {
+    const fact = group[0]!;
     const kind = fact.about === 'window' || fact.about === 'file' ? fact.about : fact.is;
     if (!isKind(kind)) return say(fact);
     const count = (counts.get(kind) ?? 0) + 1;
+    if (count > MOST) {
+      counts.set(kind, count + group.length - 1);
+      return [];
+    }
     counts.set(kind, count);
-    return count > MOST ? [] : say(fact);
+    if (fact.about === 'page' && group.length > 1) return sayPage(fact, group.length);
+    return say(fact);
   });
   const left = [...counts].filter(([, count]) => count > MOST);
   if (!left.length) return drafts;

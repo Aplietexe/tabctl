@@ -51,6 +51,7 @@ const FRAME = new RegExp(`^ +at .*${FILE}\\w+:\\d+`, 'm');
 /** What is done for a script goes on later, when nobody knows any more who asked. `asked` was made at that time. */
 export function withLine<T>(made: Promise<T>, asked: Error): Promise<T> {
   return made.catch((error: unknown) => {
+    if (error instanceof Error && error.message.includes('\u001b')) error.message = error.message.replace(COLOUR, '');
     if (error instanceof Error && !FRAME.test(error.stack ?? '')) error.stack = `${error.stack}\n${asked.stack}`;
     throw error;
   });

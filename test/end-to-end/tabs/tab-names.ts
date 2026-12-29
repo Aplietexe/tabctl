@@ -129,7 +129,10 @@ export const tabNames = set('tab-names', {
     }),
     check('tabs are never brought to the front', async (t) => {
       const before = (await t.witness.tabs()).filter((x) => x.active && t.bench.persons.some((p) => p.id === x.id));
-      await t.run(`await page.goto(${js(t.page('/plain'))}); await page.bringToFront(); await page.click('#count')`);
+      const result = await t.run(
+        `await page.goto(${js(t.page('/plain'))}); await page.bringToFront(); await page.bringToFront(); await page.click('#count')`,
+      );
+      t.is(result.told.match(/bringToFront/g)?.length === 1, 'one explanation for both calls', result.text);
       const after = await t.witness.tabs();
       for (const b of before)
         t.is(after.find((x) => x.id === b.id)?.active === true, 'the person’s tab is still in front', b);

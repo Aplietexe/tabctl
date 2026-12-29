@@ -9,7 +9,7 @@ export type WindowFact = { readonly about: 'window'; readonly tab: Name } & (
   | { readonly is: 'app'; readonly address: string }
   | { readonly is: 'permission'; readonly permission: Permission }
   | { readonly is: 'possible permission'; readonly permission: EarlyPermission }
-  /** `waits`: it could not be told no, and the window stays open. */
+  /** `waits`: we could not confirm dismissal. Chrome may still be waiting. */
   | { readonly is: 'only a person'; readonly asks: ForPerson; readonly waits?: true }
   | { readonly is: 'printed'; readonly pdf: Known<{ readonly path: string }> }
   /** `true`: a script waited but could not answer. `no click`: Chrome blocked the chooser. */
@@ -98,7 +98,7 @@ export function sayWindow(fact: WindowFact): readonly Draft[] {
     case 'only a person':
       return [
         fact.waits
-          ? line`The page in ${tab} asked for something only a person can answer: ${PERSON[fact.asks]}. The window for it stays open, and clicks do not reach the page until it is loaded again.`
+          ? line`The page in ${tab} asked for something only a person can answer: ${PERSON[fact.asks]}. If a window blocks clicks, check for unsaved work before reloading the page.`
           : line`The page in ${tab} asked for something only a person can answer, so it was told no: ${PERSON[fact.asks]}.`,
       ];
     case 'printed':

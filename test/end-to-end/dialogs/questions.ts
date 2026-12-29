@@ -50,6 +50,7 @@ export const questions = set('questions', {
       const r = await t.run(press(t, '/in-page', 'go'));
       t.has(r.told, /"Saved it"/, 'the message');
       t.has(r.told, /"Remove this address\?"[^\n]*cancel/i, 'the question and the answer Cancel');
+      t.has(r.told, /d\.type\(\) === 'confirm'.*d\.message\(\) === expected.*d\.dismiss/, 'only the intended question');
       t.has(r.told, /"Your name\?"/, 'the third');
       t.is(js(t.told('answer')[0]?.data) === '[null,false,null]', 'the page got the same', t.told('answer'));
       await goesOn(t, r);

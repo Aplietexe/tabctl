@@ -19,6 +19,7 @@ void test('a text is itself, data is JSON, and what JSON does not know has words
     [12n, ['"12"']],
     [new Map([['a', new Set([1])]]), ['{"a":[1]}']],
     [new Error('no'), ['"Error: no"']],
+    [{ file: Promise.resolve('ready') }, ['{"file":"(Promise, use await before returning this value)"}']],
     [{ constructor: 'test', _type: 'Page', _connection: 1 }, ['{"constructor":"test","_type":"Page","_connection":1}']],
     [round, ['{"a":1,"again":"(the same again)"}']],
     [{ at: new Date(0), like: /a/g }, ['{"at":"1970-01-01T00:00:00.000Z","like":"/a/g"}']],

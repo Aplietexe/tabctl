@@ -215,7 +215,7 @@ test('after a look at all of the page, or at what is new in it, there is nothing
   assert.deepEqual(await answer(), []);
   await act();
   doings.handedOn(script, look('two'));
-  assert.deepEqual(await answer(), ['look(page) shows no change in mac/chrome:1.']);
+  assert.deepEqual(await answer(), ['look(page) shows no change in the text of mac/chrome:1.']);
 });
 
 test('a look that the agent did not get counts for nothing', async () => {
@@ -227,10 +227,10 @@ test('a look that the agent did not get counts for nothing', async () => {
 test('only another address is told, once', async () => {
   await act(() => (tab.address = 'https://shop.example/start#step-2'));
   assert.deepEqual(await answer(), [
-    'mac/chrome:1 went to https://shop.example/start#step-2. look(page) shows no other change.',
+    'mac/chrome:1 went to https://shop.example/start#step-2. look(page) shows no other change in the text.',
   ]);
   await act();
-  assert.deepEqual(await answer(), ['look(page) shows no change in mac/chrome:1.']);
+  assert.deepEqual(await answer(), ['look(page) shows no change in the text of mac/chrome:1.']);
 });
 
 test('of a beacon only a refusal is told', async () => {
@@ -239,10 +239,10 @@ test('of a beacon only a refusal is told', async () => {
   tab.answers(sent ?? assert.fail(), 409, {}, 'Out of stock');
   assert.deepEqual(await answer(), [
     'The server refused POST /save: 409 "Out of stock" (in mac/chrome:1)',
-    'look(page) shows no change in mac/chrome:1.',
+    'look(page) shows no change in the text of mac/chrome:1.',
   ]);
   await act(() => void tab.sends('ping', 'POST', '/save'));
-  assert.deepEqual(await answer(), ['look(page) shows no change in mac/chrome:1.']);
+  assert.deepEqual(await answer(), ['look(page) shows no change in the text of mac/chrome:1.']);
 });
 
 test('an answer that still comes is told as that, unless it has no end', async () => {
@@ -251,13 +251,16 @@ test('an answer that still comes is told as that, unless it has no end', async (
     return (await answer()).join(' ');
   };
   assert.equal(await answered({}), 'The answer to GET /list is still coming (in mac/chrome:1).');
-  assert.equal(await answered({ 'content-type': 'text/event-stream' }), 'look(page) shows no change in mac/chrome:1.');
-  assert.equal(await answered({}, '/poll'), 'look(page) shows no change in mac/chrome:1.');
+  assert.equal(
+    await answered({ 'content-type': 'text/event-stream' }),
+    'look(page) shows no change in the text of mac/chrome:1.',
+  );
+  assert.equal(await answered({}, '/poll'), 'look(page) shows no change in the text of mac/chrome:1.');
   const list = tab.sends('fetch', 'GET', '/list');
   await act(() => tab.answers(list, 200));
   assert.equal(
     await answer().then((all) => all.join()),
-    'look(page) shows no change in mac/chrome:1.',
+    'look(page) shows no change in the text of mac/chrome:1.',
     'the script did not send it',
   );
 });
@@ -273,7 +276,11 @@ test('what a page saves is still coming until all of its answer is there', async
         tab.answers((sent = tab.sends('fetch', method, '/order')), 200);
         tab.ends(sent, error);
       });
-      assert.deepEqual(await answer(), ['look(page) shows no change in mac/chrome:1.'], 'the server has it');
+      assert.deepEqual(
+        await answer(),
+        ['look(page) shows no change in the text of mac/chrome:1.'],
+        'the server has it',
+      );
     }
   }
   await act(() => tab.answers(tab.sends('fetch', 'POST', '/order'), 409, {}, 'No seats left'));
@@ -287,7 +294,7 @@ test('an answer that is all there is not still coming, also if the page does not
   await act(() => tab.answers(tab.sends('fetch', 'POST', '/unread'), 409, {}, 'No seats left'));
   assert.deepEqual(await answer(), [
     'The server refused POST /unread: 409 "No seats left" (in mac/chrome:1)',
-    'look(page) shows no change in mac/chrome:1.',
+    'look(page) shows no change in the text of mac/chrome:1.',
   ]);
 });
 
@@ -402,7 +409,11 @@ test('a page that is left after an action is shown as it is now, and nothing is 
     'new',
   ]);
   await act();
-  assert.deepEqual(await answer(), ['look(page) shows no change in mac/chrome:1.'], 'the agent has seen that one');
+  assert.deepEqual(
+    await answer(),
+    ['look(page) shows no change in the text of mac/chrome:1.'],
+    'the agent has seen that one',
+  );
 });
 
 test('goForward() with nowhere to go loads nothing, and so does another place of the same page', async () => {

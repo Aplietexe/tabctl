@@ -72,6 +72,12 @@ export const look = set('look', {
       'Canvas',
       `${FILLER}<canvas id="c" width="900" height="600"></canvas><script>const x = c.getContext('2d'); x.fillStyle = 'teal'; x.fillRect(0, 0, 900, 600)</script>`,
     ),
+    '/submit': page(
+      'Search',
+      `${FILLER}<form onsubmit="tell('sent'); return false">
+      <div role="main"><input type="submit" aria-hidden="true" value="Go" style="position:absolute;clip-path:inset(50%)">
+      <button>Search</button></div></form>`,
+    ),
     '/hidden': page(
       'Hidden',
       `${FILLER}<style>p { max-width: 600px }</style>
@@ -190,6 +196,17 @@ export const look = set('look', {
       t.has(c.text, /screenshot|picture|canvas|image/i, 'a large area is only a picture');
       const plain = await t.run(`await page.goto(${js(t.page('/plain'))}); return look(page)`);
       t.hasNot(plain.text, /screenshot|only a picture/i, 'not said of a page without one');
+    }),
+    check('a covered submit control is explained without submitting', async (t) => {
+      const r = await t.run(
+        `await page.goto(${js(t.page('/submit'))}); await page.locator('input').click({timeout: 1500})`,
+      );
+      t.is(!r.ok && !t.told('sent').length, 'no submission', r.text);
+      t.has(r.told, /covered.*aria-hidden/, 'why the click failed');
+      const next = await t.run(`await page.getByRole('main').getByRole('button',{name:'Search'}).click()`, {
+        tab: r.tab,
+      });
+      t.is(next.ok && t.told('sent').length === 1, 'the visible button works', next.text);
     }),
     check('text that people cannot see is marked, and only that', async (t) => {
       const r = await t.run(`await page.goto(${js(t.page('/hidden'))}); return look(page)`);

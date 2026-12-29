@@ -44,6 +44,7 @@ export function ownMethods(
 ): Readonly<Record<string, Method>> {
   const { setups } = script;
   let toldOffline = false;
+  let toldBackground = false;
   let forAll: Headers = {};
   const forPage = new WeakMap<Page, Headers>();
   const setHeaders = async (page: Page): Promise<Undo> => {
@@ -72,8 +73,10 @@ export function ownMethods(
       const tab = tabOf(real);
       if (tab !== undefined) await hands.closeTab(script, tab);
     },
-    // Tabs never come to the front.
-    'Page.bringToFront': async () => {},
+    'Page.bringToFront': async () => {
+      if (!toldBackground) script.tell({ about: 'job', is: 'background' });
+      toldBackground = true;
+    },
     // It can be one that another script uses.
     'Page.opener': async (real) => {
       const opener = await (real as Page).opener();
