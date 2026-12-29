@@ -187,6 +187,8 @@ export async function comesToFront(start: () => Promise<void>): Promise<void> {
 /** Puts an app of the person in front of the browser. `place`: that of its window, and its size. */
 export async function openAnotherApp(): Promise<{
   place(): Promise<readonly [number, number, number, number]>;
+  /** On Windows, Chrome's windows from front to back, without giving any of them the keyboard. */
+  readonly chromeWindows?: () => Promise<readonly string[]>;
   close(): Promise<void>;
 }> {
   if (process.platform === 'darwin') {
@@ -211,6 +213,7 @@ export async function openAnotherApp(): Promise<{
   await helper.ask('place', app.pid ?? 0, ...place);
   return {
     place: async () => place,
+    chromeWindows: async () => (await helper.ask('chrome')).split(' '),
     close: async () => {
       app.kill();
       await helper.ask('lock', before);

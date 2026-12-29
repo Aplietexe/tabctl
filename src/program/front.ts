@@ -39,8 +39,13 @@ export class Front {
 
   async create(): Promise<TabId> {
     const watching = this.used();
-    // The tab can open a window as soon as the agent has it.
-    const [{ tab }] = await Promise.all([this.#channel.ask('create', {}), watching?.ready]);
-    return tab;
+    const after = watching?.creating && (await watching.creating());
+    try {
+      // The tab can open a window as soon as the agent has it.
+      const [{ tab }] = await Promise.all([this.#channel.ask('create', {}), watching?.ready]);
+      return tab;
+    } finally {
+      after?.();
+    }
   }
 }
