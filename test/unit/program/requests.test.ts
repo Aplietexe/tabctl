@@ -32,9 +32,26 @@ function setUp() {
   const came = (url: string, began = Date.now()) => requests.came(page as unknown as Page, 'POST', url, began + 2);
   const unfinished = () => requests.unfinished(page as unknown as Page);
   const waiting = (): number => unfinished().waiting.length;
-  return { documents, sends, ends, waiting, answers, came, unfinished };
+  const loading = () => requests.loading(page as unknown as Page);
+  const waitedFor = () => requests.waitedFor(page as unknown as Page);
+  return { documents, sends, ends, waiting, answers, came, unfinished, loading, waitedFor };
 }
 const ALL = 'https://a.example/graphql';
+
+void test('a missing end cannot keep a page loading or renew a warning on every timeout', () => {
+  const { sends, loading, waitedFor, unfinished } = setUp();
+  const lost = sends(ALL);
+  mock.timers.tick(10 * SECOND);
+  waitedFor();
+  assert.deepEqual(unfinished().waiting, [lost], 'the agent hears what it waited for');
+  mock.timers.tick(10 * SECOND);
+  assert.equal(loading(), false);
+  const next = sends(ALL);
+  assert.equal(loading(), true);
+  mock.timers.tick(10 * SECOND);
+  waitedFor();
+  assert.deepEqual(unfinished().waiting, [next]);
+});
 
 void test('what a page asks for again and again is not waited for once its server took longer than anybody waits', () => {
   const { documents, sends, ends, waiting } = setUp();

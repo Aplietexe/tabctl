@@ -59,7 +59,8 @@ export const requests = set('requests', {
     },
   },
   routes: {
-    '/plain.js': ({ headers, query }, res) => {
+    '/plain.js': async ({ headers, query, k }, res) => {
+      if (query.has('early')) await until('the page to stop the worker', () => wasRead.delete(k), 60_000);
       if (!query.has('hold') && headers['sec-fetch-dest'] === 'worker')
         return reply(res, 200, "postMessage('ready')", 'text/javascript');
       res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' });
@@ -126,6 +127,16 @@ export const requests = set('requests', {
       t.has(r.told, /may be incomplete.*GET \/plain\.js/, 'the regular script is still loading');
       t.hasNot(r.told, /GET \/plain\.js ×/, 'only one of the two requests is pending');
       t.has(r.told, /No reply yet to POST \/submit/, 'the server has not answered the submission');
+    }),
+    check('a worker script is stopped before the server sends headers', async (t) => {
+      const r = await t.run(`const sent = page.waitForRequest(r => r.url().includes('/plain.js'));
+        await page.goto(${js(t.page('/compute', { early: 1 }))});
+        await sent;
+        await page.evaluate(() => { task.terminate(); void post('/read') });
+        await page.waitForLoadState('networkidle', { timeout: ${SOON_MS} });
+        return 'idle after ' + await page.innerText('#result')`);
+      t.has(r.rest, /idle after Waiting/, 'the worker never ran');
+      t.hasNot(r.told, /may be incomplete/, 'the stopped worker left nothing pending');
     }),
     check('a worker script is still arriving when the page stops the worker', async (t) => {
       const r = await t.run(`const began = page.waitForResponse(r => r.url().includes('/plain.js'));
