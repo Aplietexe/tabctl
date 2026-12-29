@@ -107,9 +107,9 @@ export const shadowRootsAndFrames = set('shadow-roots-and-frames', {
     }),
     check('another extension gets its frame back in a personal tab without reloading the page', async (t) => {
       const id = await t.witness.open(t.page('/plain', { frame: 1 }));
-      const popup = () =>
+      const popup = (query = '') =>
         t.witness.browser(
-          `chrome.runtime.getContexts({tabIds:[${id}]}).then(list => list.some(c => c.documentUrl.endsWith('/frame.html')))`,
+          `chrome.runtime.getContexts({tabIds:[${id}]}).then(list => list.some(c => c.documentUrl.endsWith('/frame.html${query}')))`,
         );
       await until('the other extension to open its frame', popup);
       const running = t.run(
@@ -128,6 +128,20 @@ export const shadowRootsAndFrames = set('shadow-roots-and-frames', {
       });
       t.is(again.ok && /^2$/m.test(again.rest), 'the page kept its state and the next script works', again.text);
       await until('the frame to come back again', popup);
+      const person = await t.witness.into(id);
+      try {
+        const box = await person.evaluate("document.getElementById('others-frame').getBoundingClientRect().toJSON()");
+        const x = Number(field(box, 'left')) + 10;
+        const y = Number(field(box, 'top')) + 10;
+        await until('the button in the restored frame to submit its form', async () => {
+          if (await popup('?used=yes')) return true;
+          for (const type of ['mousePressed', 'mouseReleased'] as const)
+            await person.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+          return false;
+        });
+      } finally {
+        await person.leave();
+      }
       await t.witness.browser(`chrome.tabs.remove(${id})`);
     }),
   ],
