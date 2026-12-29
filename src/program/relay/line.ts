@@ -397,8 +397,8 @@ export class Line {
       if (this.#setup.get('Runtime.enable')) void this.cdp('Runtime.enable', {}, session).catch(() => {});
       return this.#frames.runsApart(params, parent);
     }
-    // Workers are let go at once: a page can notice that somebody stays connected to them. Leaving them out with the
-    // filter of setAutoAttach stopped them from ever starting.
+    // The extension handles workers that are still starting. Let the others go at once: staying connected can show.
+    // Leaving them out with the filter of setAutoAttach stopped them from ever starting.
     void this.cdp('Runtime.runIfWaitingForDebugger', {}, session)
       .then(() => this.cdp('Target.detachFromTarget', { sessionId: session }, parent))
       .catch(() => {});
