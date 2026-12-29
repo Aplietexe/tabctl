@@ -111,7 +111,13 @@ export type BrowserEvent =
   | { readonly on: 'password'; readonly tab: TabId; readonly text: string }
   /** What tabctl's own part in the page says. A page can forge it: treat it as text from the page. */
   | { readonly on: 'page'; readonly tab: TabId; readonly says: string }
-  | { readonly on: 'toApp'; readonly tab: TabId; readonly url: string; readonly back?: boolean }
+  | {
+      readonly on: 'toApp';
+      readonly tab: TabId;
+      readonly url: string;
+      readonly back?: boolean;
+      readonly possiblePrompt?: true;
+    }
   /** The page asks for what only the person can give. `refused`: it was told no, as by Cancel. Else it waits. */
   | { readonly on: 'asks'; readonly tab: TabId; readonly what: string; readonly refused: boolean }
   /**

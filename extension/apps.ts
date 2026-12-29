@@ -89,29 +89,48 @@ export function listen(): void {
     if (known !== (known = used.join())) guardIn([...used]);
   });
 
-  const answers = new Map<string, { readonly answer: Answer; readonly app: string | undefined }>();
+  const pages: chrome.webRequest.RequestFilter = { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] };
+  const answers = new Map<
+    string,
+    { readonly answer: Answer; readonly app: string | undefined; readonly url: string; reported: boolean }
+  >();
   chrome.webRequest.onHeadersReceived.addListener(
     ({ tabId, frameId, url, statusCode: status, responseHeaders }) => {
       const opener = frameId === 0 ? empty.get(tabId) : undefined;
       if (opener === undefined && !isUsed(tabId)) return undefined;
       const header = (which: string): string =>
         responseHeaders?.find(({ name }) => name.toLowerCase() === which)?.value ?? '';
-      const next = status >= 300 && status < 400 ? header('location') : '';
+      const next = [301, 302, 303, 307, 308].includes(status) ? header('location') : '';
       const to = next && URL.parse(next, url)?.href;
       const answer = { status, disposition: header('content-disposition'), type: header('content-type') };
-      answers.set(`${tabId} ${frameId}`, { answer, app: to && opensApp(to) ? to : undefined });
-      // The rule may not count for this window yet.
-      if (to && opener !== undefined) onlyLeadsToApp(tabId, opener, to);
+      const app = to && opensApp(to) ? to : undefined;
+      const reported = app !== undefined && opener !== undefined;
+      answers.set(`${tabId} ${frameId}`, { url, answer, app, reported });
+      // The rule may not count for this window yet. Closing it races the browser's question.
+      if (reported) {
+        close(tabId);
+        tell({ on: 'toApp', tab: opener as TabId, url: app, back: false, possiblePrompt: true });
+      }
       return undefined;
     },
-    { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] },
+    pages,
     ['responseHeaders'],
   );
+  // A redirect the rule let through. Chrome can cut the debugger and never report a navigation error.
+  chrome.webRequest.onBeforeRedirect.addListener(({ tabId, frameId, url, redirectUrl }) => {
+    const last = answers.get(`${tabId} ${frameId}`);
+    if (!last || last.url !== url || last.reported || !opensApp(redirectUrl)) return;
+    last.reported = true;
+    tell({ on: 'toApp', tab: tabId as TabId, url: redirectUrl, back: false, possiblePrompt: true });
+  }, pages);
   chrome.webNavigation.onCommitted.addListener(({ tabId, frameId }) => {
     answers.delete(`${tabId} ${frameId}`);
     if (frameId === 0) empty.delete(tabId);
   });
-  chrome.tabs.onRemoved.addListener((tab) => empty.delete(tab));
+  chrome.tabs.onRemoved.addListener((tab) => {
+    empty.delete(tab);
+    answers.delete(`${tab} 0`);
+  });
   // Told once the browser is done with the refused page. If the tab goes back before that, the error page comes last.
   chrome.webNavigation.onErrorOccurred.addListener(({ tabId, frameId, parentFrameId, url, error }) => {
     const key = `${tabId} ${frameId}`;
@@ -119,6 +138,7 @@ export function listen(): void {
     answers.delete(key);
     if (frameId === 0 && empty.has(tabId)) tellOpening(tabId);
     else if (!isUsed(tabId)) return;
+    if (last?.reported && (last.url === url || last.app === url)) return;
     const app = opensApp(url) ? url : error.includes('BLOCKED_BY_CLIENT') ? last?.app : undefined;
     const tab = tabId as TabId;
     if (app !== undefined) {

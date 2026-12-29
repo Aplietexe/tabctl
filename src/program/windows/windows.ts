@@ -42,6 +42,7 @@ export function openWindows(around: Around, { saved }: Pick<Files, 'saved'>): Wi
     }
     if (event.on === 'toApp') {
       const { tab, url } = event;
+      if (event.possiblePrompt === true) return tell(tab, { is: 'app', address: url, possiblePrompt: true });
       tell(tab, { is: 'app', address: url });
       if (event.back === false || returning.has(tab)) return;
       // It fails when the tab closes.

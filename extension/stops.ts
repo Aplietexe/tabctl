@@ -26,8 +26,10 @@ import { tell } from './port.ts';
 import { type At, isRefused, post, send } from './send.ts';
 
 type Step = () => Promise<boolean>;
+type Opening = { readonly scriptIds: string[]; collecting: boolean; pasteSeen?: true; mediaSeen?: true };
 type Document = {
   readonly world: number;
+  opening?: Opening;
   ours: Promise<number> | null;
   readonly steps: Step[];
   /** What is not set yet. Many pages are only read, so that is done when something is clicked. */
@@ -37,7 +39,6 @@ type Page = {
   readonly documents: Map<string, Document>;
   readonly ids: Set<string>;
   readonly parsed: PromiseWithResolvers<void>;
-  opening?: { readonly world: number; readonly scriptIds: string[]; collecting: boolean };
   isUsed: boolean;
 };
 type Part = {
@@ -55,6 +56,8 @@ type Watched = {
   mark: string | undefined;
   /** Our script on its way into a part, and documents in which it has just begun. */
   readonly starting: Set<Promise<unknown>>;
+  /** A call can be known while we still check whether a camera or microphone is there. */
+  readonly reporting: Set<Promise<void>>;
   /** A click has to wait for it, */
   busy: Promise<unknown> | null;
   /** but only until this. */
@@ -101,6 +104,7 @@ export function watch(tabId: number, on: boolean): void {
     on,
     mark: undefined,
     starting: new Set(),
+    reporting: new Set(),
     busy: null,
     limit: null,
   };
@@ -183,7 +187,8 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   const isRoot = frame === part.root;
   if (isRoot) part.page = newPage();
   const { page } = part;
-  const document: Document = { world, ours: null, steps: [], rest: [] };
+  const opening: Opening = { scriptIds: [], collecting: true };
+  const document: Document = { world, opening, ours: null, steps: [], rest: [] };
   page.documents.set(frame, document);
   // at once, because each further frame costs less then
   if (isTooMuch(page)) clear(at, page);
@@ -191,9 +196,8 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   // A request of zero duration needs a negative threshold. Chromium forgets its default of -1 on navigation.
   void post(at, 'Log.startViolationsReport', { config: [{ name: 'discouragedAPIUse', threshold: -2 }] });
   const isTop = isRoot && !at.sessionId;
-  if (isTop) page.opening = { world, scriptIds: [], collecting: true };
   await prepare(part, document, isTop);
-  if (isTop && page.opening) page.opening.collecting = false;
+  opening.collecting = false;
   if (document.rest.length === 0) return;
   await page.parsed.promise;
   // The page stands still for each. So the page itself gets some, and a frame gets one: that is when it gets those of the
@@ -282,6 +286,10 @@ async function read(part: Part, caller: number): Promise<(isCut: boolean) => Pro
       name,
       refuse: ({ name, message, hasStack = false }) => refuse(name, message, hasStack),
     });
+    if (document.opening) {
+      if (words.includes('clipboard')) document.opening.pasteSeen = true;
+      if (words.some((word) => KINDS[word])) document.opening.mediaSeen = true;
+    }
     return async (isCut) => {
       // Without one, the page gets its no from the browser at once.
       const there = words.some((word) => KINDS[word]) ? await devices(at, ours()) : '';
@@ -312,41 +320,78 @@ async function isOpen(what: string, primaryUrl: string | undefined): Promise<boo
   return (await settings[what].get({ primaryUrl })).setting === 'ask';
 }
 
-/** An unused function can mention a call and a feature check can leave an instance. Even both are only a hint. */
+// Limit the total number of source lookups across the tab, including frames. A bundle can be one long line.
+const SCRIPTS = 4;
+const MAX_SOURCE = 1_048_576;
+
 export async function earlyPermissions(tab: TabId): Promise<EarlyPermission[]> {
-  const part = watched.get(tab)?.parts.get('');
-  if (!part?.page.opening) return [];
-  const { at, name, page } = part;
-  const { world, scriptIds } = part.page.opening;
-  delete page.opening;
-  const current = (): boolean => watched.get(tab)?.parts.get('')?.page === page;
+  const watching = watched.get(tab);
+  if (!watching?.on) return [];
+  await Promise.allSettled(watching.reporting);
+  const checks: Promise<EarlyPermission[]>[] = [];
+  let left = SCRIPTS;
+  for (const part of watching.parts.values()) {
+    for (const [frame, document] of part.page.documents) {
+      const { opening } = document;
+      if (!opening) continue;
+      delete document.opening;
+      if (!left || !opening.scriptIds.length) continue;
+      opening.scriptIds.splice(left);
+      left -= opening.scriptIds.length;
+      checks.push(possibleIn(tab, part, frame, document, opening).catch(() => []));
+    }
+  }
+  return [...new Set((await Promise.all(checks)).flat())];
+}
+
+/** An unused function can mention a call and a feature check can leave an instance. Even both are only a hint. */
+async function possibleIn(
+  tab: TabId,
+  part: Part,
+  frame: string,
+  document: Document,
+  opening: Opening,
+): Promise<EarlyPermission[]> {
+  const { at, name } = part;
+  const current = (): boolean =>
+    watched.get(tab)?.parts.get(at.sessionId ?? '') === part && part.page.documents.get(frame) === document;
   const source = async (scriptId: string): Promise<string> => {
     const result = await post(at, 'Debugger.getScriptSource', { scriptId });
     return (result as Protocol.Debugger.GetScriptSourceResponse | undefined)?.scriptSource ?? '';
   };
-  const text = (await Promise.all(scriptIds.map(source))).join('\n');
-  const paste = /\bnavigator\s*\??\.\s*clipboard\b/.test(text) && /\.\s*read(?:Text)?\s*\(/.test(text);
-  const media = /\bnavigator\s*\??\.\s*mediaDevices\b/.test(text) && /\.\s*getUserMedia\s*\(/.test(text);
+  const scripts = await Promise.all(opening.scriptIds.map(source));
+  const text = scripts.join('\n');
+  const paste =
+    !opening.pasteSeen && /\bnavigator\s*\??\.\s*clipboard\b/.test(text) && /\.\s*read(?:Text)?\s*\(/.test(text);
+  const media =
+    !opening.mediaSeen && /\bnavigator\s*\??\.\s*mediaDevices\b/.test(text) && /\.\s*getUserMedia\s*\(/.test(text);
   if ((!paste && !media) || !current()) return [];
   const { url, pendingUrl } = await chrome.tabs.get(tab);
   if (!url || pendingUrl || !/^https?:/.test(url)) return [];
 
-  // Runtime.queryObjects forces garbage collection.
+  // Runtime.queryObjects collects garbage. Even while a read waits, Chrome can lose the wrapper after a navigation.
+  // A direct call as the script's very first statement is a clue even then. A definition or string is not.
   const objectGroup = newName();
-  const hasLiveInstance = async (method: 'readText' | 'getUserMedia'): Promise<boolean> => {
-    const { objectId } = await evaluate(at, world, `${name}.prototypes.${method}`, { objectGroup });
+  const evidence = async (method: 'readText' | 'getUserMedia', first: RegExp): Promise<boolean> => {
+    const { objectId } = await evaluate(at, document.world, `${name}.prototypes.${method}`, { objectGroup });
     if (!objectId || !current()) return false;
+    if (scripts.some((script) => first.test(script))) return true;
     const result = await send(at, 'Runtime.queryObjects', { prototypeObjectId: objectId, objectGroup });
     const { objects } = result as Protocol.Runtime.QueryObjectsResponse;
     return /^Array\([1-9]\d*\)$/.test(objects.description ?? '');
   };
   try {
     const possible: EarlyPermission[] = [];
-    if (paste && (await isOpen('clipboard', url)) && (await hasLiveInstance('readText'))) possible.push('clipboard');
+    if (
+      paste &&
+      (await isOpen('clipboard', url)) &&
+      (await evidence('readText', /^\s*navigator\.clipboard\.read(?:Text)?\s*\(/))
+    )
+      possible.push('clipboard');
     if (
       media &&
       ((await isOpen('camera', url)) || (await isOpen('microphone', url))) &&
-      (await hasLiveInstance('getUserMedia'))
+      (await evidence('getUserMedia', /^\s*navigator\.mediaDevices\.getUserMedia\s*\(/))
     )
       possible.push('media');
     return current() ? possible : [];
@@ -383,16 +428,16 @@ export function hears(tabId: number, sessionId: string | undefined, method: stri
   if (method === 'Page.frameDetached') part?.page.documents.delete((params as { frameId: string }).frameId);
   if (method === 'Page.frameNavigated' && part) {
     const { frame } = params as { frame: { id: string; parentId?: string } };
-    if (frame.parentId === undefined) {
-      delete part.page.opening;
-      part.root = frame.id;
-    }
+    const document = part.page.documents.get(frame.id);
+    if (document) delete document.opening;
+    if (frame.parentId === undefined) part.root = frame.id;
   }
   if (method === 'Debugger.scriptParsed' && part) {
     const script = params as Protocol.Debugger.ScriptParsedEvent;
     const { url, executionContextId: world } = script;
     const { frameId } = (script.executionContextAuxData ?? {}) as { frameId?: string };
-    const { opening } = part.page;
+    const document = frameId === undefined ? undefined : part.page.documents.get(frameId);
+    const opening = document?.opening;
     if (url === part.source && frameId !== undefined) {
       // It fails when the document is gone.
       void starts(
@@ -401,20 +446,20 @@ export function hears(tabId: number, sessionId: string | undefined, method: stri
       );
     } else if (
       opening?.collecting &&
-      opening.world === world &&
-      opening.scriptIds.length < 4 &&
-      (script.startLine > 0 || script.startColumn > 0) &&
+      document?.world === world &&
+      opening.scriptIds.length < SCRIPTS &&
       !script.hasSourceURL &&
-      /^https?:/.test(url) &&
+      (/^https?:/.test(url) || url === 'about:srcdoc') &&
       script.length !== undefined &&
-      script.length <= 4096
+      script.length <= MAX_SOURCE
     )
       opening.scriptIds.push(script.scriptId);
   }
   if (method === 'Debugger.paused' && part) {
-    delete part.page.opening;
     const { callFrames } = params as { callFrames: { callFrameId: string }[] };
-    void stopped(part, callFrames[0]?.callFrameId).catch(() => {});
+    const work = stopped(part, callFrames[0]?.callFrameId).catch(() => {});
+    tab.reporting.add(work);
+    void work.then(() => tab.reporting.delete(work));
   }
   if (method === 'Log.entryAdded') {
     const { source, text = '' } = (params as { entry: { source: string; text?: string } }).entry;

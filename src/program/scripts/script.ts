@@ -55,6 +55,7 @@ export class Script implements Known {
   readonly began = Date.now();
   readonly tabs = new Set<TabId>();
   readonly secretTabs = new Set<TabId>();
+  readonly disconnected = new Set<TabId>();
   readonly setups = new Setups();
   blank: Page | undefined;
   readonly #used = new Set<Page>();

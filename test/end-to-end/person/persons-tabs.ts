@@ -1,6 +1,8 @@
 // An agent works in a tab of the person. No window opens there meanwhile, nothing they typed is lost, and afterwards
 // the page has its own functions back and asks the person again.
+import { mkdirSync, writeFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
+import path from 'node:path';
 import { PATIENCE_MS } from '../../harness/patience.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
@@ -8,6 +10,7 @@ import type { Hit } from '../support/site/server.ts';
 import { happens, sleep, until } from '../support/wait.ts';
 
 const APP = 'zoommtg://zoom.example/join?confno=777';
+const MEETING = 'tabctl-meeting:join?time=12:30';
 
 /** Everything the page can see of the functions that open a window. */
 export const FUNCTIONS = `JSON.stringify(['alert', 'confirm', 'prompt', 'print', 'open', 'showOpenFilePicker', 'showSaveFilePicker', 'showDirectoryPicker'].map((n) =>
@@ -32,6 +35,8 @@ const PAGES = {
     'Own',
     `${FILLER}<button id="ask" onclick="tell('answer', confirm('Really send it?'))">Ask</button><button id="print" onclick="print(); tell('printed')">Print</button>
        <a id="app" href="${APP}">Join</a><a id="server" href="/to-app">Join by the server</a>
+       <a id="meeting" href="/meeting">Meeting</a><a id="popup" target="_blank" href="/meeting">New meeting</a>
+       <a id="web" href="/web">Web meeting</a>
        <input type="file" id="file" hidden><button id="choose" onclick="file.click()">Choose</button>
        <button id="window" onclick="window.open('/asks?k=' + K)">Window</button><button id="after" onclick="tell('after')">After</button>
        <button id="place" onclick="navigator.geolocation.getCurrentPosition(() => 0, () => 0)">Place</button>`,
@@ -43,7 +48,8 @@ const PAGES = {
        <script>let changed = false; text.oninput = () => { changed = true }; addEventListener('beforeunload', (e) => { if (changed) e.preventDefault() })</script>`,
   ),
 };
-const ROUTES = { '/to-app': (_: Hit, res: ServerResponse) => void res.writeHead(302, { location: APP }).end() };
+const redirect = (location: string) => (_: Hit, res: ServerResponse) => void res.writeHead(302, { location }).end();
+const ROUTES = { '/to-app': redirect(APP), '/meeting': redirect(MEETING), '/web': redirect('plain?time=12:30') };
 
 const noWindow = (id: string) =>
   check(`in a tab of the person: "${id}" opens no window while a script uses it, and the agent is told`, async (t) => {
@@ -241,5 +247,42 @@ export const personsTabsWindow = set('persons-tabs-window', { pages: PAGES, chec
 export const personsTabsServer = set('persons-tabs-server', {
   pages: PAGES,
   routes: ROUTES,
-  checks: [noWindow('server')],
+  checks: [
+    noWindow('server'),
+    check('a relative redirect with a time in its query stays on the web', async (t) => {
+      const m = await mine(t, '/own');
+      const r = await t.run(`await page.click('#web'); return page.url()`, { tab: m.tab });
+      t.has(r.rest, /\/plain\?time=12:30/, 'the page loaded');
+      t.hasNot(r.told, /open an app/, 'no app');
+      await close(t, m);
+    }),
+    check(
+      'an app redirect with a time in its query in a person’s tab and a new window',
+      async (t) => {
+        // Register a harmless handler in just this browser's disposable home.
+        const home = t.bench.product.env['HOME']!;
+        const apps = path.join(home, '.local/share/applications');
+        mkdirSync(apps, { recursive: true });
+        mkdirSync(path.join(home, '.config'), { recursive: true });
+        writeFileSync(
+          path.join(apps, 'meeting.desktop'),
+          '[Desktop Entry]\nName=Meeting\nType=Application\nExec=/bin/true %u\nMimeType=x-scheme-handler/tabctl-meeting;\n',
+        );
+        writeFileSync(
+          path.join(home, '.config/mimeapps.list'),
+          '[Default Applications]\nx-scheme-handler/tabctl-meeting=meeting.desktop;\n',
+        );
+        for (const way of ['popup', 'meeting']) {
+          const m = await mine(t, '/own');
+          const r = await t.run(`await page.click('#${way}', { noWaitAfter: true }); await sleep(700)`, { tab: m.tab });
+          t.is(r.told.split(MEETING).length === 2, 'the whole redirect address once', r.text);
+          t.has(r.told, /may have asked.*(?:check|verify)/i, 'a possible prompt and recovery');
+          t.hasNot(r.told, /That was not done|may have missed/, 'no claim that it was blocked or second warning');
+          await close(t, m);
+        }
+        t.is(t.hits('/meeting').length === 2, 'one request per click', t.hits('/meeting').length);
+      },
+      { alone: true },
+    ),
+  ],
 });
