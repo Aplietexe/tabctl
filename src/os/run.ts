@@ -67,19 +67,21 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   });
   let overlapping = 0;
   const beforeAction = async () => {
+    if (order === 'linux') await ready.promise;
     if (stopped) return () => {};
-    if (!before) {
+    if (!before || (order === 'linux' && overlapping)) {
+      overlapping = 0;
       before = Promise.withResolvers<void>();
       const timeout = setTimeout(ended, order === 'linux' ? 1_000 : READY_MS).unref();
       void before.promise.then(() => clearTimeout(timeout));
       child.stdin.write('before\n');
     }
-    overlapping = order === 'linux' ? overlapping + 1 : 1;
     const ours = before;
     await ours.promise;
+    if (order === 'linux') overlapping++;
     return () => {
       if (before !== ours) return;
-      if (--overlapping > 0) return;
+      if (order === 'linux' && --overlapping > 0) return;
       before = undefined;
       child.stdin.write('after\n');
     };

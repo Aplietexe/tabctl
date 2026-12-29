@@ -74,8 +74,8 @@ const PROPERTY = 1n << 22n;
 const CLIENT_MESSAGE = 33;
 const PROPERTY_NOTIFY = 28;
 const APPLICATION = 1n;
-// A popup can arrive before the browser tells us.
-const BEFORE_MS = 1_000;
+// Wait longer for the window manager when we know an agent acted. An earlier request can be a link the person opened.
+const ACTIVATION_MS = 1_000;
 const MAX_GUARD_MS = 250;
 // The window manager still has to process Chrome's activation after the input reply.
 const SETTLE_MS = 5;
@@ -83,16 +83,18 @@ x.XSelectInput(display, root, SUBSTRUCTURE | PROPERTY);
 
 let front = property(root, active);
 // The extension can ask for the person's Chrome window before the window manager has shown the popup's.
-const requests = new Map<bigint, { from: bigint; stamp: bigint; at: number; sent: boolean }>();
+const requests = new Map<bigint, { from: bigint; stamp: bigint; expires: number; sent: boolean; acting: boolean }>();
 let until = 0;
 
 function asked(to: bigint, source: bigint, stamp: bigint): void {
   if (source !== APPLICATION) return requests.clear();
   const at = performance.now();
-  for (const [id, request] of requests) if (at - request.at > BEFORE_MS) requests.delete(id);
+  for (const [id, request] of requests) if (at > request.expires) requests.delete(id);
   const from = requests.get(front)?.from ?? front;
-  if (!from || to === front || to === from || property(to, pid) !== chrome || property(from, pid) === chrome) return;
-  requests.set(to, { from, stamp, at, sent: false });
+  if (!from || to === front || to === from || property(to, pid) !== chrome) return;
+  const acting = !!due || at <= until;
+  const expires = at + (acting ? ACTIVATION_MS : MAX_GUARD_MS);
+  requests.set(to, { from, stamp, expires, sent: false, acting });
 }
 
 function look(now: bigint): void {
@@ -106,7 +108,7 @@ function look(now: bigint): void {
   const request = requests.get(front);
   if (!request || request.sent) return;
   const time = performance.now();
-  if ((!due && time > until) || time - request.at > BEFORE_MS) return;
+  if ((!request.acting && time > until) || time > request.expires) return;
   const back = new BigUint64Array(24);
   back.set([BigInt(CLIENT_MESSAGE), 0n, 0n, display, request.from, active, 32n, APPLICATION, request.stamp, front]);
   x.XSendEvent(display, root, 0, SUBSTRUCTURE | REDIRECT, back);
@@ -125,12 +127,24 @@ let prior: bigint[] = [];
 let other = 0n;
 let agents = 0n;
 let due = 0;
+let deadline = 0;
+let waitingForRaise = false;
 function guard(): void {
+  waitingForRaise = false;
+  deadline = performance.now() + MAX_GUARD_MS;
+  if (due && property(root, active) === other) {
+    due = deadline;
+    return;
+  }
   if (due) restore();
   other = property(root, active);
-  if (!other || property(other, pid) === chrome) return;
+  if (!other) return;
+  if (property(other, pid) === chrome) {
+    requests.clear();
+    return;
+  }
   prior = read(root, clients);
-  due = performance.now() + MAX_GUARD_MS;
+  due = deadline;
   for (const win of prior) {
     if (property(win, pid) !== chrome || read(win, hints).length) continue;
     if (prior.indexOf(win) < prior.indexOf(other) && property(win, title)) agents = win;
@@ -146,29 +160,41 @@ function removeHint(win: bigint): void {
     x.XDeleteProperty(display, win, hints);
 }
 
-function restore(): void {
+function restore(settling = false): void {
   if (!due) return;
-  for (const win of guarded) removeHint(win);
   if (property(root, active) === other) {
-    requests.clear();
     const now = read(root, clients);
+    const before = prior.indexOf(other);
+    const after = now.indexOf(other);
+    // Chrome can reply before the window manager raises it. Wait for the stacking change or the original deadline.
+    if (
+      settling &&
+      performance.now() < deadline &&
+      after > 0 &&
+      now.slice(0, after).some((id) => requests.get(id)?.acting)
+    ) {
+      waitingForRaise = true;
+      due = deadline;
+      return;
+    }
     const added = now.filter((win) => !prior.includes(win) && property(win, pid) === chrome);
     const [win] = added;
     if (added.length === 1 && win && property(win, title)) agents = win;
     if (agents && now.indexOf(agents) > prior.indexOf(agents) && property(agents, pid) === chrome)
       x.XLowerWindow(display, agents);
-    const crossed = [...guarded].some(
-      (id) => id !== agents && prior.indexOf(id) < prior.indexOf(other) && now.indexOf(id) > now.indexOf(other),
-    );
-    if (crossed) {
-      const personal = prior[prior.indexOf(other) - 1];
-      if (personal && personal !== agents && guarded.has(personal)) x.XRaiseWindow(display, personal);
-      x.XRaiseWindow(display, other);
+    const raised = before < 0 || after < 0 ? [] : prior.slice(0, before).filter((id) => now.indexOf(id) > after);
+    for (const id of raised) requests.delete(id);
+    const first = raised.find((id) => id !== agents && guarded.has(id));
+    if (first) {
+      for (const win of prior.slice(prior.indexOf(first) + 1, before + 1))
+        if (win !== agents && now.includes(win)) x.XRaiseWindow(display, win);
     }
   }
+  for (const win of guarded) removeHint(win);
   x.XSync(display, 0);
   agents = 0n;
   guarded.clear();
+  waitingForRaise = false;
   due = 0;
 }
 
@@ -177,7 +203,7 @@ if (process.argv[3]) {
   x.XSync(display, 0);
   process.exit(0);
 }
-process.once('exit', restore);
+process.once('exit', () => restore());
 const event = new BigUint64Array(24);
 const type = new Int32Array(event.buffer);
 // Two pollfd records, each an fd followed by the POLLIN flag and space for the result.
@@ -187,9 +213,10 @@ let changed = false;
 let pending = '';
 writeSync(2, 'ready\n');
 for (;;) {
-  if (due && performance.now() >= due) restore();
+  if (due && performance.now() >= due) restore(true);
   while (x.XPending(display)) {
     x.XNextEvent(display, event);
+    if (waitingForRaise && type[0] === PROPERTY_NOTIFY && event[5] === clients) due = performance.now();
     if (event[5] !== active) continue;
     // XClientMessageEvent: window, message type, format, then the source and time.
     if (type[0] === CLIENT_MESSAGE) asked(event[4]!, event[7]!, event[8]!);

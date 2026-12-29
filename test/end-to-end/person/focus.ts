@@ -6,7 +6,7 @@ import { find } from '../support/browser.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { SOON_MS } from '../../harness/patience.ts';
 import { page } from '../support/site/kit.ts';
-import { happens, until } from '../support/wait.ts';
+import { happens, sleep, until } from '../support/wait.ts';
 
 /** What its page opens itself, the browser shows as the tab in front. */
 const POPUP = `const [q] = await Promise.all([p.waitForEvent('popup'), p.click('#link')]);
@@ -136,16 +136,29 @@ export const focus = set('focus', {
       t.has(await d.inFront(), /Watches/, 'the person is in Chrome');
       t.is(await t.heard('key', 3), 'their keys reached Chrome', t.told('key'));
     }),
-    check('another app keeps the keyboard when an agent presses in the selected tab of the person', async (t) => {
+    check('another app keeps the keyboard during overlapping agent clicks', async (t) => {
       const d = t.bench.display;
       if (!d) return;
       const mine = await t.bench.person(t.page('/plain'));
       await t.witness.page(mine, "addEventListener('pointerdown', (e) => tell('press', e.target.id))");
+      const script = await t.run(`await page.goto(${js(t.page('/opens'))})`);
       using app = await d.otherApp();
-      await d.xdotool('type', 'abc');
+      const held = await t.bench.gate.when(
+        { to: 'program', method: 'Input.dispatchMouseEvent', type: 'mouseReleased' },
+        { does: 'hold', times: 1 },
+      );
+      const first = t.run(`await page.click('#field'); return 'done'`, { tab: script.tab });
       const start = d.focus.length;
-      const result = await t.run(`await page.click('#count'); return 'clicked'`, { tab: `here/chrome:${mine}` });
-      t.has(result.rest, /clicked/, 'the click was made');
+      try {
+        await held.caught;
+        const pastFirstGuardMs = 300;
+        await Promise.all([sleep(pastFirstGuardMs), d.xdotool('type', 'abc')]);
+        const result = await t.run(`await page.click('#count'); return 'clicked'`, { tab: `here/chrome:${mine}` });
+        t.has(result.rest, /clicked/, 'the second click was made');
+      } finally {
+        held.release();
+      }
+      t.has((await first).rest, /done/, 'the first click finished');
       t.is(
         d.focus.slice(start).every(({ window }) => window === Number(app.id)),
         'no intervening keyboard handoff',
@@ -169,6 +182,9 @@ export const focus = set('focus', {
         'a link from another app opens in front',
         d.focus,
       );
+      const popup = await t.run(`const p = page; ${POPUP} return 'done'`, { tab: script.tab });
+      t.has(popup.rest, /done/, 'a later agent click opened a tab');
+      t.has(await d.inFront(), /Watches/, 'the link stayed in front');
     }),
     check('it works with the agents’ window minimised', async (t) => {
       const first = await t.run(`await page.goto(${js(t.page('/plain'))})`);
