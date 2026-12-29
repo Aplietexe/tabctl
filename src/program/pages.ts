@@ -10,8 +10,7 @@ interface Sent {
   /** As it looked when it began (isPoll). */
   readonly poll: boolean;
   readonly began: number;
-  /** When open first gave up waiting for it. */
-  waitedAt?: number;
+  firstWaitEndedAt?: number;
   /** When the server began to answer, and for how long more of that can come. */
   answered: { readonly at: number; readonly comes: number } | undefined;
 }
@@ -141,7 +140,10 @@ export class Requests {
   /** What can still bring text. After ten seconds nobody waits any more: most of what takes longer has no end. */
   unfinished(page: Page): Unfinished {
     const now = Date.now();
-    const waiting = this.#those(page, ({ began, waitedAt, answered }) => !answered && now - (waitedAt ?? began) < LATE);
+    const waiting = this.#those(
+      page,
+      ({ began, firstWaitEndedAt, answered }) => !answered && now - (firstWaitEndedAt ?? began) < LATE,
+    );
     const coming = this.#those(
       page,
       ({ answered }) => answered !== undefined && now - answered.at < answered.comes,
@@ -152,7 +154,7 @@ export class Requests {
   waitedFor(page: Page): void {
     const now = Date.now();
     for (const sent of this.#open.get(page)?.values() ?? [])
-      if (!sent.answered) sent.waitedAt ??= Math.min(now, sent.began + LATE);
+      if (!sent.answered) sent.firstWaitEndedAt ??= Math.min(now, sent.began + LATE);
   }
   /** The browser wants a name and a password for this address, and has none. */
   needsLogin(page: Page, url: string): boolean {

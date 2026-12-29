@@ -19,7 +19,6 @@ const BUTTONS = [
   button('unread', `post('/refuse')`),
 ];
 
-/** Checks whose script has told the server it can answer. */
 const released = new Set<string>();
 
 const visit = (t: Test, path: string) => `await page.goto(${js(t.page(path))});`;

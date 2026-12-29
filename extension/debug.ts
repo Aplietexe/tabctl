@@ -208,7 +208,6 @@ function printed<T>(pdf: Promise<T>): Promise<T> {
 
 export async function command(give: Ops['cdp']['give']): Promise<object | undefined> {
   const { tab, session, method, params, heardThrough } = give;
-  if (startingWorkers.size && method === 'Runtime.callFunctionOn') void checkWorkers(tab);
   const first = method.startsWith('Input.') ? null : stops.before(tab, method, params);
   if (first) await first;
   const at = session ? { tabId: tab, sessionId: session } : { tabId: tab };
@@ -300,7 +299,7 @@ async function watchWorker(parent: At, requestId: string, timestamp: number): Pr
 }
 
 // Before headers Chrome lists a worker by id but does not attach to it. If it is stopped then, the target
-// disappears without an event. Check as the page loads and on reads, since headers can arrive after network idle.
+// disappears without an event. Late headers can arrive after the page's last lifecycle event.
 async function checkWorkers(tab: number): Promise<void> {
   const pending = [...startingWorkers].filter(([, s]) => s.parent.tabId === tab && s.seen && s.headers);
   if (!pending.length) return;
@@ -365,8 +364,15 @@ export function listen(adopted: (tab: number) => void): void {
       if (type === 'Script' && loaderId === '') void watchWorker(source, requestId, timestamp);
     }
     if (method === 'Network.responseReceivedExtraInfo') {
-      const worker = startingWorkers.get((params as Protocol.Network.ResponseReceivedExtraInfoEvent).requestId);
-      if (worker) worker.headers = true;
+      const { requestId } = params as Protocol.Network.ResponseReceivedExtraInfoEvent;
+      const worker = startingWorkers.get(requestId);
+      if (worker && !worker.headers) {
+        worker.headers = true;
+        const tab = source.tabId;
+        setTimeout(() => {
+          if (startingWorkers.get(requestId) === worker) void checkWorkers(tab);
+        }, 100);
+      }
     }
     if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed')
       startingWorkers.delete((params as Protocol.Network.LoadingFinishedEvent).requestId);
