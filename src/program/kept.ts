@@ -20,6 +20,8 @@ export interface Final {
   readonly ok: boolean;
   readonly notes: readonly Note[];
   readonly tabs: readonly TabId[];
+  /** Code may continue in these tabs. An empty list means the tab was unknown. */
+  readonly pageCode?: readonly TabId[];
 }
 
 const [NOT_KEPT] = write(sayAll([{ about: 'job', is: 'secret not kept' }]), (text) => text);
@@ -34,7 +36,8 @@ const note: Check<Note> = (value) => {
   if ('file' in given) return object({ file: text })(value);
   return 'line' in given ? object({ line: text })(value) : object({ text })(value);
 };
-const final: Check<Final> = object({ ok: flag, notes: list(note), tabs: list((value) => number(value) as TabId) });
+const tabs = list((value) => number(value) as TabId);
+const final: Check<Final> = object({ ok: flag, notes: list(note), tabs }, { pageCode: tabs });
 
 export const parsers = {
   note: (value: unknown): Note | undefined => checked(note, value),

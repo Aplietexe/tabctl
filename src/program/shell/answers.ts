@@ -68,7 +68,7 @@ function ofJob(reply: OfJob, { at, stop }: Around): Answer {
     return { ...withNotes(true, notes, facts), running: { job: reply.job, had } };
   }
   if (stop === 'ended before') return { ok: true, parts: said({ about: 'job', is: 'already over', job }) };
-  if (stop) return { ok: true, parts: said({ about: 'job', is: 'stopped', job, afterMs: ranFor(reply), by: 'agent' }) };
+  if (stop) return { ok: true, parts: said(stopped(reply, at)) };
   if (now === 'never ran') {
     if (reply.why === undefined) return { ok: false, again: 'starting', neverRan: true, parts: [] };
     return { ok: false, parts: said({ about: 'call', is: 'failed', error: reply.why }) };
@@ -78,9 +78,17 @@ function ofJob(reply: OfJob, { at, stop }: Around): Answer {
   return withNotes(false, notes, said(withoutAnswer(reply, at)));
 }
 
-function withoutAnswer(reply: OfJob, at: string): Fact {
+function stopped(reply: OfJob, at: string): Fact {
   const job = Name.job(at, reply.job);
-  if (reply.now === 'stopped') return { about: 'job', is: 'stopped', job, afterMs: ranFor(reply), by: 'agent' };
+  // When even the report timed out, we cannot rule out code still running in a page.
+  const tabs = !reply.answer && reply.now === 'stopped' ? [] : reply.answer?.pageCode;
+  const pageCode = tabs?.map((tab) => Name.tab(at, tab));
+  return { about: 'job', is: 'stopped', job, afterMs: ranFor(reply), by: 'agent', pageCode };
+}
+
+function withoutAnswer(reply: OfJob, at: string): Fact {
+  if (reply.now === 'stopped') return stopped(reply, at);
+  const job = Name.job(at, reply.job);
   const files = reply.notes.filter((note) => 'file' in note).length;
   const notes = reply.notes.length - files;
   return {

@@ -66,6 +66,9 @@ export const references = set('references', {
       });
       const r = await t.run(`${click(refOf(seen.rest, 'ONE'), 2_500)}; return 'clicked'`, { tab: seen.tab });
       t.is(!r.ok && t.told('acted').length === 0, 'and nothing was clicked', r.text);
+      const frame = await t.run(click(refOf(seen.rest, 'FRAMED')), { tab: seen.tab });
+      t.has(frame.rest, /Invalid frame in aria-ref selector.*look\(page\)/, 'how to get a new frame reference');
+      t.is(!frame.ok && t.told('acted').length === 0, 'no other frame was clicked', frame.text);
     }),
   ],
 });

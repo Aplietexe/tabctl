@@ -13,14 +13,20 @@ export type Clean = (text: string) => string;
 export class PageText {
   readonly #text: string;
   readonly #longest: number;
-  constructor(text: string, longest = 300) {
+  readonly #offset: number;
+  constructor(text: string, longest = 300, offset = 0) {
     this.#text = text;
     this.#longest = longest;
+    this.#offset = offset;
   }
   written(clean: Clean): string {
     const text = oneLine(clean(this.#text));
     if (text.length <= this.#longest) return quoted(text);
-    return `${quoted(startOf(text, this.#longest))} (cut short, ${text.length} characters in all)`;
+    // Measure the prefix separately. Only the text cleaned as a whole can be shown.
+    const at = this.#offset ? oneLine(clean(this.#text.slice(0, this.#offset))).length : 0;
+    const from = Math.min(text.length - this.#longest + 1, at - Math.floor(this.#longest / 2));
+    const excerpt = from > 0 ? `…${endOf(text, text.length - from)}` : text;
+    return `${quoted(startOf(excerpt, this.#longest))} (cut short, ${text.length} characters in all)`;
   }
 }
 

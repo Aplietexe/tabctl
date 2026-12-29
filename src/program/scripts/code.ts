@@ -38,8 +38,10 @@ export function compile({ job, text }: Code, names: readonly string[]): Compiled
 
 export function lineOf(code: Code, error: unknown): ScriptLine | undefined {
   const stack = error instanceof Error ? error.stack : undefined;
-  const line = Number(new RegExp(`${FILE}${code.job}:(\\d+)`).exec(stack ?? '')?.[1]);
-  return line ? lineAt(code, line) : undefined;
+  // Syntax errors start with just the file and line. Runtime errors have a frame with a one-based column.
+  const where = new RegExp(`^(?: +at (?:.*[ (])?)?${FILE}${code.job}:(\\d+)(?::(\\d+))?\\)?$`, 'm').exec(stack ?? '');
+  const line = Number(where?.[1]);
+  return line ? lineAt(code, line, Number(where?.[2] ?? 0)) : undefined;
 }
 
 export const failedAt = (code: Code, error: unknown): Failed =>
@@ -56,11 +58,16 @@ export function withLine<T>(made: Promise<T>, asked: Error): Promise<T> {
   });
 }
 
-export function lineAt({ text, typed = new Set() }: Code, line: number): ScriptLine {
+export function lineAt({ text, typed = new Set() }: Code, line: number, column = 0): ScriptLine {
   const lines = text.split('\n');
   // What is missing at the end is noticed after it.
   const at = Math.min(line, lines.length);
-  return { number: at, code: withoutLogin(lineWithout(lines[at - 1]?.trim() ?? '', typed, text)) || undefined };
+  const source = lines[at - 1] ?? '';
+  const show = (part: string) => withoutLogin(lineWithout(part.trim(), typed, text));
+  const code = show(source) || undefined;
+  if (!code || column < 1 || line !== at || column > source.length) return { number: at, code };
+  const before = source.slice(0, column - 1).trim();
+  return { number: at, code, offset: code.startsWith(before) ? before.length : show(before).length };
 }
 
 // oxlint-disable-next-line no-control-regex -- colours for a terminal, which Playwright puts into its messages
@@ -69,7 +76,13 @@ const COLOUR = /\u001b\[\d+m/g;
 export function messageOf(error: unknown): string {
   if (!(error instanceof Error)) return typeof error === 'string' ? error : `Thrown: ${inspect(error, { depth: 2 })}`;
   const { name, message } = error;
-  const words = message.replace(COLOUR, '').trim();
+  const words = message
+    .replace(COLOUR, '')
+    .trim()
+    .replace(
+      /^(?:locator|page|frame|elementHandle)\.[\w$]+: Invalid frame in aria-ref selector [^\n]+/,
+      '$&. Run look(page) again and use the new reference.',
+    );
   return name === 'Error' || words.startsWith(name) ? words || 'an error without a message' : `${name}: ${words}`;
 }
 

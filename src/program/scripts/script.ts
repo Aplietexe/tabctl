@@ -39,6 +39,7 @@ export class Told extends Error {
 export interface Started {
   readonly call: string;
   readonly asked: Error;
+  readonly tab?: TabId | undefined;
   became(): Became;
 }
 
