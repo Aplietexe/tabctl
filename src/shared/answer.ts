@@ -98,7 +98,7 @@ export class Name {
     return new Name(`${at}:${tab}`);
   }
   static job(at: string, job: JobId, had?: number): Name {
-    return new Name(`${at}/job-${job}${had === undefined ? '' : `@${had}`}`);
+    return new Name(`${at && at + '/'}job-${job}${had === undefined ? '' : `@${had}`}`);
   }
   written(): string {
     return this.#name;

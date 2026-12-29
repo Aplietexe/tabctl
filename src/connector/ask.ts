@@ -128,9 +128,8 @@ interface Progress {
 
 const reader = (browser: string, job: JobId, had: number) => JSON.stringify([browser, job, had]);
 
-function longer(progress: Progress, id: JobId, had?: number): Answer {
+function longer(progress: Progress, job: Name): Answer {
   const machine = Name.browser(progress.machine);
-  const job = Name.job(progress.browser, id, had);
   return { ...says({ about: 'call', is: 'takes longer', machine, job, what: progress.doing }), ok: true };
 }
 
@@ -152,7 +151,7 @@ async function run(config: Config, wish: Run, state: Pending, id: string): Promi
     failed,
   );
   keepUntilCollected(reader(progress.browser, state.job, 0), rest, progress);
-  return toResult(longer(progress, state.job), state.job);
+  return toResult(longer(progress, Name.job(progress.browser, state.job)), state.job);
 }
 
 function keepUntilCollected(key: string, work: Promise<Answer>, progress: Progress): void {
@@ -204,7 +203,7 @@ async function perform(
   const { answer, browser } = reply;
   if (browser) progress.browser = `${machine}/${browser}`;
   if (answer.again) return waitOrGiveUp(answer, machine, { ...state, files });
-  if (!answer.running) progress.doing = 'fetching files';
+  if (answer.files?.length) progress.doing = 'fetching files';
   return { answer: await bringFiles(answer, state.job, far) };
 }
 
@@ -254,7 +253,7 @@ async function other(
 
   const machine = wish.place.machine ?? startMachine(config);
   const browser = placeIn(wish.place);
-  const progress: Progress = { machine, browser: browser || machine, doing: 'waiting' };
+  const progress: Progress = { machine, browser, doing: 'waiting' };
   if (wish.do === 'stop' || waitForCollection) return byJob(config, names, wish, began, progress);
 
   const key = reader(browser, wish.job, wish.had);
@@ -265,7 +264,7 @@ async function other(
     unfinished.set(key, waiting);
   }
   const answer = await within(waiting.work, began + LONGEST_CALL - Date.now());
-  if (!answer) return longer(waiting.progress, wish.job, wish.had);
+  if (!answer) return longer(waiting.progress, Name.job(browser, wish.job, wish.had));
   if (unfinished.get(key) === waiting) unfinished.delete(key);
   return answer;
 }
@@ -287,14 +286,16 @@ async function byJob(
     const far = farMachine(config, name);
     try {
       progress.machine = name;
-      progress.browser = placeIn({ ...wish.place, machine: name });
-      const { answer, browser } = await send(far, wish.place, ask(name));
+      const { answer } = await send(far, wish.place, ask(name));
       if (answer.neverRan && Date.now() - began > SENT_AGAIN) {
-        return says({ about: 'job', is: 'never ran', job: Name.job(progress.browser, wish.job) });
+        return says({
+          about: 'job',
+          is: 'never ran',
+          job: Name.job(placeIn({ ...wish.place, machine: name }), wish.job),
+        });
       }
       if (!answer.unknownJob) {
-        if (browser) progress.browser = `${name}/${browser}`;
-        if (!answer.running) progress.doing = 'fetching files';
+        if (answer.files?.length) progress.doing = 'fetching files';
         return await bringFiles(answer, wish.job, far);
       }
       unknown = answer;

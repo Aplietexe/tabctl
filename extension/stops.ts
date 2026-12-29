@@ -26,7 +26,12 @@ import { tell } from './port.ts';
 import { type At, isRefused, post, send } from './send.ts';
 
 type Step = () => Promise<boolean>;
-type Opening = { readonly scriptIds: string[]; collecting: boolean; pasteSeen?: true; mediaSeen?: true };
+type Opening = {
+  readonly scripts: { id: string; shortInline: boolean }[];
+  collecting: boolean;
+  pasteSeen?: true;
+  mediaSeen?: true;
+};
 type Document = {
   readonly world: number;
   opening?: Opening;
@@ -186,7 +191,7 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   const isRoot = frame === part.root;
   if (isRoot) part.page = newPage();
   const { page } = part;
-  const opening: Opening = { scriptIds: [], collecting: true };
+  const opening: Opening = { scripts: [], collecting: true };
   const document: Document = { world, opening, ours: null, steps: [], rest: [] };
   page.documents.set(frame, document);
   // at once, because each further frame costs less then
@@ -196,8 +201,8 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   void post(at, 'Log.startViolationsReport', { config: [{ name: 'discouragedAPIUse', threshold: -2 }] });
   const isTop = isRoot && !at.sessionId;
   await prepare(part, document, isTop);
-  opening.collecting = false;
-  if (document.rest.length === 0) return;
+  opening.collecting = !isTop && document.rest.length > 0;
+  if (!document.rest.length) return;
   await page.parsed.promise;
   // The page stands still for each. So the page itself gets some, and a frame gets one: that is when it gets those of the
   // page too.
@@ -205,6 +210,7 @@ async function begin(part: Part, frame: string, world: number): Promise<void> {
   let isSet = false;
   while (document.rest.length > 0 && !isTooMuch(page) && !(isSet && Date.now() > end))
     isSet = (await document.rest.shift()?.()) || isSet;
+  opening.collecting = false;
   // also one that was on its way when it became too much
   if (isTooMuch(page)) clear(at, page);
 }
@@ -321,6 +327,10 @@ async function isOpen(what: string, primaryUrl: string | undefined): Promise<boo
 
 const SCRIPTS = 4;
 const MAX_SOURCE = 1_048_576;
+const SHORT_INLINE = 4096;
+const LEADING_COMMENTS = /^(?:\s|\/\/[^\r\n]*[\r\n]|\/\*(?:[^*]|\*(?!\/))*\*\/)+/;
+const PASTE = /\bnavigator\s*\??\.\s*clipboard\s*\??\.\s*read(?:Text)?\s*\(/;
+const MEDIA = /\bnavigator\s*\??\.\s*mediaDevices\s*\??\.\s*getUserMedia\s*\(/;
 
 export async function earlyPermissions(tab: TabId): Promise<EarlyPermission[]> {
   const watching = watched.get(tab);
@@ -333,9 +343,9 @@ export async function earlyPermissions(tab: TabId): Promise<EarlyPermission[]> {
       const { opening } = document;
       if (!opening) continue;
       delete document.opening;
-      if (!left || !opening.scriptIds.length) continue;
-      opening.scriptIds.splice(left);
-      left -= opening.scriptIds.length;
+      if (!left || !opening.scripts.length) continue;
+      opening.scripts.splice(left);
+      left -= opening.scripts.length;
       checks.push(possibleIn(tab, part, frame, document, opening).catch(() => []));
     }
   }
@@ -357,38 +367,44 @@ async function possibleIn(
     const result = await post(at, 'Debugger.getScriptSource', { scriptId });
     return (result as Protocol.Debugger.GetScriptSourceResponse | undefined)?.scriptSource ?? '';
   };
-  const scripts = await Promise.all(opening.scriptIds.map(source));
-  const text = scripts.join('\n');
-  const paste =
-    !opening.pasteSeen && /\bnavigator\s*\??\.\s*clipboard\b/.test(text) && /\.\s*read(?:Text)?\s*\(/.test(text);
-  const media =
-    !opening.mediaSeen && /\bnavigator\s*\??\.\s*mediaDevices\b/.test(text) && /\.\s*getUserMedia\s*\(/.test(text);
+  const scripts = await Promise.all(
+    opening.scripts.map(async ({ id, shortInline }) => ({
+      text: (await source(id)).replace(LEADING_COMMENTS, ''),
+      shortInline,
+    })),
+  );
+  const possibleCall = (pattern: RegExp) => {
+    let later = false;
+    for (const { text, shortInline } of scripts) {
+      const index = text.search(pattern);
+      if (index === 0) return 'first';
+      if (shortInline && index > 0) later = true;
+    }
+    return later ? 'later' : undefined;
+  };
+  const paste = !opening.pasteSeen && possibleCall(PASTE);
+  const media = !opening.mediaSeen && possibleCall(MEDIA);
   if ((!paste && !media) || !current()) return [];
   const { url, pendingUrl } = await chrome.tabs.get(tab);
   if (!url || pendingUrl || !/^https?:/.test(url)) return [];
 
   // Runtime.queryObjects collects garbage. Even while a read waits, Chrome can lose the wrapper after a navigation.
   const objectGroup = newName();
-  const evidence = async (method: 'readText' | 'getUserMedia', first: RegExp): Promise<boolean> => {
+  const evidence = async (method: 'readText' | 'getUserMedia', when: 'first' | 'later'): Promise<boolean> => {
     const { objectId } = await evaluate(at, document.world, `${name}.prototypes.${method}`, { objectGroup });
     if (!objectId || !current()) return false;
-    if (scripts.some((script) => first.test(script))) return true;
+    if (when === 'first') return true;
     const result = await send(at, 'Runtime.queryObjects', { prototypeObjectId: objectId, objectGroup });
     const { objects } = result as Protocol.Runtime.QueryObjectsResponse;
     return /^Array\([1-9]\d*\)$/.test(objects.description ?? '');
   };
   try {
     const possible: EarlyPermission[] = [];
-    if (
-      paste &&
-      (await isOpen('clipboard', url)) &&
-      (await evidence('readText', /^\s*navigator\.clipboard\.read(?:Text)?\s*\(/))
-    )
-      possible.push('clipboard');
+    if (paste && (await isOpen('clipboard', url)) && (await evidence('readText', paste))) possible.push('clipboard');
     if (
       media &&
       ((await isOpen('camera', url)) || (await isOpen('microphone', url))) &&
-      (await evidence('getUserMedia', /^\s*navigator\.mediaDevices\.getUserMedia\s*\(/))
+      (await evidence('getUserMedia', media))
     )
       possible.push('media');
     return current() ? possible : [];
@@ -444,13 +460,16 @@ export function hears(tabId: number, sessionId: string | undefined, method: stri
     } else if (
       opening?.collecting &&
       document?.world === world &&
-      opening.scriptIds.length < SCRIPTS &&
+      opening.scripts.length < SCRIPTS &&
       !script.hasSourceURL &&
       (/^https?:/.test(url) || url === 'about:srcdoc') &&
       script.length !== undefined &&
       script.length <= MAX_SOURCE
     )
-      opening.scriptIds.push(script.scriptId);
+      opening.scripts.push({
+        id: script.scriptId,
+        shortInline: script.length <= SHORT_INLINE && (script.startLine > 0 || script.startColumn > 0),
+      });
   }
   if (method === 'Debugger.paused' && part) {
     const { callFrames } = params as { callFrames: { callFrameId: string }[] };

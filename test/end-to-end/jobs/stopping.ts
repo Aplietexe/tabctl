@@ -209,32 +209,37 @@ export const stopping = set('stopping', {
       const none = await t.ask({ stop: job.replace(/job-\w+/, 'job-zzzz') });
       t.has(none.text, /no job|no such|unknown|not know/i, 'there is no such job');
     }),
-    check('stopping page code warns on stop and on collection, in just the tab that runs it', async (t) => {
-      const { tab } = await t.run(`await page.goto(${js(t.page('/busy'))}); await page.fill('#text', 'draft')`);
-      const other = await t.run(`await page.goto(${js(t.page('/plain'))})`);
-      const { job, answer } = await begin(
-        t,
-        `const busy = await tab(${js(tab)}); await busy.evaluate(async () => {
+    ...['evaluate', 'waitForFunction'].map((method) =>
+      check(
+        `stopping page code in ${method} warns on stop and on collection, in just the tab that runs it`,
+        async (t) => {
+          const { tab } = await t.run(`await page.goto(${js(t.page('/busy'))}); await page.fill('#text', 'draft')`);
+          const other = await t.run(`await page.goto(${js(t.page('/plain'))})`);
+          const { job, answer } = await begin(
+            t,
+            `const busy = await tab(${js(tab)}); await busy.${method}(async () => {
           tell('counting');
           for (let i = 1; i <= 300; i++) {
             document.body.dataset.count = i;
             await new Promise(done => setTimeout(done, 100));
           }
         })`,
-        other.tab,
-      );
-      await until('the counter to start', () => t.told('counting').length);
-      const stopped = await t.ask({ stop: job });
-      const count = async () => Number(await t.witness.page(tab, 'document.body.dataset.count'));
-      const first = await count();
-      await until('the counter to advance after stop', async () => (await count()) > first);
-      for (const reply of [stopped, await t.ask({ job })]) {
-        const warning = reply.ours.find((line) => /page.*may continue/i.test(line)) ?? '';
-        t.is(warning.includes(tab) && !warning.includes(other.tab), 'only the busy tab is named', reply.text);
-      }
-      await answer;
-      t.is((await t.witness.page(tab, 'document.querySelector("#text").value')) === 'draft', 'the draft stays');
-    }),
+            other.tab,
+          );
+          await until('the counter to start', () => t.told('counting').length);
+          const stopped = await t.ask({ stop: job });
+          const count = async () => Number(await t.witness.page(tab, 'document.body.dataset.count'));
+          const first = await count();
+          await until('the counter to advance after stop', async () => (await count()) > first);
+          for (const reply of [stopped, await t.ask({ job })]) {
+            const warning = reply.ours.find((line) => /page.*may continue/i.test(line)) ?? '';
+            t.is(warning.includes(tab) && !warning.includes(other.tab), 'only the busy tab is named', reply.text);
+          }
+          await answer;
+          t.is((await t.witness.page(tab, 'document.querySelector("#text").value')) === 'draft', 'the draft stays');
+        },
+      ),
+    ),
     check('a stopped script that had several tabs leaves them usable, and they are named', async (t) => {
       const { job, answer } = await begin(
         t,

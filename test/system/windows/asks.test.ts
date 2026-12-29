@@ -75,11 +75,15 @@ for (const [want, permission] of [
 test('an external script requests permission before its breakpoint is set', LIMIT, async () => {
   const page = await here.agent.open(secure('form.html'));
   const tab = here.tabOf(page);
+  let script = `window.available = [navigator.clipboard, navigator.mediaDevices];
+    window.paste = () => navigator.clipboard.readText();
+    window.video = () => navigator.mediaDevices.getUserMedia({video:true});
+    document.title = 'Checked'`;
   const read = `navigator.clipboard.readText().then(() => document.title = 'Read', e => document.title = e.name);
     document.title = 'Asked'`;
   await page.route('**/early*', (route) =>
     route.request().resourceType() === 'script'
-      ? route.fulfill({ contentType: 'text/javascript', body: read })
+      ? route.fulfill({ contentType: 'text/javascript', body: script })
       : route.fulfill({ contentType: 'text/html', body: '<script src="/early.js"></script>' }),
   );
   await here.inExtension(`(() => {
@@ -92,6 +96,10 @@ test('an external script requests permission before its breakpoint is set', LIMI
     };
   })()`);
   try {
+    await page.goto(secure('earlycheck'));
+    assert.equal(await page.title(), 'Checked');
+    assert.deepEqual(await here.agent.browser.call('earlyPermissions', { tab }), []);
+    script = read;
     await page.goto(secure('early'));
     assert.equal(await page.title(), 'Asked');
     assert.deepEqual(await here.agent.browser.call('earlyPermissions', { tab }), ['clipboard']);

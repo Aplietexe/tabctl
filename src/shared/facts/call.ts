@@ -93,6 +93,6 @@ function going(what: Extract<CallFact, { is: 'takes longer' }>['what'], machine:
     case 'waiting':
       return line`There is no answer from ${machine} yet.`;
     case 'fetching files':
-      return line`Your script is done, and its files are still on their way here.`;
+      return line`Your files are still on their way here.`;
   }
 }

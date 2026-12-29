@@ -62,9 +62,9 @@ test('the collection deadline includes waiting for the program to answer', { tim
   t.after(() => reply.resolve());
   const here = await program(t, { collected: () => ({ ok: true, parts: [{ text: 'ready' }] }) });
   here.onAsk(() => reply.promise);
-  const job = `mac/chrome/job-${JOB}@2`;
+  const job = `job-${JOB}@2`;
   const waiting = await call({ job }, 49.8);
-  assert.match(waiting.text, /no answer from mac yet.*mac\/chrome\/job-abc234@2/);
+  assert.match(waiting.text, /no answer from mac yet.*"job-abc234@2"/);
   const rest = call({ job });
   reply.resolve();
   assert.equal((await rest).text, 'ready');
@@ -81,7 +81,12 @@ test('a slow collection keeps its cursor, and readers share only the file', { ti
   writeFileSync(from, 'original');
   const there = await startStandIn({
     ...far,
-    collected: ({ had }) => ({ ok: true, parts: [{ text: `after ${had}: ${from}` }], files: [from] }),
+    collected: ({ had, job }) => ({
+      ok: true,
+      parts: [{ text: `after ${had}: ${from}` }],
+      files: [from],
+      ...(had && { running: { job, had: had + 1 } }),
+    }),
   });
   t.after(() => there.close());
   const link = linkTo('pc', serveCommand(far));
@@ -98,10 +103,11 @@ test('a slow collection keeps its cursor, and readers share only the file', { ti
     return file(step);
   });
 
-  const job = `pc/chrome/job-${JOB}@3`;
+  const job = `pc/job-${JOB}@3`;
   const first = await call({ job }, 49.5);
   assert.equal(first.isError, false);
-  assert.match(first.text, /files are still on their way.*pc\/chrome\/job-abc234@3/);
+  assert.match(first.text, /files are still on their way.*pc\/job-abc234@3/);
+  assert.doesNotMatch(first.text, /script is done/);
   const again = call({ job });
   const all = call({ job: `pc/chrome/job-${JOB}` }, 49.5);
   assert.match((await all).text, /files are still on their way/);

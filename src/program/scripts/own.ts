@@ -160,13 +160,13 @@ export function membraneFor(script: Script, hands: Hands): Membrane {
     const kind = kindOf(real) ?? '';
     const goesOn = GOES_ON.test(name);
     const sends = kind === 'APIRequestContext' && SENDS.test(name);
-    const isCode = meaningOf(kind, name) === 'runs code' && name !== 'waitForFunction';
+    const isCode = meaningOf(kind, name) === 'runs code';
     if (!goesOn && !sends && !isCode && !/^(acts|leaves)$/.test(meansOf(call) ?? '')) return undefined;
     const tab = page && browser.tabOf(page);
     const before = tab !== undefined && isInput(name) ? browser.inputSent(tab) : undefined;
     const became = (): Became => {
       if (goesOn) return 'goes on';
-      if (meaningOf(kind, name) === 'runs code') return 'in the page';
+      if (isCode) return 'in the page';
       return before !== undefined && tab !== undefined && browser.inputSent(tab) === before ? 'nothing' : 'unknown';
     };
     const of = kind.replace(/^Browser/, '').replace('APIRequestContext', 'context.request');
