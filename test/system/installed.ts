@@ -54,6 +54,19 @@ const [shell] = SHELLS;
 if (!shell) throw Error('no shell');
 let extension = '';
 
+if (display)
+  await checks.part('The person visits the shop before installing tabctl', async () => {
+    browser.open(site.page('before-setup'));
+    await until('the shop to open', () => site.open('before-setup') === 1, 20_000);
+    await browser.remembers(site.page('before-setup'));
+    // Signing out can lose the last visit before Chrome writes its history.
+    await display.xdotool('key', 'ctrl+l');
+    await display.xdotool('type', 'chrome://quit');
+    await display.xdotool('key', 'Return');
+    await until('the browser to close', async () => !(await browser.main()), 20_000);
+  });
+if (checks.failed) await finish();
+
 await checks.part('It is installed from an archive, and removed again, in every shell', async () => {
   for (const one of SHELLS.toReversed()) {
     const folder = mkdtempSync(path.join(downloads, 'unpacked '));
@@ -154,6 +167,16 @@ await checks.part('The browser is closed, and an agent needs it', async () => {
   is(said.ok && site.times('/ran', 'opened') === 1, 'it is opened, and the script runs', said.text);
   await onDesktop();
   is(await happens(() => site.open('persons') === 1, 20_000), "the person's page has come back");
+  if (!display) return;
+  const shop = await ask(`
+    await page.goto(${js(site.page('shop'))});
+    const visits = await chrome('history.search', { text: 'before-setup' });
+    const seen = visits.some(v => v.url === ${js(site.page('before-setup'))});
+    const cart = await page.evaluate(() => localStorage.cart);
+    await page.close();
+    return [seen, cart].join()`);
+  is(site.times('/page', 'before-setup') === 1, 'the shop did not fill the cart again');
+  is(shop.ok && /^true,apples$/m.test(shop.rest), 'the earlier visit and shopping cart survived', shop.text);
 });
 
 const password = 'correct horse battery';

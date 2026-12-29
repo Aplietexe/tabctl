@@ -16,7 +16,10 @@ const page = (name: string): string => `<!doctype html><meta charset="utf-8"><ti
 <button id="count" onclick="out.textContent = Number(out.textContent) + 1; fetch('/count?name=${name}')">Count</button>
 <output id="out">0</output> <a id="file" href="/file?name=${name}">The report</a>
 <label>Password <input id="secret" type="password"></label>
-<script>new EventSource('/open?name=${name}')</script>`;
+<script>
+  if (location.search === '?name=before-setup') localStorage.cart = 'apples';
+  new EventSource('/open?name=${name}');
+</script>`;
 
 /** What the browser downloads. The name is one that people have, and that no shell and no character set may damage. */
 export const REPORT = { name: "Zoë's report (1).txt", text: 'nine lives: ñ, Ł, 漢字\n'.repeat(5000) };
