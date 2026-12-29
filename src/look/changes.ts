@@ -1,15 +1,14 @@
-// What is different between two views of a page, in at most 1,500 characters.
+// What is different between two views of a page. Allow extra room for messages and dialogs.
 import { movesOf } from './moves.ts';
 import type { Move } from './moves.ts';
 import { around, countIn, ellipsis } from './read.ts';
-import type { Line, View, Weight } from './view.ts';
+import type { Line, View } from './view.ts';
 
-const LONGEST = 1_500;
+const ORDINARY = 750;
 const LINE = 300;
 /** Of lines that only moved, this much of each and this many places are enough to know what happened. */
 const SHORT = 80;
 const MOVES = 5;
-const ORDER: readonly Weight[] = ['message', 'dialog', 'other'];
 
 export function changes(before: View, after: View): string | null {
   const added = without(after, before);
@@ -17,20 +16,26 @@ export function changes(before: View, after: View): string | null {
   const moves = movesOf(before, after);
   if (!added.length && !gone.length && !moves.length) return null;
 
-  const stillThere = new Set(added.filter((line) => line.refs.length).map((line) => line.refs.join()));
+  const controls = (lines: View) => new Set(lines.map((line) => line.refs.join()).filter(Boolean));
+  const stillThere = controls(added);
   const removed = gone.filter((line) => !line.refs.length || !stillThere.has(line.refs.join()));
+  const previous = controls(gone);
+  const byKind = Object.groupBy(added, (line) => {
+    if (line.weight !== 'other') return line.weight;
+    if (previous.has(line.refs.join())) return 'edited';
+    if (!line.refs.length && line.same.startsWith('(image: ')) return 'image';
+    return 'other';
+  });
+  const { message = [], dialog = [], edited = [], other = [], image = [] } = byKind;
   const lines = [
-    ...ORDER.flatMap((weight) => added.filter((line) => line.weight === weight)).map(
-      (line) => `+ ${brief(line, gone)}`,
-    ),
+    ...[...message, ...dialog, ...edited, ...other, ...image].map((line) => `+ ${brief(line, gone)}`),
     ...removed.map((line) => `- ${ellipsis(line.text.trim(), LINE)}`),
   ];
   const others = lines.length;
   lines.push(...moves.slice(0, MOVES).map((move) => `~ ${told(move)}`));
-  const count = countIn(
-    lines.map((line) => line.length + 1),
-    LONGEST - 80,
-  );
+  const lengths = lines.map((line) => line.length + 1);
+  const ordinary = countIn(lengths, ORDINARY - 80);
+  const count = ordinary < message.length + dialog.length ? countIn(lengths, 1_500 - 80) : ordinary;
   const unseenMoves = moves.slice(Math.max(0, count - others));
   const more = Math.max(0, others - count) + unseenMoves.reduce((sum, move) => sum + move.lines.length, 0);
   if (!more) return lines.join('\n');

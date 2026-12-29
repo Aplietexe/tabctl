@@ -155,12 +155,29 @@ test('messages come first, then what a dialog says, then the rest, then what is 
   ]);
 });
 
+test('a busy page puts edited controls before new content, and content before images', () => {
+  const before = see('- textbox "Name" [ref=e5]: Ada', '- button "Save" [disabled] [ref=e6]');
+  const after = see('- img "Logo"', ...rows(1000), '- textbox "Name" [ref=e5]: Bob', '- button "Save" [ref=e6]');
+  const said = changes(before, after) ?? '';
+  assert.ok(said.startsWith('+ textbox "Name" e5 = "Bob" button "Save" e6\n+ row 0\n'));
+  assert.ok(said.length <= 750);
+  const [, more] = /… (\d+) more changed lines/.exec(said) ?? [];
+  assert.equal(Number(more) + said.split('\n').length - 1, 1002);
+});
+
 test('a message is told, however much else changed', () => {
   const said = changes(see(...rows(3000)), see(...rows(3000, 5000), '- alert: Not saved')) ?? '';
   assert.ok(said.startsWith('+ alert: Not saved\n'));
   assert.ok(said.length <= 1500);
   const [, more] = /… (\d+) more changed lines\. look\(page\) shows everything\.$/.exec(said) ?? [];
   assert.equal(Number(more) + said.split('\n').length - 1, 6001);
+});
+
+test('messages can still use the full allowance', () => {
+  const alerts = Array.from({ length: 4 }, (_, i) => `- alert: notice ${i} ${'a'.repeat(210)}`);
+  const said = changes(see(), see(...rows(1000), ...alerts)) ?? '';
+  assert.match(said, /notice 3/);
+  assert.ok(said.length <= 1500);
 });
 
 test('one new line gives the same answer on 100 rows and on 10,000', () => {

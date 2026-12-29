@@ -140,6 +140,38 @@ test('what a look did not show is still told, and what it showed is not told aga
   assert.deepEqual(await answer(), ['Changed in mac/chrome:1 since before your script acted there:', '+ Card refused']);
 });
 
+for (const json of [false, true]) {
+  test(`a returned slice (${json ? 'JSON' : 'plain'}) leaves the other copy, removals, navigation and late changes`, async () => {
+    tab.snapshot = () => '- paragraph: Old';
+    await act();
+    tab.address += '#next';
+    tab.snapshot = () => '- button "Pick" [ref=e1]\n- paragraph: $7\n- button "Pick" [ref=e2]\n- paragraph: $7';
+    const part = look().split('button "Pick" e2')[0] ?? '';
+    doings.handedOn(script, json ? JSON.stringify({ part }) : part);
+    const before = tab.snapshot();
+    tab.snapshot = () => before + '\n- alert: Late refusal';
+    assert.deepEqual(await answer(), [
+      'Changed in mac/chrome:1, now at https://shop.example/start#next, since before your script acted there:',
+      '+ alert: Late refusal',
+      '+ button "Pick" e2',
+      '+ $7',
+      '- Old',
+    ]);
+  });
+}
+
+test('a cut line or common words alone give no evidence that this part was seen', async () => {
+  await act();
+  tab.snapshot = () => '- button "Pick" [ref=e1]\n- paragraph: $70\n- paragraph: next';
+  const text = look();
+  doings.handedOn(script, text.slice(0, text.indexOf('0')));
+  doings.handedOn(script, '$70\nnext');
+  assert.deepEqual(
+    (await answer()).filter((line) => line.startsWith('+')),
+    ['+ button "Pick" e1', '+ $70', '+ next'],
+  );
+});
+
 test('a look that shows a part leaves what the agent knew before as it was', async () => {
   doings.handedOn(script, look());
   await answer();
@@ -218,7 +250,7 @@ test('an answer that still comes is told as that, unless it has no end', async (
     await act(() => tab.answers(tab.sends('fetch', 'GET', path), 200, headers));
     return (await answer()).join(' ');
   };
-  assert.equal(await answered({}), 'The answer to GET /list is still coming (in mac/chrome:1). More may change.');
+  assert.equal(await answered({}), 'The answer to GET /list is still coming (in mac/chrome:1).');
   assert.equal(await answered({ 'content-type': 'text/event-stream' }), 'look(page) shows no change in mac/chrome:1.');
   assert.equal(await answered({}, '/poll'), 'look(page) shows no change in mac/chrome:1.');
   const list = tab.sends('fetch', 'GET', '/list');
@@ -234,7 +266,7 @@ test('what a page saves is still coming until all of its answer is there', async
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
     let sent: Request | undefined;
     await act(() => tab.answers((sent = tab.sends('fetch', method, '/order')), 200));
-    const coming = `The answer to ${method} /order is still coming (in mac/chrome:1). More may change.`;
+    const coming = `The answer to ${method} /order is still coming (in mac/chrome:1).`;
     assert.deepEqual(await answer(), [coming]);
     for (const error of [undefined, 'net::ERR_ABORTED']) {
       await act(() => {
@@ -247,7 +279,7 @@ test('what a page saves is still coming until all of its answer is there', async
   await act(() => tab.answers(tab.sends('fetch', 'POST', '/order'), 409, {}, 'No seats left'));
   assert.deepEqual(await answer(), [
     'The server refused POST /order: 409 "No seats left" (in mac/chrome:1)',
-    'The answer to POST /order is still coming (in mac/chrome:1). More may change.',
+    'The answer to POST /order is still coming (in mac/chrome:1).',
   ]);
 });
 
@@ -269,7 +301,7 @@ test('of code in the page it is told what that sent, but not what changed', asyn
   const save = tab.sends('fetch', 'PUT', '/moment-later');
   assert.deepEqual(await answer(), [
     'The server refused POST /order: 409 "No seats left" (in mac/chrome:1)',
-    'No reply yet from the server to PUT /moment-later, and the answer to POST /order is still coming (in mac/chrome:1). More may change.',
+    'No reply yet to PUT /moment-later, and the answer to POST /order is still coming (in mac/chrome:1).',
   ]);
   tab.ends(save);
   // Without anything sent, nothing is waited for.
@@ -289,10 +321,7 @@ test('of a tab that a page opened it is told what that saved at once, unless one
   const { popup } = await opened();
   popup.sends('fetch', 'POST', '/save');
   const refused = 'The server refused POST /unread: 409 "No seats left" (in mac/chrome:2)';
-  assert.deepEqual(await answer([popup]), [
-    refused,
-    'No reply yet from the server to POST /save (in mac/chrome:2). More may change.',
-  ]);
+  assert.deepEqual(await answer([popup]), [refused, 'No reply yet to POST /save (in mac/chrome:2).']);
   for (const which of ['opener', 'popup'] as const) {
     const tabs = await opened();
     secret = tabs[which];
@@ -404,7 +433,7 @@ test('of one page it is said once that it was not finished, with all that it wai
   tab.waiting = [list, news];
   doings.hasRead(script, tab.page, 'innerText #rows');
   assert.deepEqual(await answer(), [
-    'https://shop.example/start was not finished when your script read it. No answer yet to GET /list, GET /news. What it returned may be incomplete.',
+    'Read of https://shop.example/start may be incomplete. Pending GET /list, GET /news.',
   ]);
 });
 
@@ -419,9 +448,22 @@ test('what was still to come is told of each page that was read, and only as the
   tab.waiting = [];
   doings.hasRead(script, tab.page);
   page('https://shop.example/c', []);
-  assert.deepEqual(await answer(), [
-    'https://shop.example/a was not finished when your script read it. No answer yet to GET /list. What it returned may be incomplete.',
-  ]);
+  assert.deepEqual(await answer(), ['Read of https://shop.example/a may be incomplete. Pending GET /list.']);
+});
+
+test('the same abbreviated URL in two tabs is told apart by tab name', async () => {
+  const tabs = [tab, new Tab(2)];
+  for (const t of tabs) {
+    t.address += '?ids=' + String(t.id).repeat(100);
+    t.waiting = [t.sends('fetch', 'GET', '/feed')];
+    doings.hasRead(script, t.page);
+  }
+  assert.deepEqual(
+    await answer(tabs),
+    tabs.map(
+      (t) => `Read of https://shop.example/start?ids=… in mac/chrome:${t.id} may be incomplete. Pending GET /feed.`,
+    ),
+  );
 });
 
 test('a script that failed shows the page where it did, one more, and names the others', async () => {

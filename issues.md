@@ -68,12 +68,12 @@ Astra cmub-011 received 30 “look(page) shows no change” replies while naviga
 
 `enhancement` `diagnostics`
 
-Astra cmub-042 returned 250,555 text characters. The 37 “Changed in” sections occupied about 54,000 including headers. Some of that text carried new information. At call 9 the model sliced a wheel list from `look`, and much of it came back again in the diff. [Recognition of returned views](src/program/report/doings.ts) relies on finding a complete read in the answer.
+Astra cmub-042 returned 250,555 text characters. The 37 “Changed in” sections occupied about 54,000 including headers. Some of that text carried new information. At call 9 the model sliced a wheel list from `look`, and much of it came back again in the diff. [Recognition of returned views](src/program/report/doings.ts) used to rely on finding a complete read in the answer.
 
 Astra H09 call 2 shows the risk of dropping diffs. The script returned the old queue. The final comparison included the newly loaded response table.
 
-- [ ] Reduce repeated lines in the sliced-list example. Preserve genuinely new content, repeated items with distinct identities, moves and messages outside the requested slice.
-- [ ] Verify that the late response table, rejected fields, dialogs and uncertain submissions still reach the agent. Measure reply characters on both examples.
+- [x] Reduce repeated lines in the sliced-list example. Preserve genuinely new content, repeated items with distinct identities, moves and messages outside the requested slice.
+- [x] Verify that the late response table, rejected fields, dialogs and uncertain submissions still reach the agent. Measure reply characters on both examples.
 
 ## Shorten long URLs in recurring diagnostics
 
@@ -81,7 +81,7 @@ Astra H09 call 2 shows the risk of dropping diffs. The script returned the old q
 
 Astra cmub-042, calls 53–55. A pending finance request caused the [read warning](src/shared/facts/page.ts) to repeat a configurator URL containing hundreds of characters of option codes.
 
-- [ ] Identify the page unambiguously in a short warning. Preserve the full URL when explicitly requested and keep secret URLs protected.
+- [x] Identify the page unambiguously in a short warning. Preserve the full URL when explicitly requested and keep secret URLs protected.
 
 ## Group pending request notices without hiding incomplete work
 
@@ -89,8 +89,8 @@ Astra cmub-042, calls 53–55. A pending finance request caused the [read warnin
 
 Astra cmub-011, calls 28 and 30, reported pending analytics beside inventory reads. In H10 call 5, a pending GET was the useful clue that the apparent end of the list was temporary.
 
-- [ ] Compact repeated low-information notices. Keep the method, relevant request identity, outstanding count and uncertainty available.
-- [ ] Test the delayed feed and a pending submission. Never infer that a write failed from an unanswered request.
+- [x] Compact repeated low-information notices. Keep the method, relevant request identity, outstanding count and uncertainty available.
+- [x] Test the delayed feed and a pending submission. Never infer that a write failed from an unanswered request.
 
 ## Show that tab() returns a promise
 

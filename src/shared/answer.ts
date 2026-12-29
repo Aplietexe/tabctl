@@ -26,13 +26,20 @@ export class PageText {
 
 export class Address {
   readonly #url: string;
-  constructor(url: string) {
+  readonly #brief: boolean;
+  constructor(url: string, form?: 'brief') {
+    this.#brief = form === 'brief';
     this.#url = withoutLogin(url);
   }
   written(clean: Clean): string {
     if (!URL.canParse(this.#url)) return new PageText(this.#url).written(clean);
     // data: and other addresses without a host may keep their spaces. What `clean` puts in has some too.
-    const url = clean(new URL(this.#url).href.replace(/\s/g, '%20')).replace(/\s/g, '-');
+    let url = clean(new URL(this.#url).href.replace(/\s/g, '%20')).replace(/\s/g, '-');
+    if (this.#brief)
+      url = url.replace(
+        /^([^?#]*\?)([^#]+)/,
+        (_, start: string, query: string) => start + query.replace(/=[^&]{81,}/g, '=…'),
+      );
     return url.length <= 2000 ? url : `${url.slice(0, 2000)} (cut short, ${url.length} characters in all)`;
   }
 }

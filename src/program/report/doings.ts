@@ -1,10 +1,10 @@
 // What scripts did in pages and what agents have seen of them. From this an answer says what is different now.
 import type { Page, Request } from 'playwright-core';
 import { changes } from '../../look/changes.ts';
-import { withShown } from '../../look/known.ts';
+import { returned, withShown } from '../../look/known.ts';
 import { beginning } from '../../look/read.ts';
 import type { Read } from '../../look/read.ts';
-import type { View } from '../../look/view.ts';
+import type { Line, View } from '../../look/view.ts';
 import { refusedFields } from '../../page/facts.ts';
 import type { Clean, Name } from '../../shared/answer.ts';
 import type { Fact } from '../../shared/facts.ts';
@@ -146,25 +146,37 @@ export class Doings {
   }
 
   handedOn(script: Script, text: string): void {
-    for (const [page, here] of this.#of.get(script) ?? []) {
+    const pages = this.#of.get(script);
+    if (!pages) return;
+    // Two tabs can give the same reference to different elements.
+    const single = [...pages.values()].flatMap((here) => here.looks).length === 1;
+    for (const [page, here] of pages) {
       const has = here.looks.filter((look) => text.includes(look.text) || text.includes(inJson(look.text)));
+      const [one] = here.looks;
+      if (single && one && !has.length) {
+        const shown = returned(one.lines, text);
+        if (shown.size) this.#sees(page, here, one, shown);
+      }
       for (const look of has) this.#sees(page, here, look);
       here.looks = here.looks.filter((look) => !has.includes(look));
     }
   }
 
-  #sees(page: Page, here: Here, { lines, at, acts }: Look): void {
+  #sees(page: Page, here: Here, { lines, at, acts }: Look, part?: ReadonlySet<Line>): void {
     const seen = this.#seen.get(page);
     const base = seen ?? here.was;
     const isNew = !base || typeof base === 'string';
     // Such as a search that found nothing. The page is as unknown as before.
-    if (isNew && !lines.length && at.view.length) return;
-    if (isNew || lines.length === at.view.length) {
+    if (isNew && (part || (!lines.length && at.view.length))) return;
+    if (isNew || (!part && lines.length === at.view.length)) {
       this.#seen.set(page, at);
       here.known = acts;
       return;
     }
-    const now = { view: withShown(base.view, at.view, new Set(lines)), address: at.address };
+    const now = {
+      view: withShown(base.view, at.view, part ?? new Set(lines)),
+      address: part ? base.address : at.address,
+    };
     if (seen) this.#seen.set(page, now);
     else here.was = now;
     if (changes(base.view, now.view) !== null || base.address !== now.address) here.known = acts;
@@ -218,7 +230,9 @@ export class Doings {
         : { ...one, about: 'page', is: 'request failed', tab, closed },
     );
     const fields = closed || !here.acts ? [] : await this.#fields(page, tab, false, CLOSING);
-    return [...outcomes, ...fields, ...this.#ofClosed(page, tab, here), ...readings(here)];
+    // Two tabs can have the same address, especially after shortening it.
+    const read = readings(here, this.#of.get(script)?.size === 1 ? undefined : tab);
+    return [...outcomes, ...fields, ...this.#ofClosed(page, tab, here), ...read];
   }
 
   #ofClosed(page: Page, tab: Name, { closed, was }: Here): readonly Fact[] {
@@ -339,14 +353,14 @@ type Compared = Pick<Extract<Fact, { is: 'compared' }>, 'since' | 'wentTo' | 'ch
 
 const inJson = (text: string): string => JSON.stringify(text).slice(1, -1);
 
-const readings = ({ unfinished }: Here): readonly Fact[] =>
+const readings = ({ unfinished }: Here, tab: Name | undefined): readonly Fact[] =>
   [...unfinished.values()].flatMap((all) => {
     const [first] = all.values();
     if (!first) return [];
     const waiting = new Set([...all.values()].flatMap((one) => one.waiting));
     const coming = new Set([...all.values()].flatMap((one) => one.coming)).difference(waiting);
     const open = asOpen({ waiting: [...waiting], coming: [...coming] });
-    return [{ about: 'page', is: 'read while loading', address: first.address, ...open }];
+    return [{ about: 'page', is: 'read while loading', ...(tab && { tab }), address: first.address, ...open }];
   });
 
 async function soon(all: readonly Here[]): Promise<void> {

@@ -117,8 +117,8 @@ export const requests = set('requests', {
         await page.waitForFunction(() => rows.textContent === 'Row 1');`;
       const other = await t.run(`${read} return [x, await page.title()]`);
       const again = await t.run(`${read} return [x, await look(page)]`);
-      t.has(other.told, /\/soon\b.*not finished/, 'the title says nothing about the rest');
-      t.hasNot(again.told, /not finished/, 'a second look has it');
+      t.has(other.told, /\/soon\b.*may be incomplete/, 'the title says nothing about the rest');
+      t.hasNot(again.told, /may be incomplete/, 'a second look has it');
     }),
     check('what the page of a new tab sends at once: a refusal is told', async (t) => {
       const r = await t.run(`${visit(t, '/shop')} await page.click('#opens'); await sleep(1500);`);

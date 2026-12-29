@@ -43,6 +43,12 @@ export const changes = set('changes', {
       const r = await t.run(`await page.click('#add'); return look(page)`, { tab: first.tab });
       t.is(r.text.split('The new row').length === 2, 'once', r.text.slice(0, 1500));
     }),
+    check('a slice of look leaves the alert outside it for the final comparison', async (t) => {
+      const r = await t.run(`await page.goto(${js(t.page('/rows'))}); await page.click('#alert');
+        return (await look(page)).split('Row 0 with')[0]`);
+      t.is(r.text.split('The new row').length === 4, 'three rows, each once', r.text);
+      t.has(r.text, /^\+ .*Your card was refused/m, 'the unseen message');
+    }),
     check('nothing changed: said so; a click made by code in the page counts too', async (t) => {
       const first = await t.run(`await page.goto(${js(t.page('/plain'))}); return look(page)`);
       const none = await t.run(`await page.click('h1')`, { tab: first.tab });
@@ -68,13 +74,13 @@ export const changes = set('changes', {
       t.is(r.text.split('Changed here').length === 3, 'both', r.text);
       t.is(r.told.includes(a.tab) && r.told.includes(b.tab), 'with their names', r.told);
     }),
-    check('at most 1,500 letters or so, however much changes', async (t) => {
+    check('an ordinary change stays short however many rows arrive', async (t) => {
       const first = await t.run(`await page.goto(${js(t.page('/rows', { n: 10 }))}); return look(page)`);
       const r = await t.run(
         `await page.evaluate(() => { for (let i = 0; i < 3000; i++) { const p = document.createElement('p'); p.textContent = 'New ' + i; rows.append(p) } }); await page.click('#add')`,
         { tab: first.tab },
       );
-      t.is(r.text.length < 6000, 'cut short', r.text.length);
+      t.is(r.text.length < 1000, 'cut short', r.text.length);
       t.has(r.text, /more|left out|look\(page\)/i, 'and says that it is');
     }),
   ],

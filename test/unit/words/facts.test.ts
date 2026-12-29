@@ -306,7 +306,7 @@ test('other sentences the spec gives', () => {
   ]);
   assert.match(
     lines({ about: 'page', is: 'compared', ...same, change: { is: 'nothing' }, waiting: [order], coming: [] }).join(),
-    /No reply yet from the server to POST \/order/,
+    /No reply yet to POST \/order/,
   );
   assert.match(
     lines({ about: 'tab', is: 'left open', tabs: [{ tab, title: 'Inbox' }] }).join(),
@@ -348,6 +348,30 @@ test('no sentence keeps a password that a page repeats', () => {
     assert.doesNotMatch(read([fact], clean), /hunter2/, kind);
 });
 
+test('long query values alone are abbreviated and only identical pending requests are counted together', () => {
+  const value = 'x'.repeat(81);
+  const address = `https://me:password@shop.example/a?step=2&item=${value}&next=ok#part`;
+  const other = { ...order, url: order.url + '2' };
+  const get = { ...order, method: 'GET' };
+  assert.deepEqual(
+    lines({
+      about: 'page',
+      is: 'read while loading',
+      address,
+      waiting: [order, get, other, order],
+      coming: [get, get],
+    }),
+    [
+      'Read of https://shop.example/a?step=2&item=…&next=ok#part may be incomplete. Pending POST /order ×2, GET /order, POST /order. Still coming from GET /order ×2.',
+    ],
+  );
+  const many = Array.from({ length: 5 }, (_, i) => ({ ...order, url: `https://shop.example/${i}` }));
+  assert.match(
+    lines({ about: 'page', is: 'closed too early', tab, requests: [...many, order, order] }).join(),
+    /POST \/3 and 3 more.*not known/,
+  );
+});
+
 test('what is not known is never called unchanged', () => {
   const compared = (
     change: Extract<PageFact, { is: 'compared' }>['change'],
@@ -355,7 +379,7 @@ test('what is not known is never called unchanged', () => {
     coming = waiting.slice(1),
   ) => lines({ about: 'page', is: 'compared', ...same, change, waiting, coming }).join(' ');
   assert.match(compared({ is: 'nothing' }, []), /^look\(page\) shows no change in mac\/chrome:812\.$/);
-  assert.match(compared({ is: 'nothing' }), /^No reply yet .* More may change\.$/);
+  assert.match(compared({ is: 'nothing' }), /^No reply yet to POST \/order \(in mac\/chrome:812\)\.$/);
   assert.match(compared({ is: 'unknown', why: 'too slow' }), /not known.* No reply yet/);
   assert.doesNotMatch(compared({ is: 'unknown', why: 'too slow' }, []), /nothing/i);
   assert.match(compared({ is: 'unknown', why: 'closed' }, []), /not known, because it closed\.$/);

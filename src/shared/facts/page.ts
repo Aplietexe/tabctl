@@ -29,7 +29,7 @@ export type PageFact = { readonly about: 'page' } &
     /** Of a page where only code of the script ran. What changed there is not told. */
     | (Open & { readonly is: 'still open'; readonly tab: Name })
     /** Read before it was finished. Said also if the tab is closed by now. */
-    | (Open & { readonly is: 'read while loading'; readonly address: string })
+    | (Open & { readonly is: 'read while loading'; readonly tab?: Name; readonly address: string })
     | (Where & {
         readonly is: 'refused by server';
         readonly request: Sent;
@@ -80,7 +80,7 @@ export function sayPage(fact: PageFact): readonly Draft[] {
   switch (fact.is) {
     case 'new':
       return [
-        line`${fact.tab} is at ${new Address(fact.address)} ${new PageText(fact.title)}:`,
+        line`${fact.tab} is at ${new Address(fact.address, 'brief')} ${new PageText(fact.title)}:`,
         new Shown(fact.view),
         ...more(fact.tab, fact),
       ];
@@ -94,10 +94,12 @@ export function sayPage(fact: PageFact): readonly Draft[] {
       return compared(fact);
     case 'still open':
       return more(fact.tab, fact);
-    case 'read while loading':
-      return [
-        line`${new Address(fact.address)} was not finished when your script read it.${fact.waiting.length ? line` No answer yet to ${requests(fact.waiting)}.` : ''}${fact.coming.length ? line` The answer to ${requests(fact.coming)} was still coming.` : ''} What it returned may be incomplete.`,
-      ];
+    case 'read while loading': {
+      const tab = fact.tab ? line` in ${fact.tab}` : '';
+      const waiting = fact.waiting.length ? line` Pending ${requests(fact.waiting)}.` : '';
+      const coming = fact.coming.length ? line` Still coming from ${requests(fact.coming)}.` : '';
+      return [line`Read of ${new Address(fact.address, 'brief')}${tab} may be incomplete.${waiting}${coming}`];
+    }
     case 'refused by server': {
       const refused = line`The server refused ${sent(fact.request)}: ${fact.status}`;
       return [
@@ -123,26 +125,38 @@ export function sayPage(fact: PageFact): readonly Draft[] {
   }
 }
 
-const requests = (all: readonly Sent[]) => list(all.map(sent), 4);
+function requests(all: readonly Sent[]): Said {
+  const groups = Map.groupBy(all, ({ method, url }) => JSON.stringify([method, url]));
+  const shown: Said[] = [];
+  let left = all.length;
+  for (const group of groups.values()) {
+    const [first] = group;
+    if (!first || shown.length === 4) break;
+    shown.push(group.length === 1 ? sent(first) : line`${sent(first)} ×${group.length}`);
+    left -= group.length;
+  }
+  const names = list(shown, 4);
+  return left ? line`${names} and ${left} more` : names;
+}
 
 function compared(fact: Extract<PageFact, { is: 'compared' }>): readonly Draft[] {
   const { tab, since, wentTo, change } = fact;
   const still = more(tab, fact);
   switch (change.is) {
     case 'something': {
-      const at = wentTo === undefined ? line`${tab}` : line`${tab}, now at ${new Address(wentTo)},`;
+      const at = wentTo === undefined ? line`${tab}` : line`${tab}, now at ${new Address(wentTo, 'brief')},`;
       const then = since === 'seen' ? 'you last saw it' : 'before your script acted there';
       return [line`Changed in ${at} since ${then}:`, new Shown(change.lines), ...still];
     }
     case 'nothing': {
-      const went = wentTo === undefined ? undefined : line`${tab} went to ${new Address(wentTo)}.`;
+      const went = wentTo === undefined ? undefined : line`${tab} went to ${new Address(wentTo, 'brief')}.`;
       // With an answer still to come, "no change" would be read as the result.
       if (still.length) return went ? [went, ...still] : still;
       // Not that nothing changed: a page can show more than look() sees, and do more than it shows.
       return [went ? line`${went} look(page) shows no other change.` : line`look(page) shows no change in ${tab}.`];
     }
     case 'not compared': {
-      const at = new Address(change.address);
+      const at = new Address(change.address, 'brief');
       return [
         change.why === 'left'
           ? line`After what your script did in ${tab}, a page was loaded there. What had changed until then is not known. It is now at ${at}:`
@@ -164,10 +178,10 @@ function compared(fact: Extract<PageFact, { is: 'compared' }>): readonly Draft[]
 const unread = (why: Unread) => (why === 'too slow' ? 'took too long to read' : 'could not be read');
 
 function more(tab: Name, { waiting, coming }: Open): readonly Said[] {
-  const none = waiting.length ? line`No reply yet from the server to ${requests(waiting)}` : undefined;
+  const none = waiting.length ? line`No reply yet to ${requests(waiting)}` : undefined;
   const part = coming.length ? line`${none ? 'the' : 'The'} answer to ${requests(coming)} is still coming` : undefined;
   const said = none && part ? line`${none}, and ${part}` : (none ?? part);
-  return said ? [line`${said} (in ${tab}). More may change.`] : [];
+  return said ? [line`${said} (in ${tab}).`] : [];
 }
 
 const OK = "To answer OK, put this before what makes it ask: page.once('dialog', d => d.accept())";

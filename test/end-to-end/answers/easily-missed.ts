@@ -7,7 +7,7 @@ import { reply } from '../support/site/server.ts';
 import { sleep } from '../support/wait.ts';
 
 const NOTHING = /shows no (other )?change/i;
-const UNFINISHED = /not finished|no (answer|reply) yet|still coming/i;
+const UNFINISHED = /may be incomplete|no (answer|reply) yet|still coming/i;
 
 const GET = `const get = (path) => fetch(path + '?k=' + K).then((r) => r.text());`;
 const beacon = (id: string, path: string) =>
@@ -184,14 +184,14 @@ export const easilyMissed = set('easily-missed', {
       const two = await t.run(
         `${visit('/loading')} const a = await look(page); ${visit('/plain')} return [a, await look(page)]`,
       );
-      t.has(two.told, /\/loading\b.*not finished/, 'the first page, after the second was read');
-      t.hasNot(two.told, /\/plain\b.*not finished/, 'which was finished');
+      t.has(two.told, /\/loading\b.*may be incomplete/, 'the first page, after the second was read');
+      t.hasNot(two.told, /\/plain\b.*may be incomplete/, 'which was finished');
     }),
     check('an answer that comes in pieces is not all there, and one without an end is not waited for', async (t) => {
       const [trickle, events, polls] = await Promise.all(
         ['/trickle', '/events', '/polls'].map((one) => readTwice(t, one)),
       );
-      t.has(trickle?.[0] ?? '', /\/trickle\b.*\/bits\b.*coming/, 'more was coming');
+      t.has(trickle?.[0] ?? '', /\/trickle\b.*Still coming from GET \/bits\b/, 'more was coming');
       t.hasNot(trickle?.[1] ?? '', UNFINISHED, 'after ten seconds nobody waits for it');
       for (const told of events ?? []) t.hasNot(told, UNFINISHED, 'events never count');
       t.hasNot(polls?.[1] ?? '', UNFINISHED, 'nor what asks again and again');

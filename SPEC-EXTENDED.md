@@ -104,7 +104,7 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 ## 9. What is different after an action
 
-- **Worked:** the page is compared with what the agent last saw, or with a view taken before the first action if it has not seen it yet. Lines where only a reference changed do not count. At most 1,500 characters.
+- **Worked:** the page is compared with what the agent last saw, or with a view taken before the first action if it has not seen it yet. Lines where only a reference changed do not count. At most 750 characters, or 1,500 if messages and dialogs need the space. A slice of a single `look` counts as seen when it contains consecutive whole lines including an element reference. Automatic page notices shorten query values longer than 80 characters. `page.url()` still gives the full address.
 - Clicks made from inside the page count as actions, such as `evaluate(() => button.click())`. Playwright does not know about those.
 - **Seen:** a field the browser refuses shows a bubble that is in no text or picture. **Worked:** `:user-invalid` and the field's `validationMessage`.
 - Refused fields and open requests can only be asked for while the page exists, so before a script closes a tab.
