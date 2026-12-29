@@ -19,8 +19,8 @@ const BUTTONS = [
   button('unread', `post('/refuse')`),
 ];
 
-/** Checks whose script has read a page that waits for more. */
-const wasRead = new Set<string>();
+/** Checks whose script has told the server it can answer. */
+const released = new Set<string>();
 
 const visit = (t: Test, path: string) => `await page.goto(${js(t.page(path))});`;
 
@@ -59,7 +59,8 @@ export const requests = set('requests', {
     },
   },
   routes: {
-    '/plain.js': ({ headers, query }, res) => {
+    '/plain.js': async ({ headers, query, k }, res) => {
+      if (query.has('early')) await until('the page to stop the worker', () => released.delete(k), 60_000);
       if (!query.has('hold') && headers['sec-fetch-dest'] === 'worker')
         return reply(res, 200, "postMessage('ready')", 'text/javascript');
       res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' });
@@ -87,11 +88,11 @@ export const requests = set('requests', {
       res.write('data: hello\n\n');
     },
     '/row': async ({ k }, res) => {
-      await until('the script to have read the page', () => wasRead.delete(k), 60_000);
+      await until('the script to have read the page', () => released.delete(k), 60_000);
       reply(res, 200, 'Row 1');
     },
     '/read': ({ k }, res) => {
-      wasRead.add(k);
+      released.add(k);
       reply(res, 204, '');
     },
     '/passes.js': (_, res) =>
@@ -126,6 +127,17 @@ export const requests = set('requests', {
       t.has(r.told, /may be incomplete.*GET \/plain\.js/, 'the regular script is still loading');
       t.hasNot(r.told, /GET \/plain\.js ×/, 'only one of the two requests is pending');
       t.has(r.told, /No reply yet to POST \/submit/, 'the server has not answered the submission');
+    }),
+    check('a worker script is stopped before the server sends headers', async (t) => {
+      const r = await t.run(`const sent = page.waitForRequest(r => r.url().includes('/plain.js'));
+        await page.goto(${js(t.page('/compute', { early: 1 }))});
+        await sent;
+        await page.evaluate(() => { task.terminate(); void post('/read') });
+        await page.waitForLoadState('networkidle', { timeout: ${SOON_MS} });
+        return 'idle after ' + await page.innerText('#result')`);
+      t.is(t.hits('/plain.js').length === 1, 'the browser requested the worker script');
+      t.has(r.rest, /idle after Waiting/, 'the worker never ran');
+      t.hasNot(r.told, /may be incomplete/, 'the stopped worker left nothing pending');
     }),
     check('a worker script is still arriving when the page stops the worker', async (t) => {
       const r = await t.run(`const began = page.waitForResponse(r => r.url().includes('/plain.js'));

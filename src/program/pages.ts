@@ -10,8 +10,8 @@ interface Sent {
   /** As it looked when it began (isPoll). */
   readonly poll: boolean;
   readonly began: number;
-  /** From when on it is late. */
-  since: number;
+  /** When open first gave up waiting for it. */
+  waitedAt?: number;
   /** When the server began to answer, and for how long more of that can come. */
   answered: { readonly at: number; readonly comes: number } | undefined;
 }
@@ -61,7 +61,7 @@ export class Requests {
       if (/^(fetch|xhr)$/.test(request.resourceType())) this.#asked(page, request);
       const now = Date.now();
       const poll = this.isPoll(page, request);
-      open.set(request, { key: keyOf(request), poll, began: now, since: now, answered: undefined });
+      open.set(request, { key: keyOf(request), poll, began: now, answered: undefined });
     });
     const took = ({ key, began }: Sent, answered: boolean): void => {
       const { polls } = this.documentOf(page);
@@ -141,7 +141,7 @@ export class Requests {
   /** What can still bring text. After ten seconds nobody waits any more: most of what takes longer has no end. */
   unfinished(page: Page): Unfinished {
     const now = Date.now();
-    const waiting = this.#those(page, ({ since, answered }) => !answered && now - since < LATE);
+    const waiting = this.#those(page, ({ began, waitedAt, answered }) => !answered && now - (waitedAt ?? began) < LATE);
     const coming = this.#those(
       page,
       ({ answered }) => answered !== undefined && now - answered.at < answered.comes,
@@ -150,7 +150,9 @@ export class Requests {
   }
   /** Somebody waited for these as long as anybody does, and has to hear of them now. */
   waitedFor(page: Page): void {
-    for (const sent of this.#open.get(page)?.values() ?? []) sent.since = Date.now();
+    const now = Date.now();
+    for (const sent of this.#open.get(page)?.values() ?? [])
+      if (!sent.answered) sent.waitedAt ??= Math.min(now, sent.began + LATE);
   }
   /** The browser wants a name and a password for this address, and has none. */
   needsLogin(page: Page, url: string): boolean {
@@ -159,8 +161,9 @@ export class Requests {
   }
   /** More text can come. */
   loading(page: Page): boolean {
-    const long = Date.now() - UNREAD;
-    return this.#those(page, ({ answered }) => !answered || answered.at > long).length > 0;
+    const now = Date.now();
+    const loading = ({ began, answered }: Sent) => (answered ? now - answered.at < UNREAD : now - began < LATE);
+    return this.#those(page, loading).length > 0;
   }
 
   #those(page: Page, are: (sent: Sent) => boolean): readonly Request[] {

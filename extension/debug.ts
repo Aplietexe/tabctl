@@ -167,6 +167,7 @@ async function targetOf(tab: number): Promise<string> {
 
 function letGo(tab: number): void {
   hold(tab, null);
+  for (const [id, script] of startingWorkers) if (script.parent.tabId === tab) startingWorkers.delete(id);
   for (const [session, script] of workerScripts) if (script.parent.tabId === tab) workerScripts.delete(session);
   askedAt.delete(tab);
   chosen.delete(tab);
@@ -207,6 +208,7 @@ function printed<T>(pdf: Promise<T>): Promise<T> {
 
 export async function command(give: Ops['cdp']['give']): Promise<object | undefined> {
   const { tab, session, method, params, heardThrough } = give;
+  if (startingWorkers.size && method === 'Runtime.callFunctionOn') void checkWorkers(tab);
   const first = method.startsWith('Input.') ? null : stops.before(tab, method, params);
   if (first) await first;
   const at = session ? { tabId: tab, sessionId: session } : { tabId: tab };
@@ -283,6 +285,43 @@ async function adopt(tab: TabId, opener: TabId, url: string): Promise<boolean> {
 // Chrome starts the script request in the parent, then gives the response and its end to the worker.
 // Its target id is the request id, even when the page loads the very same URL as a regular script.
 const workerScripts = new Map<string, { readonly parent: At; requestId?: string; timestamp: number }>();
+const startingWorkers = new Map<
+  string,
+  { readonly parent: At; readonly timestamp: number; headers: boolean; seen: boolean }
+>();
+const targetsNow = () => chrome.debugger.getTargets().catch(() => undefined);
+
+async function watchWorker(parent: At, requestId: string, timestamp: number): Promise<void> {
+  const worker = { parent, timestamp, headers: false, seen: false };
+  startingWorkers.set(requestId, worker);
+  const targets = await targetsNow();
+  if (targets?.some((target) => target.id === requestId)) worker.seen = true;
+  else if (startingWorkers.get(requestId) === worker) startingWorkers.delete(requestId);
+}
+
+// Before headers Chrome lists a worker by id but does not attach to it. If it is stopped then, the target
+// disappears without an event. Check as the page loads and on reads, since headers can arrive after network idle.
+async function checkWorkers(tab: number): Promise<void> {
+  const pending = [...startingWorkers].filter(([, s]) => s.parent.tabId === tab && s.seen && s.headers);
+  if (!pending.length) return;
+  const targets = await targetsNow();
+  if (!targets) return;
+  for (const [id, script] of pending) {
+    if (startingWorkers.get(id) !== script || targets.some((target) => target.id === id)) continue;
+    startingWorkers.delete(id);
+    stoppedWorker(script.parent, id, script.timestamp);
+  }
+}
+
+function stoppedWorker(parent: At, requestId: string, timestamp: number): void {
+  forward(parent, 'Network.loadingFailed', {
+    requestId,
+    timestamp,
+    type: 'Script',
+    canceled: true,
+    errorText: 'Worker stopped while loading its script',
+  });
+}
 
 function startWorker(parent: At, sessionId: string, requestId: string): void {
   const worker = { ...parent, sessionId };
@@ -321,8 +360,20 @@ export function listen(adopted: (tab: number) => void): void {
       }
       return forward(script.parent, method, params);
     }
+    if (method === 'Network.requestWillBeSent') {
+      const { type, loaderId, requestId, timestamp } = params as Protocol.Network.RequestWillBeSentEvent;
+      if (type === 'Script' && loaderId === '') void watchWorker(source, requestId, timestamp);
+    }
+    if (method === 'Network.responseReceivedExtraInfo') {
+      const worker = startingWorkers.get((params as Protocol.Network.ResponseReceivedExtraInfoEvent).requestId);
+      if (worker) worker.headers = true;
+    }
+    if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed')
+      startingWorkers.delete((params as Protocol.Network.LoadingFinishedEvent).requestId);
+    if (startingWorkers.size && method === 'Page.lifecycleEvent') void checkWorkers(source.tabId);
     if (method === 'Target.attachedToTarget') {
       const { targetInfo, sessionId, waitingForDebugger } = params as Protocol.Target.AttachedToTargetEvent;
+      startingWorkers.delete(targetInfo.targetId);
       if (targetInfo.type === 'worker' && waitingForDebugger)
         return startWorker(source, sessionId, targetInfo.targetId);
       if (targetInfo.type === 'iframe') restoreInterception(source.tabId, sessionId);
@@ -333,14 +384,7 @@ export function listen(adopted: (tab: number) => void): void {
       if (loading) {
         workerScripts.delete(sessionId);
         // terminate() during the download closes the worker without a loadingFailed event.
-        if (loading.requestId)
-          forward(loading.parent, 'Network.loadingFailed', {
-            requestId: loading.requestId,
-            timestamp: loading.timestamp,
-            type: 'Script',
-            canceled: true,
-            errorText: 'Worker detached while loading its script',
-          });
+        if (loading.requestId) stoppedWorker(loading.parent, loading.requestId, loading.timestamp);
         return;
       }
       certificateSessions.get(source.tabId)?.delete(sessionId);
