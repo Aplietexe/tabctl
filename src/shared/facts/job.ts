@@ -7,7 +7,13 @@ export type JobFact = { readonly about: 'job' } &
   /** `rest` names the job with the notes seen so far, `job` without. */
   (
     | { readonly is: 'still running'; readonly job: Name; readonly rest: Name; readonly forMs: number }
-    | { readonly is: 'stopped'; readonly job: Name; readonly afterMs: number; readonly by: 'agent' | 'person' }
+    | {
+        readonly is: 'stopped';
+        readonly job: Name;
+        readonly afterMs: number;
+        readonly by: 'agent' | 'person';
+        readonly pageCode?: readonly Name[] | undefined;
+      }
     | { readonly is: 'already over'; readonly job: Name }
     | { readonly is: 'not known'; readonly job: Name }
     /** It waited, and the browser or tabctl ended before it was its turn. */
@@ -68,6 +74,7 @@ export interface Unsaid {
 export interface ScriptLine {
   readonly number: number;
   readonly code: string | undefined;
+  readonly offset?: number;
 }
 /** Where it failed. Only an Error knows that, and a script can throw anything. */
 export type Failed = ScriptLine | 'threw no Error' | undefined;
@@ -106,10 +113,15 @@ export function sayJob(fact: JobFact): readonly Draft[] {
       return [
         line`Your script is still running after ${new Span(fact.forMs)}. For the rest, call again with \`job\`: "${fact.rest}". To end it, with \`stop\`: "${fact.job}".`,
       ];
-    case 'stopped':
+    case 'stopped': {
+      const where = fact.pageCode?.length ? line` in ${list(fact.pageCode, 5)}` : '';
       return [
         line`Job ${fact.job} was stopped after ${new Span(fact.afterMs)}${fact.by === 'person' ? ', because the person interrupted it' : ''}. What it had done by then stays done.`,
+        ...(fact.pageCode
+          ? [line`Code that started in the page may continue to run${where}. Check what changed before retrying.`]
+          : []),
       ];
+    }
     case 'already over':
       return [line`Job ${fact.job} was not running any more. For its answer, call with \`job\`: "${fact.job}".`];
     case 'not known':
@@ -187,8 +199,8 @@ export function sayJob(fact: JobFact): readonly Draft[] {
 const unsaid = ({ kind, call }: Unsaid): Said =>
   line`${new Word(kind, 60)}${call === undefined ? '' : line` of ${new Word(call, 60)}`}. Its text is left out, because this script had a page marked secret. To read it, catch the error in the script and return what you need of it.`;
 
-const scriptLine = ({ number, code }: ScriptLine): Said =>
-  code === undefined ? line`line ${number}` : line`line ${number}: ${new PageText(code, 160)}`;
+const scriptLine = ({ number, code, offset }: ScriptLine): Said =>
+  code === undefined ? line`line ${number}` : line`line ${number}: ${new PageText(code, 160, offset)}`;
 
 function failedAt(at: Failed, end: '' | '.' = ''): Said {
   if (at === undefined) return line`. The error does not say in which line.`;

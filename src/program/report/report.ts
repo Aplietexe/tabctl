@@ -69,9 +69,10 @@ export class Report {
     await filesOver(script);
     await Promise.all(early);
     await script.allFinished();
+    const { unfinished, pageCode } = leftUnderWay(script, end.how);
     const facts = this.#withoutSecret(script, [
-      ...howItEnded(script, end, names(script)),
-      ...(isOver ? leftUnderWay(script, end.how) : []),
+      ...howItEnded(script, end, names(script), pageCode),
+      ...unfinished,
       ...script.facts,
       ...script.asides.filter(({ error }) => end.how !== 'failed' || error !== end.error).map(asideOf(script)),
       ...inPages,
@@ -83,7 +84,7 @@ export class Report {
     facts.push(await this.#left(script, open));
     const lines: readonly Note[] = write(sayAll(facts), this.#clean(script));
     const kept = hasSecret(script) ? lines.map(unsaved) : lines;
-    return { ok: end.how === 'finished', notes: [...value, ...kept], tabs: open };
+    return { ok: end.how === 'finished', notes: [...value, ...kept], tabs: open, ...(pageCode && { pageCode }) };
   }
 
   /** Whatever is about a page marked secret goes, and one sentence says so. */
@@ -168,7 +169,7 @@ const READING = 1_000;
 /** But for its passwords: without them a word in the answer could be one. */
 const PASSWORDS = 5_000;
 
-function howItEnded(script: Script, end: End, names: Names): readonly Fact[] {
+function howItEnded(script: Script, end: End, names: Names, pageCode: readonly TabId[] | undefined): readonly Fact[] {
   switch (end.how) {
     case 'finished':
       return [];
@@ -182,16 +183,26 @@ function howItEnded(script: Script, end: End, names: Names): readonly Fact[] {
       return [{ about: 'job', is: 'frozen', at: end.at, forMs: end.forMs }];
     case 'stopped': {
       const afterMs = Date.now() - script.began;
-      return [{ about: 'job', is: 'stopped', job: names.job(script.job), afterMs, by: end.by }];
+      const job = names.job(script.job);
+      const tabs = pageCode?.map((tab) => names.tab(tab));
+      return [{ about: 'job', is: 'stopped', job, afterMs, by: end.by, pageCode: tabs }];
     }
   }
 }
 
-const leftUnderWay = (script: Script, how: 'finished' | 'failed'): readonly Fact[] =>
-  script.leftUnderWay.map((one) => {
+function leftUnderWay(script: Script, how: End['how']) {
+  const unfinished: Fact[] = [];
+  const running = new Set<TabId | undefined>();
+  for (const one of script.leftUnderWay) {
+    const became = one.became();
+    if (became === 'in the page') running.add(one.tab);
+    if (how !== 'finished' && how !== 'failed') continue;
     const at = lineOf(script.order, one.asked);
-    return { about: 'job', is: 'left under way', how, call: one.call, at, became: one.became() };
-  });
+    unfinished.push({ about: 'job', is: 'left under way', how, call: one.call, at, became });
+  }
+  const pageCode = running.size ? [...running].filter((tab) => tab !== undefined) : undefined;
+  return { unfinished, pageCode };
+}
 
 const said = (script: Script, error: unknown): string | Unsaid =>
   hasSecret(script) && !(error instanceof Told) ? withoutText(error) : withoutLogin(messageOf(error));
