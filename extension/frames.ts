@@ -1,6 +1,7 @@
 // Puts guard.ts into the pages of tabs that a script has, and only there.
 import type { TabId } from '../src/shared/names.ts';
 import { isRead } from './debug.ts';
+import type { GuardWorld } from './guard.ts';
 import { tell } from './port.ts';
 
 /** Next to this file, as the browser wants it: from the folder of the extension on. */
@@ -19,7 +20,7 @@ export const rest = (tabId: number): Promise<void> =>
   chrome.scripting
     .executeScript({
       target: { tabId, allFrames: true },
-      func: () => void Reflect.set(globalThis, 'tabctlRests', true),
+      func: () => (globalThis as GuardWorld).tabctlLooks?.(true),
     })
     .then(() => {})
     .catch(() => {});

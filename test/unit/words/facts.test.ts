@@ -216,6 +216,7 @@ const each = (x: string): Record<Kind<Fact>, Fact> => {
       error: x,
       asBefore: true,
     },
+    'window: past warning': { about: 'window', is: 'past warning', tab },
     'window: asks for a password': { about: 'window', is: 'asks for a password', tab, address: url },
     'window: proxy asks for a password': {
       about: 'window',

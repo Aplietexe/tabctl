@@ -1,6 +1,7 @@
 // Going on past a full-page warning, about a certificate or a site without https. It counts for that tab, that server
 // and that script. No saved login goes there, nor into anything that comes from there, and the person is warned as
 // before.
+import http from 'node:http';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { PATIENCE_MS } from '../../harness/patience.ts';
 import { FILLER, page } from '../support/site/kit.ts';
@@ -97,6 +98,47 @@ export const pastWarnings = set('past-warnings', {
     '/data': (hit, res) => reply(res, 200, `${hit.method} ${String(hit.headers['x-mine'])} ${String(hit.body)}`),
   },
   checks: [
+    check(
+      'a browser-only proxy and name lookup lead to a different server than pastWarning',
+      async (t) => {
+        const direct: string[] = [];
+        const server = http.createServer((req, res) => {
+          direct.push(`${req.method} ${req.headers.host}`);
+          if (req.method === 'POST' || req.url?.includes('closed')) return res.destroy();
+          reply(res, 200, '<h1>Direct</h1>' + FILLER, 'text/html');
+        });
+        await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+        const address = server.address();
+        if (!address || typeof address === 'string') throw Error('No port for the direct server');
+        // The browser maps *.plain.test to the test site. Only the program uses the port in the address.
+        const data = `function FindProxyForURL(url, host) { return host === 'proxy.test' ? 'PROXY ${new URL(t.site.url).host}' : 'DIRECT' }`;
+        const value = { mode: 'pac_script', pacScript: { data } };
+        try {
+          await t.run(`await chrome('proxy.settings.set', {value:${js(value)}, scope:'regular'})`);
+          for (const name of ['proxy.test', 'route.plain.test']) {
+            const host = `${name}:${address.port}`;
+            const url = `http://${host}/plain?k=${t.k}`;
+            const normal = await t.run(`await page.goto(${js(url)}); return page.innerText('h1')`);
+            t.has(normal.rest, /Plain/, 'Chrome got the test site');
+            t.hasNot(normal.told, /pastWarning/, 'no warning on a normal visit');
+            const r = await t.run(`const p = await open(${js(url)}, {pastWarning:true});
+            await p.evaluate(() => fetch('/save', {method:'POST'}).catch(() => {})); return p.innerText('h1')`);
+            t.has(r.rest, /Direct/, 'the direct server answered instead');
+            t.is(direct.includes(`POST ${host}`), 'the direct server saw the write', direct);
+            t.has(r.told, /POST \/save.*may have gone through/, 'the write may have arrived');
+            t.has(r.told, /pastWarning.*direct.*proxy.*DNS.*different/i, 'the result is for the direct route');
+            const failed = await t.run(`await open(${js(url + '&closed')}, {pastWarning:true})`);
+            t.is(!failed.ok, 'the direct server did not reply', failed.text);
+            t.has(failed.told, /pastWarning.*direct.*proxy.*DNS.*different/i, 'also when the direct request fails');
+          }
+        } finally {
+          server.close();
+          server.closeAllConnections();
+          await t.run(`await chrome('proxy.settings.clear', {scope:'regular'})`);
+        }
+      },
+      { alone: true },
+    ),
     check('a form, its redirect, cookies and pictures get through', async (t) => {
       const r = await t.run(
         `const p = await open(${js(bad(t, '/shop'))}, { pastWarning: true }); await p.fill('#what', 'three apples & a pear');

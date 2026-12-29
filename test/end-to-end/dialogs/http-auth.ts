@@ -80,6 +80,11 @@ export const httpAuth = set('http-auth', {
       ),
   },
   routes: {
+    '/extension/ask': (hit, res) => {
+      if (hit.headers.authorization) return reply(res, 200, 'Extension answered');
+      res.setHeader('www-authenticate', 'Basic realm="Test extension"');
+      reply(res, 401, 'No answer');
+    },
     '/echo': (hit, res) => {
       const { authorization } = hit.headers;
       if (!authorization) res.setHeader('www-authenticate', `Basic realm="Echo ${hit.k}"`);
@@ -104,6 +109,22 @@ export const httpAuth = set('http-auth', {
     },
   },
   checks: [
+    check(
+      'another extension answers the server in a personal tab, but Cancel wins in a script',
+      async (t) => {
+        const url = t.page('/extension/ask').replace('127.0.0.1', 'auth.localhost');
+        // Try the script first, before Chrome can remember the other extension's answer.
+        const r = await t.run(`await page.goto(${js(url)}); return page.innerText('body')`);
+        const answered = await t.witness.browser('globalThis.answered');
+        t.is(r.tab === `here/chrome:${Number(answered)}`, 'the other extension answered in this tab', answered);
+        t.has(r.rest, /No answer/, 'the server got no answer and the page did not wait');
+        t.has(r.told, /cancel.*another extension/i, 'why the extension could not answer');
+        const mine = await t.witness.open(url);
+        t.is((await t.witness.page(mine, 'document.body.innerText')) === 'Extension answered', 'it works by hand');
+        await t.witness.browser(`chrome.tabs.remove(${mine})`);
+      },
+      { alone: true },
+    ),
     check(
       'a page, a picture, frames, a worker and a new window ask: nothing waits, and the agent is told once',
       async (t) => {

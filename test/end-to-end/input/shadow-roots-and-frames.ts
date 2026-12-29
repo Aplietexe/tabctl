@@ -1,7 +1,9 @@
 // Parts of a page that are closed to scripts, frames of other sites, frames that another extension puts in, and boxes
 // that tell people from programs. Such a box is made here. The real ones are outside our control.
+import { PATIENCE_MS } from '../../harness/patience.ts';
 import { check, field, js, set } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
+import { until } from '../support/wait.ts';
 
 /**
  * A box as sites use it to tell people from programs: in a closed part of a frame of another site. It wants a real pointer
@@ -103,13 +105,29 @@ export const shadowRootsAndFrames = set('shadow-roots-and-frames', {
       const again = await t.run(`await page.click('#show'); return 'third'`, { tab: s.tab });
       t.has(again.rest, /third/, 'and the next script works too');
     }),
-    check('it stays connected in a tab of the person that has such a frame already', async (t) => {
+    check('another extension gets its frame back in a personal tab without reloading the page', async (t) => {
       const id = await t.witness.open(t.page('/plain', { frame: 1 }));
-      const r = await t.run(
-        `const p = (await tabs()).find((x) => x.url.includes(${js(t.k)})); const mine = await tab(p.id); await mine.click('#count'); return mine.innerText('#out')`,
+      const popup = () =>
+        t.witness.browser(
+          `chrome.runtime.getContexts({tabIds:[${id}]}).then(list => list.some(c => c.documentUrl.endsWith('/frame.html')))`,
+        );
+      await until('the other extension to open its frame', popup);
+      const running = t.run(
+        `const p = (await tabs()).find((x) => x.url.includes(${js(t.k)})); const mine = await tab(p.id); await mine.click('#count');
+         await mine.waitForFunction(() => window.goOn, null, { timeout: ${PATIENCE_MS} }); return mine.innerText('#out')`,
       );
-      t.has(r.rest, /1/, 'the click arrived');
+      await t.site.untilTold(t.k, 'says');
+      t.is(!(await popup()), 'the frame stays blank while the script works');
+      await t.witness.page(id, 'window.goOn = true');
+      const r = await running;
+      t.has(r.rest, /^1$/m, 'the click arrived');
       t.is(t.told('says').length === 1, 'once', t.told('says'));
+      await until('the other extension to have its frame back', popup);
+      const again = await t.run(`await page.click('#count'); return page.innerText('#out')`, {
+        tab: `here/chrome:${id}`,
+      });
+      t.is(again.ok && /^2$/m.test(again.rest), 'the page kept its state and the next script works', again.text);
+      await until('the frame to come back again', popup);
       await t.witness.browser(`chrome.tabs.remove(${id})`);
     }),
   ],
