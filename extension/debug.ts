@@ -1,3 +1,4 @@
+import type { Protocol } from 'devtools-protocol';
 import type { Does, JsonObject, Ops } from '../src/shared/channel.ts';
 import type { TabId } from '../src/shared/names.ts';
 import { onlyLeadsToApp } from './apps.ts';
@@ -5,7 +6,7 @@ import * as certificates from './certificates.ts';
 import { guard, rest } from './frames.ts';
 import { tell } from './port.ts';
 import * as requests from './requests.ts';
-import { isRefused, post, send } from './send.ts';
+import { type At, isRefused, post, send } from './send.ts';
 import { isMac, sizeOf } from './sizes.ts';
 import * as stops from './stops.ts';
 import { agentsWindow, isShowing, showOnce } from './windows.ts';
@@ -166,6 +167,7 @@ async function targetOf(tab: number): Promise<string> {
 
 function letGo(tab: number): void {
   hold(tab, null);
+  for (const [session, script] of workerScripts) if (script.parent.tabId === tab) workerScripts.delete(session);
   askedAt.delete(tab);
   chosen.delete(tab);
   stops.forget(tab);
@@ -278,32 +280,79 @@ async function adopt(tab: TabId, opener: TabId, url: string): Promise<boolean> {
   return true;
 }
 
+// Chrome starts the script request in the parent, then gives the response and its end to the worker.
+// Its target id is the request id, even when the page loads the very same URL as a regular script.
+const workerScripts = new Map<string, { readonly parent: At; requestId?: string; timestamp: number }>();
+
+function startWorker(parent: At, sessionId: string, requestId: string): void {
+  const worker = { ...parent, sessionId };
+  workerScripts.set(sessionId, { parent, requestId, timestamp: 0 });
+  // Send both at once so the worker can run. Only its script interests us, never its console or its own requests.
+  void Promise.all([send(worker, 'Network.enable'), send(worker, 'Runtime.runIfWaitingForDebugger')]).catch(() =>
+    post(parent, 'Target.detachFromTarget', { sessionId }),
+  );
+}
+
+function forward(source: At, method: string, params: object): void {
+  if (source.tabId === undefined) return;
+  if (isUsed(source.tabId)) certificates.hears(source.tabId, source.sessionId, method, params);
+  if (method === 'Network.requestWillBeSent') requests.hears(source.tabId, params);
+  const event = tell({
+    on: 'cdp',
+    tab: source.tabId as TabId,
+    ...(source.sessionId ? { session: source.sessionId } : {}),
+    method,
+    params: params as JsonObject,
+  });
+  if (method === 'Page.javascriptDialogOpening') askedAt.set(source.tabId, event);
+  if (method === 'Page.javascriptDialogClosed') askedAt.delete(source.tabId);
+}
+
 export function listen(adopted: (tab: number) => void): void {
-  chrome.debugger.onEvent.addListener((source, method, params) => {
+  chrome.debugger.onEvent.addListener((source, method, params: object = {}) => {
     if (source.tabId === undefined) return;
-    const { targetInfo, sessionId } = (params ?? {}) as { targetInfo?: { type: string }; sessionId?: string };
-    if (sessionId && method === 'Target.attachedToTarget' && targetInfo?.type === 'iframe')
-      restoreInterception(source.tabId, sessionId);
-    if (sessionId && method === 'Target.detachedFromTarget') {
+    const script = source.sessionId && workerScripts.get(source.sessionId);
+    if (source.sessionId && script) {
+      const { requestId, timestamp } = params as { requestId?: string; timestamp?: number };
+      if (!requestId || requestId !== script.requestId) return;
+      if (timestamp !== undefined) script.timestamp = timestamp;
+      if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
+        delete script.requestId;
+        void post(script.parent, 'Target.detachFromTarget', { sessionId: source.sessionId });
+      }
+      return forward(script.parent, method, params);
+    }
+    if (method === 'Target.attachedToTarget') {
+      const { targetInfo, sessionId, waitingForDebugger } = params as Protocol.Target.AttachedToTargetEvent;
+      if (targetInfo.type === 'worker' && waitingForDebugger)
+        return startWorker(source, sessionId, targetInfo.targetId);
+      if (targetInfo.type === 'iframe') restoreInterception(source.tabId, sessionId);
+    }
+    if (method === 'Target.detachedFromTarget') {
+      const { sessionId } = params as Protocol.Target.DetachedFromTargetEvent;
+      const loading = workerScripts.get(sessionId);
+      if (loading) {
+        workerScripts.delete(sessionId);
+        // terminate() during the download closes the worker without a loadingFailed event.
+        if (loading.requestId)
+          forward(loading.parent, 'Network.loadingFailed', {
+            requestId: loading.requestId,
+            timestamp: loading.timestamp,
+            type: 'Script',
+            canceled: true,
+            errorText: 'Worker detached while loading its script',
+          });
+        return;
+      }
       certificateSessions.get(source.tabId)?.delete(sessionId);
       certificates.detached(source.tabId, sessionId);
     }
     if (stops.hears(source.tabId, source.sessionId, method, params)) return;
     if (method === 'Fetch.requestPaused') {
       const ours = certificateSessions.get(source.tabId)?.has(source.sessionId ?? '') ?? false;
-      if (certificates.paused(source.tabId, source, params ?? {}, ours)) return;
+      if (certificates.paused(source.tabId, source, params, ours)) return;
     }
-    if (isUsed(source.tabId)) certificates.hears(source.tabId, source.sessionId, method, params);
-    if (method === 'Network.requestWillBeSent') requests.hears(source.tabId, params ?? {});
-    const event = tell({
-      on: 'cdp',
-      tab: source.tabId as TabId,
-      ...(source.sessionId ? { session: source.sessionId } : {}),
-      method,
-      params: (params ?? {}) as JsonObject,
-    });
-    if (method === 'Page.javascriptDialogOpening') askedAt.set(source.tabId, event);
-    if (method === 'Page.javascriptDialogClosed') askedAt.delete(source.tabId);
+    forward(source, method, params);
   });
   chrome.debugger.onDetach.addListener((source, why) => {
     if (source.tabId === undefined) return;

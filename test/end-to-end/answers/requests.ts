@@ -1,6 +1,6 @@
 // Requests of a page, whatever made it send them and in whichever tab: refusals, and answers that are still coming.
 // One that the page never reads must not be called still coming for ever.
-import { IS_SLOW } from '../../harness/patience.ts';
+import { IS_SLOW, SOON_MS } from '../../harness/patience.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import { reply } from '../support/site/server.ts';
@@ -47,8 +47,25 @@ export const requests = set('requests', {
       `${FILLER}${button('order', `post('/refuse').then((r) => r.text())`)}
       <script>navigator.serviceWorker.register('/passes.js', { scope: '/worker' })</script>`,
     ),
+    '/compute': ({ query }) => {
+      const script = `/plain.js?${query.toString()}`;
+      return page(
+        'Compute',
+        `<p id="result">Waiting</p><script>
+          const task = new Worker('${script}');
+          task.onmessage = (e) => result.textContent = e.data;
+        </script>${query.has('also') ? `<script async src="${script}"></script>` : ''}`,
+      );
+    },
   },
   routes: {
+    '/plain.js': ({ headers, query }, res) => {
+      if (!query.has('hold') && headers['sec-fetch-dest'] === 'worker')
+        return reply(res, 200, "postMessage('ready')", 'text/javascript');
+      res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' });
+      res.write('/* still loading */');
+    },
+    '/submit': () => {},
     '/refuse': (_, res) => reply(res, 409, 'No seats left'),
     '/begins': async ({ headers }, res) => {
       if (headers['x-worker']) return reply(res, 200, 'Order complete');
@@ -87,6 +104,42 @@ export const requests = set('requests', {
       ),
   },
   checks: [
+    check('a worker script finishes and the page settles', async (t) => {
+      const r = await t.run(`const p = await open(${js(t.page('/compute'))});
+        await p.waitForLoadState('networkidle', { timeout: ${SOON_MS} });
+        return 'idle after ' + await p.innerText('#result')`);
+      t.has(r.rest, /idle after ready/, 'the worker ran and the network went idle');
+      t.hasNot(r.told, /may be incomplete/, 'the script finished');
+      t.is(r.ms < SOON_MS, 'open did not wait for the ten second limit', r.ms);
+    }),
+    check('a worker script finishes while a script at the same address and a submission wait', async (t) => {
+      // Keep the two open connections off the server name used by the other checks.
+      const url = t.otherSite('/compute', { also: 1 });
+      const r = await t.run(`await page.goto(${js(url)}, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => result.textContent === 'ready');
+        await page.evaluate(() => { void post('/submit') });
+        return page.innerText('#result')`);
+      t.has(r.rest, /ready/, 'the worker ran');
+      const regular = t.hits('/plain.js').find((hit) => hit.headers['sec-fetch-dest'] === 'script');
+      t.is(regular?.end === 'open', 'the server is still sending the script');
+      t.is(t.hits('/submit')[0]?.end === 'open', 'the server received the submission');
+      await t.run('await page.close()', { tab: r.tab });
+      t.has(r.told, /may be incomplete.*GET \/plain\.js/, 'the regular script is still loading');
+      t.hasNot(r.told, /GET \/plain\.js ×/, 'only one of the two requests is pending');
+      t.has(r.told, /No reply yet to POST \/submit/, 'the server has not answered the submission');
+    }),
+    check('a worker script is still arriving when the page stops the worker', async (t) => {
+      const r = await t.run(`const began = page.waitForResponse(r => r.url().includes('/plain.js'));
+        await page.goto(${js(t.page('/compute', { hold: 1 }))});
+        await began;
+        const failed = page.waitForEvent('requestfailed', r => r.url().includes('/plain.js'));
+        await page.evaluate(() => task.terminate());
+        await failed;
+        await page.waitForLoadState('networkidle');
+        return 'idle after ' + await page.innerText('#result')`);
+      t.has(r.rest, /idle after Waiting/, 'the request ended without finishing the script');
+      t.hasNot(r.told, /may be incomplete/, 'nothing is left to arrive');
+    }),
     check('an answer that has only begun is still coming, also to what saves', async (t) => {
       const click = `${visit(t, '/shop')} await look(page); await page.click('#begins');`;
       const [begun, over] = await Promise.all([
