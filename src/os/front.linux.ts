@@ -148,6 +148,12 @@ function asked(to: bigint, source: bigint, stamp: bigint): void {
   const interrupted = performance.now() < interruptedUntil;
   const acting = !!due || !!current?.acting || at <= settlingUntil || interrupted;
   if (!from || to === from || property(to, pid) !== chrome || (!interrupted && property(from, pid) === chrome)) return;
+  const pending = requests.get(to);
+  if (pending && !pending.sent && pending.from === from && at - pending.at <= REQUEST_MS) {
+    pending.stamp = stamp;
+    pending.acting ||= acting;
+    return;
+  }
   requests.set(to, { from, stamp, at, sent: false, acting, hinted: guarded.has(to) });
 }
 
@@ -387,7 +393,9 @@ for (;;) {
       }
       if (command === 'person') person();
       if (command === 'after') {
-        due = Math.min(due, performance.now() + SETTLE_MS);
+        const replied = performance.now();
+        deadline = Math.min(deadline, replied + REQUEST_MS);
+        due = Math.min(due, replied + SETTLE_MS);
         interruptedUntil = 0;
       }
     }
