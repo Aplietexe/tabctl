@@ -1,4 +1,4 @@
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -33,7 +33,7 @@ const run = path.resolve(folder);
 const packet = path.join(run, 'packet');
 mkdirSync(run, { mode: 0o700 });
 mkdirSync(path.join(packet, 'output'), { recursive: true });
-const scratch = mkdtempSync(path.join(tmpdir(), 'tabctl-bench-'));
+const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'tabctl-bench-')));
 const output = path.join(scratch, 'output');
 mkdirSync(output);
 const send = (value: unknown) => process.stdout.write(JSON.stringify(value) + '\n');
@@ -164,7 +164,7 @@ try {
     }
     if (ask.truncated) {
       const reply = 'Incomplete request. Resend the full arguments. Nothing was run.';
-      write({ step: ++step, ask, input: 'truncated', ok: false, reply });
+      write({ step: ++step, ask, input: 'truncated', executed: false, ok: false, reply });
       send({ step, remaining: limit - browserCalls, ok: false, text: reply, images: [], pdfs: [] });
       continue;
     }

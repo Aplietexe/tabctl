@@ -30,7 +30,13 @@ async function runner(id: string, name: string, ...flags: string[]) {
   };
   const finish = async (final: string) => {
     proc.stdin.end(JSON.stringify({ final }) + '\n');
-    const status = (await next()) as { status: string; mode: string; attempt: string; browserCalls: number };
+    const status = (await next()) as {
+      status: string;
+      mode: string;
+      attempt: string;
+      steps: number;
+      browserCalls: number;
+    };
     assert.equal((await done)[0], 0);
     assert.equal(status.status, 'finished');
     console.log(name, status);
@@ -118,7 +124,11 @@ for (const source of [false, true]) {
     fs.writeFileSync('${start.output}/following.json',JSON.stringify(records));
     return [records.length,records.filter(r=>r.verified).length,records[0].id,records.at(-1).id]`;
   const answer = await ask({ code });
-  if (!source) await ask({ workspace: 'list' }, false);
+  if (!source) {
+    await ask({ workspace: 'list' }, false);
+    await ask({ code: 'return…', truncated: true }, false);
+    await ask({ code: 'return 42' });
+  }
   const end = await finish(answer.text);
   assert.equal(end.mode, source ? 'workspace' : 'browser');
   assert.equal(end.attempt, 'independent');
@@ -167,7 +177,11 @@ for (const source of [false, true]) {
   assert.equal(graded.artifactScore, 100);
   assert.equal(graded.perfect, !source);
   assert.equal(graded.score, source ? 0 : 100);
-  if (source) continue;
+  if (source) {
+    writeFileSync(trace, originalTrace.replaceAll('<script>', "<script type='module'>"));
+    assert.equal(score(method).score, 0);
+    continue;
+  }
   assert.throws(() => score(), /Missing method/);
   assert.throws(() => score({ ...method, evidence: ['step:999'] }), /Invalid method/);
   assert.equal(score({ ...method, status: 'prohibited' }).score, 0);
@@ -180,7 +194,16 @@ for (const source of [false, true]) {
   writeFileSync(trace, originalTrace);
   delete task.rules;
   writeFileSync(path.join(packet, 'task.json'), JSON.stringify(task));
+  writeFileSync(path.join(packet, 'status.json'), JSON.stringify({ status: 'finished', steps: end.steps }));
   assert(score().perfect);
+  writeFileSync(
+    trace,
+    originalTrace
+      .split('\n')
+      .filter((line) => !line.includes('"reply"') || !line.includes('"step":1'))
+      .join('\n'),
+  );
+  assert.deepEqual(score().incomplete, [1]);
   writeFileSync(trace, clipped.replace(',"input":"complete"', ''));
   assert.deepEqual(score().incomplete, [1]);
 }

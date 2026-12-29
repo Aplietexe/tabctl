@@ -19,26 +19,29 @@ const incomplete = new Set<number>();
 const sourceReads: number[] = [];
 const htmlReads = new Set<number>();
 const replies = new Set<number>();
+const steps = new Set<number>();
 for (const line of read('trace.jsonl').trim().split('\n').filter(Boolean)) {
-  const { step, ask, input, reply } = JSON.parse(line) as {
+  const { step, ask, input, executed, reply } = JSON.parse(line) as {
     step: number;
     ask?: { code?: string };
     input?: string;
+    executed?: boolean;
     reply?: string;
   };
+  steps.add(step);
   if (ask) {
     sources.add('step:' + String(step));
     if (ask.code && /innerHTML|outerHTML|\.content\s*\(/.test(ask.code)) htmlReads.add(step);
   }
-  if (input ? input !== 'complete' : ask?.code?.trimEnd().endsWith('…')) incomplete.add(step);
+  if (executed !== false && (input ? input !== 'complete' : ask?.code?.trimEnd().endsWith('…'))) incomplete.add(step);
   if (typeof reply === 'string') {
     replies.add(step);
-    if (htmlReads.has(step) && task.start?.startsWith('Local fixture') && /<script>\s*[^\s<]/.test(reply))
+    if (htmlReads.has(step) && task.start?.startsWith('Local fixture') && /<script(?:\s[^>]*)?>\s*[^\s<]/i.test(reply))
       sourceReads.push(step);
   }
 }
-for (let step = 1; run.mode && step <= (run.steps ?? 0); ++step)
-  if (!sources.has('step:' + String(step)) || !replies.has(step)) incomplete.add(step);
+for (let step = 1; step <= (run.steps ?? 0); ++step) steps.add(step);
+for (const step of steps) if (!sources.has('step:' + String(step)) || !replies.has(step)) incomplete.add(step);
 const index = (dir: string): void => {
   for (const entry of readdirSync(path.join(folder, dir), { withFileTypes: true })) {
     const name = dir + entry.name;
