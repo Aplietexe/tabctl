@@ -156,7 +156,7 @@ function look(now: bigint): void {
   if (!now) return; // Between windows none has the keyboard.
   const at = Date.now();
   if (front !== now) {
-    const back = recent(requests.get(front), at)?.from;
+    const back = requests.get(front)?.from;
     // Openbox can focus a new popup before Chrome sends its first activation, then activate it again.
     if (!seen.has(now) && !requests.has(now)) asked(now, APPLICATION, 0n);
     seen = new Set(read(root, clients));
