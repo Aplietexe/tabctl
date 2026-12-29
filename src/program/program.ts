@@ -193,6 +193,10 @@ export async function startProgram(around: Around): Promise<Program> {
     browser,
     names: namesFor,
     userOf: (tab) => tabs.userOf(tab),
+    closedOutsideScript: (tab) => {
+      const how = tabs.shell.state.gone.get(tab)?.how;
+      return how?.is === 'closed' && how.by === 'person';
+    },
     opened: (script, page, opener) => doings.opened(script, page, opener),
   });
   const calledOff = new CalledOff(browser, requests);

@@ -233,6 +233,7 @@ const each = (x: string): Record<Kind<Fact>, Fact> => {
       isThere: true,
       isKnown: false,
     },
+    'window: popup closed': { about: 'window', is: 'popup closed', tab, opened: now },
     'window: opened again': { about: 'window', is: 'opened again', tab, address: url, trouble: x },
     'window: no full screen': { about: 'window', is: 'no full screen', tab },
     'window: no input': { about: 'window', is: 'no input', tab, address: url },
