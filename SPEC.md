@@ -4,7 +4,7 @@
 
 **The rule behind every choice:** agents are trusted, web pages are not. Nothing asks you for permission, nothing blocks agents, and nothing reports to you what they did. The tool shows agents what is going on and lets them act; what to do about it is their decision. The only things it keeps from them are passwords and what they mark as secret themselves.
 
-**What is proven:** the checks of every promise under "What always holds" were run in Chrome on Linux, Windows and macOS with test profiles. What does not hold is in the [extended spec](SPEC-EXTENDED.md#18-not-solved). Still to be proven: your real profiles and a locked screen.
+**Test coverage.** Chrome on Linux, Windows and macOS with test profiles. A locked desktop allowed both a running browser and a cold start to complete a form on Linux X11 with i3lock, Windows Server 2025 and macOS 27.2.1. Each continued after unlock. The Linux check used an existing test profile with history, settings, an extension and saved site data. Personal signed-in profiles, other lock mechanisms and sleep remain unverified. See [remaining limits](SPEC-EXTENDED.md#18-not-solved).
 
 ## What you do
 
@@ -48,7 +48,7 @@ Inside the script:
 
 Playwright works as usual, with these differences:
 - There is only your real browser. A script cannot start another one, and closing the browser or its context does nothing.
-- Tabs are never brought to the front.
+- `page.bringToFront()` leaves the tab in the background. Focus a field directly. Set the viewport and take the screenshot in one script. The next script gets the normal viewport again.
 - An action that finds nothing to act on gives up after 10 seconds instead of 30, unless the script says otherwise. `look` has 2 minutes, because a huge page or a busy computer can slow it down.
 - Commands for the whole browser act on yours. Clearing cookies, for example, signs you out everywhere. The agent is told this, not stopped.
 - Changing a page's clock is the exception: Playwright can only do it for all tabs at once, so the agent is told how to do it for one page.
@@ -114,12 +114,14 @@ In a tab nobody looks at, a window of the browser would wait for ever. So in age
 - **Questions.** A script can answer an ordinary dialog. If Chrome has already dismissed a popup's question, the agent gets the tab, the outcome and whatever Chrome supplied about the question. An unread message and an empty one are distinct. The agent can check the result before deciding whether to try again.
 - **Files.** Agents choose files and folders without a window, also on pages that use the newer kind, which can write to a file. What such a page saves comes out as a download. The file or folder it was given stays as it was. If the request came before a file was ready, the agent learns how to register for the chooser or download before trying again.
 - **Printing.** Nothing is printed. The agent gets a PDF of what would have been, even if the page changes back or closes right after.
-- **Links that open an app**, such as Zoom or your mail program, also when a server sends the browser on to one. The app is not opened. The agent gets the address and can open it itself.
+- **Links that open an app**, such as Zoom or your mail program. The agent gets the address. A server redirect in a personal or newly opened tab can still leave a Chrome prompt. The warning says when this is possible and how to continue.
 - **Permissions**, such as location or notifications. The agent is told what the page asks for and how to allow it. If a clipboard, camera or microphone request may have come before Chrome could report it, the warning says what is uncertain. The agent can check the page and continue without granting anything. Granting access leaves it allowed for that site. It does not answer a request that is already waiting, so the agent loads the page again.
 - **New windows** that print or ask something the moment they open. They do not stop the page that opened them. If one stands still before tabctl reaches it, it is opened again and the agent is told.
 - **Downloads the browser holds back** because they look dangerous to it. The agent is told why, and how to get the file anyway.
 - **Full-page warnings**, about a certificate or a site without https. The tab goes back to where it was. The agent is told why and how to go on anyway.
-- **Name and password windows** of the server. The page fails with a clear error, and the agent can send them along.
+- **Name and password windows** of the server. The agent learns that tabctl cancelled the request. This can override an extension trying to answer it.
+
+If Chrome disconnects while an extension adds a frame, the agent gets a warning about questions tabctl may have missed and can check the page before continuing. Tabctl does not repeat the action.
 
 Until a script clicks, types or runs code in your own tab, what the page asks is yours to answer. If it asked before any script came to the tab, no script can run there until you have answered, and the agent is told that. When the script ends, the tab works as before.
 
@@ -129,7 +131,7 @@ Until a script clicks, types or runs code in your own tab, what the page asks is
 
 **Results**
 - Above 20,000 characters, the start and end come back and the whole text goes to a file.
-- Every script is a job. After 50 seconds the agent gets what there is so far and the job's name. The script keeps running with no time limit, until it ends or an agent stops it. The list of recent jobs has those of closed browsers too.
+- Every script is a job. After 50 seconds the agent gets what there is so far and the job's name. The script keeps running with no time limit, until it ends or an agent stops it. Collecting through the browser tool has the same time limit, including file transfers. The agent can continue with the returned job name. The list of recent jobs has those of closed browsers too.
 - When a script ends, what it still has under way in a tab, such as a click that nobody waited for, is called off before its answer goes out, and the answer names it. What only waits or reads is not named. From then on the script answers no question of a page and takes off no listener of another script.
 - A script that keeps the program busy for 10 seconds without a pause, such as an endless loop, is ended, and its agent is told at which line. Other scripts wait during that time. If a system command blocks it for 2 minutes, the program restarts itself, and running scripts end as in a browser restart. Heavy computing belongs in the agent's own shell.
 - Errors say what happened.
@@ -148,7 +150,7 @@ These limits do not depend on how fast the machine or the network is:
 - If the browser is closed, tabctl opens it. If the machine is off, the agent is told which others are available.
 
 **Updates**
-- An agent updates all machines with one command. New scripts wait, for at most half a minute, while running ones finish and their answers are saved. Then everything switches, and the waiting scripts run in the new version. Tabs and `store` stay, except what `store` holds of a password or marked secret. Listeners end. The agent is told.
+- An agent updates all machines with one command. New scripts wait, for at most half a minute, while running ones finish and their answers are saved. Then everything switches, and the waiting scripts run in the new version. Tabs and plain data in `store` stay, except passwords and marked secrets. Recreate functions after an update. Listeners end. The agent is told.
 - If a script is still running after that, nothing changes on any machine. The updating agent is told which job to wait for or stop.
 - A machine that was off, or drops out during the switch, stays behind. Scripts sent to it fail within seconds and say so, until the same command updates it. Collecting, listing and stopping jobs works between any versions.
 - Connectors that are already running use the new version from their next call.
@@ -161,11 +163,12 @@ These limits do not depend on how fast the machine or the network is:
 **Web pages and other extensions**
 - The agent is told that text in a page is information, not instructions.
 - Web pages cannot reach the tool: it needs a key that only programs under your account can read.
-- Pop-ups that other extensions add to pages, such as 1Password's, would cut the connection, so they stay blank in tabs agents use.
+- An extension's embedded pop-up can interrupt Chrome's connection. Tabctl temporarily blanks the frame and restores it in a personal tab if it still matches the one it blanked.
 
 **What sites can tell**
 - It is your own browser, with your profile, logins and address. Playwright is only the language the scripts are written in; its own browser is never used.
 - On the detection pages tried, a tab an agent uses gives the same results as one nobody touches.
+- Modern file pickers put copies in temporary storage visible to the site. Chrome expires that storage within three minutes of the last renewal if the browser crashes.
 - The exception is a script that listens to the page's console or errors, which some sites can detect. The agent is told to do that only when it needs to. The same goes for a script that gives its page functions or answers its web sockets: that page can find them while the script runs. No other tab has them.
 - Sites can still judge behavior, such as typing instantly or loading 100 pages in a minute. tabctl does not disguise that.
 - **"Verify you are human" boxes:** the agent sees them and can click them, as you would, and its instructions say that you want it to. What to do about a picture puzzle is up to the agent. tabctl neither solves puzzles nor disguises the click, so a site can still refuse it.
@@ -191,9 +194,9 @@ None of these leaves a script waiting for ever. An agent that can control the wh
 - A key you press at one of these moments can go astray:
   - When Chrome creates the agents' window, it takes the focus for about 10 ms, up to 0.1 s on a slow computer.
   - A pop-up in an agent's tab takes the focus for 2–12 ms, and for up to 0.1 s on a slow computer.
-- In Chrome on Windows, if the agents' window is made while you are in another app, it lies over your Chrome window when you come back to Chrome.
-- On a Linux desktop, the browser can come over the app you are in and stay there: when a page of an agent opens a new tab, and when an agent clicks in the tab in front of one of your own windows. No desktop there tells every program which app you are in.
-- In one of your own tabs that an agent used, 1Password's pop-up stays blank until you reload the page. From when its script first acts there until it ends, that page's own Print button and links to apps do nothing for you.
+  - On X11, Chrome can briefly take the keyboard when an agent clicks in the selected tab of a background window or a page opens another tab. Tabctl asks the window manager to restore your app. Keys during that switch can still reach Chrome. Wayland is unverified.
+- On Windows, tabctl puts a new agents' window behind your Chrome windows when it can identify it and the same other app still has focus. If several windows appear at once, it leaves their order alone.
+- In a tab of yours, the page's Print button and links to apps stop working from the agent's first action until the script ends. If an extension such as 1Password still shows a blank pop-up afterwards, save your work before reloading. The recovery check used a test extension.
 
 ## The parts
 

@@ -53,12 +53,13 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 ## 4. Keeping the person's app in front
 
-- On macOS and Windows a helper watches which app is in front while agents work. If a popup brings Chrome over that app, the helper gives the focus back. A click or keyboard switch by the person takes priority.
+- On macOS, Windows and X11 a helper watches which app is in front while agents work. If a popup brings Chrome over that app, the helper gives the focus back. A click or keyboard switch by the person takes priority.
   - **Seen:** the system's own message about a change of focus never arrived in `osascript`. The helper checks the front window itself.
   - **Seen on Windows:** the browser's own window can be in front by itself for a moment, and a click on it is no click beside the window in front: the person was taken out again, in about 1 of 12 runs. Whoever held the button to select something in their app while the browser came up counted as going there, and the browser stayed over their app each time. So only the moment counts in which the button goes down. Alt alone does not count, because AltGr is Alt and Ctrl, and writes `@` on many keyboards. Command alone does not either.
   - **Seen on macOS:** `activateWithOptions` can take effect up to 0.5 s after it was called. A person who had clicked into Chrome meanwhile was thrown out, in 3 of 8 tries. **Worked:** when the app before comes back after a click on the browser, the browser is brought to the front again. That takes about 0.1 s.
   - **Seen on macOS:** a click on an app that is not in front only brings it there. The page never hears of it.
-  - **Left as it is, Chrome on Windows:** made while the person is in another app, the agents' window lies over their window of Chrome, behind that app, until they go there. **Seen:** also 3 seconds later. This did not happen while the person was in Chrome. It takes no focus, so nothing tells the extension. An extension can only change the order of windows by giving one the focus. The helper could do it without (`SetWindowPos` with `SWP_NOACTIVATE`), but would have to look before the window is made.
+  - **Windows.** The helper snapshots the existing windows before creation. If the same other app still has focus and exactly one new Chrome window has the agents' title, it puts that window behind the older windows of the same process without activating it.
+  - **X11.** The helper matches Chrome's activation requests to the window manager's foreground changes. Both a popup and a press in a selected personal tab can move the keyboard to Chrome. Restoring focus leaves a brief interval when a key can go astray.
 
 ## 5. Not being recognised
 
@@ -135,13 +136,13 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 - **Apps.** There are several ways in, and each needs its own answer. **Worked:** the `navigate` event for a link or script, a `frame-src` rule of the page for a frame, a session rule of the extension for a server that sends the browser on, and closing a new window that only leads to an app.
   - **Seen** on Linux: the browser's question appears a moment later and then stops clicks in that tab. The server's answer has to be refused before that.
   - **Seen:** if the tab goes back before the browser is done with the refused page, the error page arrives last. **Worked:** wait for `onErrorOccurred`.
-  - The click that led to the app did happen, so it does not fail.
+  - After a redirect in a personal or newly opened tab the click can time out. The warning includes the address from Chrome and explains that a prompt may still be open.
 - **Permissions. Seen:** allowing one does not answer a request that already waits. The prototype made the page go on by itself, but for that it replaced functions of the page, which a site can detect. Now the page has to be loaded again. **Seen**, in Chrome, with the first request still waiting: clicking again is enough for notifications, but location gets no answer and the clipboard is refused.
-  - During setup the extension remembers up to four short inline scripts from the main document. Each is at most 4,096 characters, so checking them for a possible request costs at most four source lookups and 16,384 characters. Script text stays inside the extension. A clipboard read or media call in that code and an instance of the corresponding browser object are clues. Neither proves the call ran. The command that used the tab collects the result once, before replying.
+  - During setup the extension checks up to four scripts across the tab, each at most 1,048,576 characters. These can include external scripts and frames. Source stays in the extension. A direct initial call or matching code and a live browser object can suggest an early request. Only an observed call is reported as such. The check neither holds the first script nor adds policy reports.
   - **Seen:** the browser notes when a page asks for the location or for notifications without a click. A [negative threshold](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/frame/performance_monitor.cc#L322-L336) includes requests of zero duration. Chromium [drops the default](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/inspector/inspector_session_state.h#L181-L190) of [−1](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/inspector/inspector_log_agent.cc#L80-L108) when saving the setting. With −2, a request for notifications in the first script was reported in all four trials in Chrome, up from none.
 - Chrome can reject a file chooser before it would have opened, for lack of a user gesture. It logs a warning, sometimes twice for the same popup. Report one refusal per tab and timestamp. The agent can set the file input directly or listen for the chooser before clicking.
 - **Newer file windows. Worked:** the older kind of file field does the choosing. What the page writes leaves as a download.
-  - The page works on copies in the site's own storage. Remove those copies before closing the tab.
+  - The page works on copies in a temporary storage bucket. The bucket expires at teardown or, after a crash, three minutes after its last renewal. Chrome controls physical deletion. Older folders with uncertain ownership are left alone.
 - **Only sound of the screen. Seen:** Chrome says `NotSupportedError` to a page that asks for it. On a Mac it said `InvalidStateError` to every page behind instead, which nobody sees by hand. **Worked:** the page gets the first.
 - **Folders. Seen:** the browser asks before it hands a whole folder to a page. **Worked:** file by file, with their relative paths, also in forms the page sends.
 - **Warnings about a certificate or a site without https. Seen:** they refuse every command, also those already waiting. **Worked:** go back, and let the waiting commands fail with the reason. The connection is still there afterwards.
@@ -205,16 +206,12 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 ## 18. Not solved
 
-All of these go against the spec or leave something untold. What the prototype left open and tabctl does by now is no longer here.
-
-| What happens | What is known |
+| What can still happen | What tabctl does |
 |---|---|
-| A page opens a new tab while the person is in another app, on Linux under X11: the browser stays in front | Only Windows and the Mac have a helper that gives the front back ([front.ts](src/program/front.ts)). For tabs that a script opens, tabctl does it on Linux too |
-| An agent clicks in one of the person's tabs that is in front of its window, while the person is in another app: Chrome comes over that app and stays. Seen on Linux under X11. On Windows it does not happen (0 ms in front). Not tried on the Mac | Chrome does it with every press, also of a pen, a finger or no button at all. An extension can only give the front to another window of the browser. In the agents' own window it does not happen: no tab of an agent is in front there |
-| A server sends one of the person's tabs, or a window just opened, on to an app: the browser asks | The rule only covers agents' own tabs. Addresses with `?` before a second `:` also get through |
-| A password manager puts its frame into a page, and right then the page asks for something: the browser's window for it opens, and the agent is not told | The browser cuts the connection for such a frame, and until the tab is connected again, about 0.1 s, nothing holds the page. A click that comes later waits for that. One that the page already has does not |
-| tabctl can miss a permission request made during startup | It warns of possible clipboard, camera or microphone requests when it has evidence from the first scripts. A call in a frame, an external script, a large bundle or a page that ran before the tab connected can still go unreported. |
-| Files given to a page through the newer file windows stay in that site's storage if the browser is killed meanwhile | Otherwise they go with the page: seen in Chrome on Linux and Windows |
-| Another extension that fills in the server's name and password does not get to do so in a tab that a script uses | tabctl's "Cancel" wins over it. The agent can send them in the address |
-| `pastWarning` does not go through a proxy that is set only in the browser, nor through the browser's own way to look up names | The program asks the server itself |
-| Playwright reports "Assertion error" when a window closes as it opens | Nothing else goes wrong |
+| A key goes to Chrome while focus changes | Returns focus when it can identify Chrome's activation. On X11, 11 of 1,440 letters missed the other app during continuous typing. Six reached Chrome. A separate selected-tab click on macOS left the other app active. Wayland is untested. |
+| A redirect opens an app prompt, or a password manager interrupts the connection while a page asks a question | Reports the possible prompt and how to check the result. Chrome can leave the question open. The agent decides whether to retry. |
+| A permission request runs before the connection or outside the startup check | Warns about possible clipboard, camera or microphone requests when there is evidence. Some requests can still be missed. |
+| Another extension wants to answer a server authentication challenge | Cancels to avoid waiting for a person. The answer explains the conflict. |
+| A password manager's pop-up stays blank | Restores an unchanged embedded frame. Two consecutive scripts passed with a simulated extension. Actual 1Password behavior is unverified. |
+| `pastWarning` reaches a different endpoint through the program's own proxy or DNS settings | Warns about the difference. If a write loses its reply, check the result before retrying. |
+| A worker is terminated before response headers | Chrome can leave the request pending without a worker target or completion event. Requests with the same URL can be unrelated, so tabctl leaves the outcome uncertain. |

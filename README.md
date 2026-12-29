@@ -4,6 +4,8 @@ Claude Code, Codex and Antigravity use your signed-in Chrome profiles on any of 
 
 [SPEC.md](SPEC.md) says what it does, what always holds, what you may notice and what it cannot do.
 
+The [optional skill](skills/tabctl/SKILL.md) shows how to handle confirmations, long lists, PDFs and files. To try it in an Antigravity project, copy that file to `.agents/skills/tabctl/SKILL.md` there. Setup leaves skills alone.
+
 If Chrome already dismissed a question, the agent gets the outcome and whatever Chrome reported. When a page asks for a file or permission as it opens, the answer explains how to try again. If tabctl can only tell that a permission request was possible, it says so. A step that requires a person, such as using a passkey, can fail while the rest of the job continues.
 
 ## Install
@@ -36,6 +38,8 @@ It runs on Linux, Windows and macOS. Do this on each machine, or let an agent do
 - Sign in over SSH with the account that you use at the desktop. If your browser is closed, it opens there, so you have to be signed in at the desktop too.
 
 **Logins.** Agents can sign in by themselves with logins that you copy into a 1Password vault of their own. `setup` says how.
+
+**Files in Antigravity.** If the terminal cannot see a returned file, try the agent's file reader and save a copy in the workspace. For an isolated trial with its own disposable tabctl client, you can also start `agy` with `--add-dir "$client/files" --add-dir "$client/answers"`, where `client` is that trial's private client directory. Keep shared profiles and other projects' answers out of the grant.
 
 ## Update and remove
 
