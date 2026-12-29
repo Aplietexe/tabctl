@@ -2,7 +2,7 @@
 // only a few are on their way at once, so other calls pass in between. A file counts only when size and hash agree.
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, open, readdir, rm, rmdir, stat } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rm, rmdir, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { codeOf, inHome, privateFolder, renameOver } from '../shared/home.ts';
@@ -17,6 +17,11 @@ async function hashOf(file: string): Promise<string> {
   const hash = createHash('sha256');
   for await (const piece of createReadStream(file, { highWaterMark: 1024 * 1024 })) hash.update(piece as Buffer);
   return hash.digest('hex');
+}
+
+async function whole(file: string, size: number, sha256: string | undefined): Promise<boolean> {
+  const info = await lstat(file);
+  return info.isFile() && info.size === size && (await hashOf(file)) === sha256;
 }
 
 async function few(count: number, work: (index: number) => Promise<void>): Promise<void> {
@@ -70,8 +75,7 @@ async function finish(coming: Coming, name: string, size: number, sha256: string
   const { file, handle } = coming;
   try {
     await handle.close();
-    if ((await stat(file)).size !== size || (await hashOf(file)) !== sha256)
-      throw new Error('it changed while it was copied, or did not arrive whole');
+    if (!(await whole(file, size, sha256))) throw new Error('it changed while it was copied, or did not arrive whole');
     const to = await freeName(name);
     try {
       await renameOver(file, to);
@@ -119,11 +123,26 @@ async function sendOne(link: Link, from: string, name: string): Promise<string> 
   return there;
 }
 
-export async function fetchOne(link: () => Link, from: string, folder: string): Promise<string> {
+const fetching = new Map<string, Promise<string>>();
+const delivered = new Map<string, string>();
+
+/** The same job can be read again, or by several readers at once. Only share this particular file. */
+export function fetchOne(link: () => Link, from: string, folder: string): Promise<string> {
+  const key = JSON.stringify([link().name, folder, from]);
+  const active = fetching.get(key);
+  if (active) return active;
+  const work = fetchFile(link, from, folder, key).finally(() => fetching.delete(key));
+  fetching.set(key, work);
+  return work;
+}
+
+async function fetchFile(link: () => Link, from: string, folder: string, key: string): Promise<string> {
   const [name = 'file'] = from.split(/[\\/]/).slice(-1);
   await privateFolder(folder);
   return twice(link, async (now) => {
     const { size = -1, sha256 } = await now.file({ do: 'stat', path: from });
+    const here = delivered.get(key);
+    if (here && (await whole(here, size, sha256).catch(() => false))) return here;
     const coming = await begin(folder);
     try {
       await few(Math.ceil(size / PIECE), async (index) => {
@@ -135,7 +154,10 @@ export async function fetchOne(link: () => Link, from: string, folder: string): 
       await giveUp(coming);
       throw error;
     }
-    return finish(coming, path.join(folder, allowedName(name)), size, sha256);
+    const file = await finish(coming, path.join(folder, allowedName(name)), size, sha256);
+    if (!here) setTimeout(() => delivered.delete(key), A_DAY).unref();
+    delivered.set(key, file);
+    return file;
   });
 }
 

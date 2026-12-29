@@ -48,7 +48,7 @@ export interface Options {
   readonly switching?: () => boolean;
   readonly run?: (ask: AskRun) => Promise<Answer> | Answer;
   /** What it says of any job. */
-  readonly collected?: () => Answer;
+  readonly collected?: (ask: Extract<Ask, { ask: 'collect' }>) => Answer;
   /** The process that it says is its browser. */
   readonly browserRun?: Run;
 }
@@ -80,7 +80,7 @@ export async function startStandIn(options: Options): Promise<StandIn> {
     }
     if (options.switching?.() && (ask.ask === 'collect' || ask.ask === 'stop'))
       return { ok: false, parts: [], again: 'updating' };
-    if (ask.ask === 'collect' && options.collected) return options.collected();
+    if (ask.ask === 'collect' && options.collected) return options.collected(ask);
     if (ask.ask === 'collect')
       return jobs.get(ask.job) ?? { ok: false, parts: [{ line: 'unknown' }], unknownJob: true };
     if (ask.ask === 'stop')

@@ -22,7 +22,8 @@ export async function script(input: object): Promise<{ readonly text: string; re
   let again: unknown;
   for (;;) {
     const { call } = again === undefined ? own : await inUse();
-    const result = await call(input, { call: id, ...(again !== undefined && { again }) });
+    // The shell exits after printing the answer. A file being collected cannot keep coming in the background.
+    const result = await call(input, { call: id, waitForCollection: true, ...(again !== undefined && { again }) });
     if (!('again' in result)) {
       const text = result.content.map((one) => (one.type === 'text' ? one.text : `(a picture, ${one.mimeType})`));
       return { text: text.join('\n'), ok: !result.isError };
