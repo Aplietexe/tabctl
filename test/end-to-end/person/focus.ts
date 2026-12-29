@@ -75,10 +75,9 @@ export const focus = set('focus', {
     check(
       'an agent clicks in a tab that is in front in another window of the person’s: the front comes back at once',
       async (t) => {
-        const behind = await t.bench.person(t.page('/plain'));
-        const window = Number(
-          await t.witness.browser('chrome.windows.create({ left: 0, width: 550 }).then(w => w.id)'),
-        );
+        const windowId = await personalWindow(t);
+        const behind = await t.bench.person(t.page('/plain'), { windowId });
+        const window = Number(await t.witness.browser('chrome.windows.create().then(w => w.id)'));
         const front = await t.bench.person(t.page('/watches'), { windowId: window });
         await until('the new window to be in front', () => t.witness.page(front, 'document.hasFocus()'));
         const r = await t.run(`await page.click('#count'); await page.click('#count'); return 'clicked'`, {
@@ -91,8 +90,14 @@ export const focus = set('focus', {
         const d = t.bench.display;
         if (!d) return;
         t.has(await d.inFront(), /Watches/, 'its window is in front');
+        await t.witness.browser(`chrome.windows.update(${window}, {left:0,top:0,width:600,height:750}).then(()=>1)`);
         using app = await d.otherApp();
-        await t.witness.page(behind, 'window.typed = ""; addEventListener("keydown", e => window.typed += e.key)');
+        await t.witness.page(
+          behind,
+          `
+          addEventListener("pointerdown", e => { if (e.target.id !== "count") window.typed = "" });
+          addEventListener("keydown", e => window.typed += e.key)`,
+        );
         const held = await t.bench.gate.when(
           { to: 'program', method: 'Input.dispatchMouseEvent', type: 'mouseReleased' },
           { does: 'hold', times: 1 },
@@ -100,7 +105,8 @@ export const focus = set('focus', {
         const clicking = t.run(`await page.click('#count'); return 'clicked'`, { tab: `here/chrome:${behind}` });
         try {
           await held.caught;
-          await d.click(700, 500);
+          await d.click(1050, 500);
+          t.is((await t.witness.page(behind, 'window.typed')) === '', 'the person clicked the exposed page');
         } finally {
           held.release();
         }
@@ -143,7 +149,7 @@ export const focus = set('focus', {
     check('another app keeps the keyboard when a page opens a tab, until the person switches to Chrome', async (t) => {
       const d = t.bench.display;
       if (!d) return;
-      const windowId = (await t.witness.tab(t.bench.persons[0]!.id))!.windowId;
+      const windowId = await personalWindow(t);
       const mine = await t.bench.person(t.page('/watches'), { windowId });
       await t.witness.browser(`chrome.windows.update(${windowId}, {focused:true}).then(()=>1)`);
       using app = await d.otherApp();
@@ -182,10 +188,11 @@ export const focus = set('focus', {
       t.has(await d.inFront(), /Watches/, 'the person is in Chrome');
       t.is(await t.heard('key', 3), 'their keys reached Chrome', t.told('key'));
     }),
-    check('another app keeps the keyboard during overlapping agent clicks', async (t) => {
+    check('another app keeps the keyboard after closing its menu during overlapping agent clicks', async (t) => {
       const d = t.bench.display;
       if (!d) return;
-      const mine = await t.bench.person(t.page('/plain'));
+      const windowId = await personalWindow(t);
+      const mine = await t.bench.person(t.page('/plain'), { windowId });
       await t.witness.page(mine, "addEventListener('pointerdown', (e) => tell('press', e.target.id))");
       const script = await t.run(`await page.goto(${js(t.page('/opens'))})`);
       using app = await d.otherApp();
@@ -197,6 +204,7 @@ export const focus = set('focus', {
       const start = d.focus.length;
       try {
         await held.caught;
+        await d.xdotool('key', 'alt+space', 'key', 'Escape');
         const pastFirstGuardMs = 300;
         await Promise.all([sleep(pastFirstGuardMs), d.xdotool('type', 'abc')]);
         const result = await t.run(`await page.click('#count'); return 'clicked'`, { tab: `here/chrome:${mine}` });
@@ -269,8 +277,12 @@ export const behindAMaximisedWindow = set('behind-a-maximised-window', {
   ],
 });
 
+async function personalWindow(t: Test): Promise<number> {
+  return (await t.witness.tab(t.bench.persons[0]!.id))!.windowId;
+}
+
 async function maximise(t: Test): Promise<void> {
-  const window = (await t.witness.tab(t.bench.persons[0]?.id ?? 0))?.windowId;
+  const window = await personalWindow(t);
   await t.witness.browser(`chrome.windows.update(${window}, { state: 'maximized' }).then(() => 1)`);
 }
 

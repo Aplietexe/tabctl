@@ -101,9 +101,10 @@ const APPLICATION = 1n;
 const PAGER = 2n;
 const ACTIVATION_MS = 1_000;
 const REPORT_MS = 16;
-// Under load, Chrome's X11 activation request once arrived 22 ms after the extension asked for focus.
+// Under load the X11 request and the browser report can arrive several frames apart.
 const REQUEST_MS = 48;
 const MAX_GUARD_MS = 250;
+const REPLY_MS = 50;
 // The window manager still has to process Chrome's activation after the input reply.
 const SETTLE_MS = 5;
 x.XSelectInput(display, root, SUBSTRUCTURE | PROPERTY);
@@ -114,7 +115,7 @@ function watchFocus(win: bigint, on: boolean): void {
 }
 watchFocus(front, true);
 // The extension can ask for the person's Chrome window before the window manager has shown the popup's.
-type Request = { from: bigint; stamp: bigint; at: number; sent: boolean; acting: boolean };
+type Request = { from: bigint; stamp: bigint; at: number; sent: boolean; acting: boolean; hinted: boolean };
 const requests = new Map<bigint, Request>();
 let seen = new Set(read(root, clients));
 let settlingUntil = 0;
@@ -127,7 +128,8 @@ function person(): void {
 
 function recent(request: Request | undefined, at: number): Request | undefined {
   if (!request) return;
-  return at - request.at <= (request.acting ? ACTIVATION_MS : REPORT_MS) ? request : undefined;
+  const limit = request.sent ? REQUEST_MS : request.acting ? ACTIVATION_MS : REPORT_MS;
+  return at - request.at <= limit ? request : undefined;
 }
 function asked(to: bigint, source: bigint, stamp: bigint): void {
   if (source !== APPLICATION) {
@@ -135,7 +137,7 @@ function asked(to: bigint, source: bigint, stamp: bigint): void {
     else person();
     return;
   }
-  if (performance.now() < switchingUntil) return;
+  if (performance.now() < switchingUntil && (to === chosen || (leaving && seen.has(to) && !requests.size))) return;
   const at = Date.now();
   for (const [id, request] of requests) if (at - request.at > ACTIVATION_MS) requests.delete(id);
   const current = recent(requests.get(front), at);
@@ -144,9 +146,10 @@ function asked(to: bigint, source: bigint, stamp: bigint): void {
     if (current?.sent) activate(current.from, stamp);
     return;
   }
-  const acting = !!due || !!current?.acting || at <= settlingUntil;
-  if (!from || to === from || property(to, pid) !== chrome || property(from, pid) === chrome) return;
-  requests.set(to, { from, stamp, at, sent: false, acting });
+  const interrupted = performance.now() < interruptedUntil;
+  const acting = !!due || !!current?.acting || at <= settlingUntil || interrupted;
+  if (!from || to === from || property(to, pid) !== chrome || (!interrupted && property(from, pid) === chrome)) return;
+  requests.set(to, { from, stamp, at, sent: false, acting, hinted: guarded.has(to) });
 }
 
 function look(now: bigint): void {
@@ -157,12 +160,14 @@ function look(now: bigint): void {
     // Openbox can focus a new popup before Chrome sends its first activation, then activate it again.
     if (!seen.has(now) && !requests.has(now)) asked(now, APPLICATION, 0n);
     seen = new Set(read(root, clients));
-    requests.delete(front);
+    if (now !== back) requests.delete(front);
     watchFocus(front, false);
     front = now;
     watchFocus(front, true);
-    switchingUntil = 0;
-    if (front !== back && !requests.has(front)) requests.clear();
+    if (property(now, pid) === chrome) switchingUntil = 0;
+    else if (front !== back && !requests.has(front)) requests.clear();
+    chosen = 0n;
+    leaving = false;
   }
   const request = recent(requests.get(front), at);
   if (!request?.acting || request.sent) return;
@@ -190,28 +195,40 @@ let agents = 0n;
 let due = 0;
 let deadline = 0;
 let waitingForRaise = false;
+// Menu grabs look like Alt+Tab.
 let switchingUntil = 0;
-function guard(): void {
+let chosen = 0n;
+let leaving = false;
+let interruptedUntil = 0;
+function guard(): number {
   const current = property(root, active);
-  if (current === front && performance.now() < switchingUntil) return;
   switchingUntil = 0;
+  chosen = 0n;
+  leaving = false;
+  interruptedUntil = 0;
   waitingForRaise = false;
   deadline = performance.now() + MAX_GUARD_MS;
   if (due && current !== other) restore();
   other = current;
-  if (!other || other === root) return;
+  if (!other || other === root) return 0;
   const windows = read(root, clients);
   if (!due) prior = windows;
   due = deadline;
-  if (!canWatch) return;
+  if (!canWatch) return 0;
+  let protectedAll = true;
   for (const win of windows) {
-    if (win === other || guarded.has(win) || property(win, pid) !== chrome || read(win, hints).length) continue;
+    if (win === other || guarded.has(win) || property(win, pid) !== chrome) continue;
+    if (read(win, hints).length) {
+      protectedAll = false;
+      continue;
+    }
     if (prior.indexOf(win) < prior.indexOf(other) && property(win, title)) agents = win;
     guarded.add(win);
     watch(win, true);
     x.XChangeProperty(display, win, hints, hints, 32, 0, noInput, noInput.length);
   }
   x.XSync(display, 0);
+  return protectedAll ? Date.now() + Math.ceil(deadline - performance.now()) : 0;
 }
 
 function removeHint(win: bigint): void {
@@ -220,9 +237,9 @@ function removeHint(win: bigint): void {
     x.XDeleteProperty(display, win, hints);
 }
 
-function restore(reason?: 'settled' | 'click'): void {
+function restore(reason?: 'settled' | 'raised'): void {
   if (!due) return;
-  if (reason !== 'click' && property(root, active) === other) {
+  if (property(root, active) === other) {
     const now = read(root, clients);
     const before = prior.indexOf(other);
     const after = now.indexOf(other);
@@ -240,24 +257,32 @@ function restore(reason?: 'settled' | 'click'): void {
     const added = now.filter((win) => !prior.includes(win) && property(win, pid) === chrome);
     const [win] = added;
     if (added.length === 1 && win && property(win, title)) agents = win;
-    seen = new Set(now);
+    if (reason !== 'raised') seen = new Set(now);
     if (agents && now.indexOf(agents) > prior.indexOf(agents) && property(agents, pid) === chrome)
       x.XLowerWindow(display, agents);
     const raised = before < 0 || after < 0 ? [] : prior.slice(0, before).filter((id) => now.indexOf(id) > after);
-    for (const win of guarded) requests.delete(win);
+    for (const win of guarded)
+      if (requests.get(win)?.hinted && (reason !== 'raised' || raised.includes(win))) requests.delete(win);
     const first = raised.find((id) => id !== agents && guarded.has(id));
     if (first) {
       for (const win of prior.slice(prior.indexOf(first) + 1, before + 1))
         if (win !== agents && now.includes(win)) x.XRaiseWindow(display, win);
     }
   }
-  for (const win of guarded) {
-    removeHint(win);
-    watch(win, false);
-  }
+  if (reason !== 'raised') releaseAll();
+}
+
+function release(win: bigint): void {
+  guarded.delete(win);
+  removeHint(win);
+  watch(win, false);
+}
+
+function releaseAll(): void {
+  if (!due) return;
+  for (const win of guarded) release(win);
   x.XSync(display, 0);
   agents = 0n;
-  guarded.clear();
   waitingForRaise = false;
   due = 0;
 }
@@ -277,7 +302,13 @@ function clicked(event: BigUint64Array): void {
 function switchTo(win: bigint, stamp: bigint): void {
   person();
   switchingUntil = performance.now() + REPORT_MS;
-  restore('click');
+  chosen = win;
+  const chromeMayRedirect = win === agents;
+  if (chromeMayRedirect) releaseAll();
+  else {
+    release(win);
+    x.XSync(display, 0);
+  }
   if (property(root, active) === other) activate(win, stamp, PAGER);
 }
 
@@ -293,6 +324,7 @@ const type = new Int32Array(event.buffer);
 const fds = new Int32Array([0, 1, x.XConnectionNumber(display), 1]);
 const input = Buffer.alloc(128);
 let changed = false;
+let guardBy = 0;
 let pending = '';
 writeSync(2, 'ready\n');
 for (;;) {
@@ -301,12 +333,18 @@ for (;;) {
     x.XNextEvent(display, event);
     if (type[0] === GENERIC_EVENT && type[8] === opcode[0] && type[9] === BUTTON_PRESS) clicked(event);
     // Openbox can skip windows with the no-input hint on Alt+Tab.
-    if (type[0] === FOCUS_OUT && type[10] === NOTIFY_GRAB && event[4] === front) {
-      person();
-      switchingUntil = performance.now() + (due ? 1_000 : REQUEST_MS);
-      restore('click');
+    if (type[0] === FOCUS_OUT && event[4] === front) {
+      if (type[10] === NOTIFY_GRAB) {
+        person();
+        if (due) interruptedUntil = deadline;
+        switchingUntil = Math.max(switchingUntil, performance.now() + (due ? 1_000 : 500));
+        releaseAll();
+      } else leaving = performance.now() < switchingUntil && !requests.size;
     }
-    if (waitingForRaise && type[0] === PROPERTY_NOTIFY && event[5] === clients) due = performance.now();
+    if (due && type[0] === PROPERTY_NOTIFY && event[5] === clients) {
+      if (waitingForRaise) due = performance.now();
+      else restore('raised');
+    }
     if (event[5] !== active) continue;
     // XClientMessageEvent: window, message type, format, then the source and time.
     if (type[0] === CLIENT_MESSAGE) asked(event[4]!, event[7]!, event[8]!);
@@ -320,19 +358,25 @@ for (;;) {
     look(now);
     continue;
   }
-  if (poll(fds, 2n, due ? Math.max(1, Math.ceil(due - performance.now())) : -1) < 0) break;
+  const start = Math.min(guardBy, switchingUntil);
+  if (guardBy && performance.now() >= start) {
+    const until = guard();
+    writeSync(2, until ? `guarded ${until}\n` : 'before\n');
+    guardBy = 0;
+    continue;
+  }
+  const wake = start || due;
+  if (poll(fds, 2n, wake ? Math.max(1, Math.ceil(wake - performance.now())) : -1) < 0) break;
   if (fds[1] !== 1) {
     const bytes = readSync(0, input);
     if (!bytes) break;
     const commands = (pending + input.toString('ascii', 0, bytes)).split('\n');
     pending = commands.pop()!;
     for (const command of commands) {
-      if (command === 'before') {
-        guard();
-        writeSync(
-          2,
-          due && canWatch ? `guarded ${Date.now() + Math.ceil(deadline - performance.now())}\n` : 'before\n',
-        );
+      if (command.startsWith('before ')) {
+        const left = Number(command.slice(7)) - Date.now();
+        if (left <= 0) writeSync(2, 'before\n');
+        else guardBy = performance.now() + Math.max(0, left - REPLY_MS);
       }
       if (command.startsWith('back ')) {
         const at = Number(command.slice(5));
@@ -344,7 +388,10 @@ for (;;) {
         changed = true;
       }
       if (command === 'person') person();
-      if (command === 'after' && due) due = Math.min(due, performance.now() + SETTLE_MS);
+      if (command === 'after') {
+        due = Math.min(due, performance.now() + SETTLE_MS);
+        interruptedUntil = 0;
+      }
     }
   }
 }

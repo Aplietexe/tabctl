@@ -36,6 +36,7 @@ export const helper = (name: string): string => fileURLToPath(new URL(name, impo
 
 /** On a Windows inside a VM it takes a second to start. */
 const READY_MS = 15_000;
+const GUARD_ACK_MS = 1_000;
 
 export function watcher(program: string, args: readonly string[], order?: 'windows' | 'linux'): FrontWatch {
   const child = spawn(program, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
@@ -74,10 +75,10 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
     if (stopped) return { guardedUntil: 0, release: () => {} };
     if (!before) {
       before = Promise.withResolvers<number>();
-      const timeout = order === 'linux' ? setTimeout(before.resolve, 1_000, 0) : setTimeout(ended, READY_MS);
+      const timeout = order === 'linux' ? setTimeout(before.resolve, GUARD_ACK_MS, 0) : setTimeout(ended, READY_MS);
       timeout.unref();
       void before.promise.then(() => clearTimeout(timeout));
-      child.stdin.write('before\n');
+      child.stdin.write(order === 'linux' ? `before ${Date.now() + GUARD_ACK_MS}\n` : 'before\n');
     }
     const ours = before;
     if (order === 'linux') active++;
