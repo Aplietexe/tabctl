@@ -147,7 +147,7 @@ function look(now: bigint): void {
       if (!requests.has(now)) asked(now, APPLICATION, 0n);
       const request = requests.get(now);
       if (request) mapped = { id: now, request };
-    } else if (mapped?.id === now && !requests.has(now)) asked(now, APPLICATION, 0n);
+    } else if (mapped?.id === now && recent(mapped.request, at) && !requests.has(now)) asked(now, APPLICATION, 0n);
     seen = new Set(read(root, clients));
     requests.delete(front);
     front = now;
@@ -226,6 +226,7 @@ function restore(reason?: 'settled' | 'click'): void {
     const added = now.filter((win) => !prior.includes(win) && property(win, pid) === chrome);
     const [win] = added;
     if (added.length === 1 && win && property(win, title)) agents = win;
+    if (agents) seen.add(agents);
     if (agents && now.indexOf(agents) > prior.indexOf(agents) && property(agents, pid) === chrome)
       x.XLowerWindow(display, agents);
     const raised = before < 0 || after < 0 ? [] : prior.slice(0, before).filter((id) => now.indexOf(id) > after);
