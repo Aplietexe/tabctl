@@ -254,32 +254,36 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     if (open) dialogs.set(dialog, { tab, id: open.question.id });
   });
 
-  const expected = new Map<string, (page: Page) => void>();
+  // A window can close before Playwright shows its page. Only the tab number survives until the close event.
+  const expected = new Map<TabId, (page: Page) => void>();
   context.on('page', (page) => {
+    if (page.isClosed()) return;
     const target = targetOf(page);
     if (target === undefined) return;
+    const tab = relay.tabWith(target);
+    if (tab === undefined) return;
     giveOwnSetContent(page);
     clickOneByOne(page);
     giveOnlyToPage(page);
     pages.set(target, page);
     page.once('close', () => pages.delete(target));
-    expected.get(target)?.(page);
-    expected.delete(target);
+    expected.get(tab)?.(page);
+    expected.delete(tab);
   });
 
   const pageOf = (tab: TabId): Page | undefined => pages.get(relay.line(tab)?.target ?? '');
 
   /** Playwright shows a page once it knows its frames, which a question of the page holds up. */
-  const shown = (target: string): Promise<Page> =>
+  const shown = (tab: TabId): Promise<Page> =>
     new Promise((done) => {
-      const page = pages.get(target);
+      const page = pageOf(tab);
       if (page) done(page);
-      else expected.set(target, done);
+      else expected.set(tab, done);
     });
 
   const connect = async (tab: TabId, owner: Owner): Promise<Page> => {
     const line = await relay.openTab(tab, owner);
-    const page = await shown(line.target);
+    const page = await shown(tab);
     relay.known(tab);
     await line.whenConnected(async () => {});
     await line.ready();
@@ -304,7 +308,10 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
         .catch(() => {}),
   });
   const stopConnecting = (tab: TabId, why: Error): void => {
-    if (connecting.stop(tab, why) && !pageOf(tab)) relay.forget(tab);
+    if (connecting.stop(tab, why) && !pageOf(tab)) {
+      expected.delete(tab);
+      relay.forget(tab);
+    }
   };
   listeners.add((event) => {
     if (event.on === 'removed') stopConnecting(event.tab, new TabGone(event.tab));

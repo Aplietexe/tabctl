@@ -14,6 +14,7 @@ interface Around {
   readonly browser: Browser;
   names(script: Script): Names;
   userOf(tab: TabId): Script | undefined;
+  closedOutsideScript(tab: TabId): boolean;
   opened(script: Script, page: Page, opener: Page): void;
 }
 
@@ -63,10 +64,13 @@ export function tellNewTabs(around: Around): void {
     else waitFor(isLoading(browser, tab).then((yes) => (yes ? arriving : undefined)));
     // Many close by themselves, and by the end of the script most show another address than the first.
     script.tellLater(() => {
-      const page = browser.pageOf(tab);
-      if (!page || page.isClosed() || isSecret()) return undefined;
+      if (isSecret()) return undefined;
       const names = around.names(script);
       const [from, opened] = [names.tab(opener), names.tab(tab)];
+      // Chrome can report the close before Playwright has a page. A missing page alone proves nothing.
+      if (around.closedOutsideScript(tab)) return { about: 'window', is: 'popup closed', tab: from, opened };
+      const page = browser.pageOf(tab);
+      if (!page || page.isClosed()) return undefined;
       const isThere = isPage(page.url()) || !isPage(url);
       return {
         about: 'window',

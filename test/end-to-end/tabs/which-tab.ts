@@ -100,6 +100,22 @@ export const whichTab = set('which-tab', {
         await until('the click', () => t.told('click').length > 0);
       },
     ),
+    check('a page that opens another tab and closes it immediately', async (t) => {
+      const openAndClose = `await page.evaluate(() => {
+          window.child = window.open('about:blank', '_blank', 'popup');
+          child.close();
+        });
+        await page.waitForFunction(() => child.closed)`;
+      const r = await t.run(`await page.goto(${js(t.page('/plain'))}); ${openAndClose}; return page.title()`);
+      t.is(r.ok && r.tabs.length === 1, 'only the opener remains', r.text);
+      t.has(r.rest, /Plain/, 'the opener can still be read');
+      t.has(r.told, /window .* has already closed/, 'the window closed while opening');
+      t.hasNot(r.text, /Assertion error|opened a new tab/, 'no internal error or open tab');
+      const failed = await t.run(`${openAndClose}; throw Error('Assertion error')`, { tab: r.tab });
+      t.is(!failed.ok, 'an unrelated failure still fails the script', failed.text);
+      t.has(failed.rest, /Assertion error/, 'the original error is visible');
+      t.has(failed.told, /window .* has already closed/, 'the close is reported alongside the error');
+    }),
     check('a page that opens another tab: the script can wait for it to load', async (t) => {
       const r = await t.run(`await page.goto(${js(t.page('/opens', { n: 1 }))});
         const [p] = await Promise.all([page.waitForEvent('popup'), page.click('#link')]);
@@ -116,7 +132,7 @@ export const whichTab = set('which-tab', {
         const closed = await t.run(
           `await page.goto(${js(t.page('/opens', { n: 2 }))}); const [p] = await Promise.all([page.waitForEvent('popup'), page.click('#link')]); await p.close()`,
         );
-        t.hasNot(closed.told, /opened a new tab/, 'nothing of one that is gone');
+        t.hasNot(closed.told, /opened a new tab|already closed/, 'nothing of one the script closed');
       },
     ),
   ],

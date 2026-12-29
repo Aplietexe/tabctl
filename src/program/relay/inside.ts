@@ -10,7 +10,10 @@ import type { JsonObject } from '../../shared/channel.ts';
 type SendOptions = { signal?: AbortSignal | undefined };
 interface Connection {
   sendMessageToServer(object: unknown, method: string, params: unknown, options: SendOptions): Promise<unknown>;
-  toImpl(page: Page): { delegate: { _targetId: string } };
+  toImpl(page: Page): {
+    _emulatedSize?: unknown;
+    delegate: { _targetId: string; _mainFrameSession: { _metricsOverride?: unknown } };
+  };
   toImpl(itself: Connection): object;
   toImpl(frame: Frame): { utilityContext(): Promise<OwnWorld>; readonly _id: string };
   toImpl(element: ElementHandle): Handle;
@@ -169,8 +172,10 @@ export const TELLS_NAVIGATED = `this._eventEmitter.emit("${NAVIGATED}", event);`
 
 /** The tab has its own size again, as before `setViewportSize`. Playwright has no way to say so. */
 export async function forgetSize(page: Page): Promise<void> {
-  const impl = connectionOf(page).toImpl(page) as { _emulatedSize?: unknown };
+  const impl = connectionOf(page).toImpl(page);
   delete impl._emulatedSize;
+  // Otherwise Playwright skips sending the same size again, even though Chrome has forgotten it.
+  delete impl.delegate._mainFrameSession._metricsOverride;
   (page as { _viewportSize?: unknown })._viewportSize = null;
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.clearDeviceMetricsOverride');

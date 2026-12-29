@@ -104,6 +104,7 @@ function setUp() {
       browser,
       names,
       userOf: (id: TabId) => users.get(id),
+      closedOutsideScript: () => false,
       opened: (_: Script, ...which: Page[]) => void opened.push(which),
     },
     happens: (event: TabEvent) => [...listeners].forEach((listener) => listener(event)),
@@ -417,7 +418,7 @@ void describe('what the script is told', () => {
 
   void test('of a tab that a secret page opened nothing is told, also if it was closed before the script had it', async () => {
     const { around, script, users, pages, arrived, happens, told } = setUp();
-    tellNewTabs(around);
+    tellNewTabs({ ...around, closedOutsideScript: (id) => pages.get(id)?.closed === true });
     users.set(tab, script);
     script.secretTabs.add(tab);
     const url = 'https://a.example/save?key=1';

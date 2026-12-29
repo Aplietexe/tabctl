@@ -45,6 +45,7 @@ export type WindowFact = { readonly about: 'window'; readonly tab: Name } & (
       readonly isThere: boolean;
       readonly isKnown: boolean;
     }
+  | { readonly is: 'popup closed'; readonly opened: Name }
   /** A new window stopped responding before tabctl could connect. `tab` is its replacement. */
   | { readonly is: 'opened again'; readonly address: string; readonly trouble: string | undefined }
   | { readonly is: 'no full screen' }
@@ -168,6 +169,8 @@ export function sayWindow(fact: WindowFact): readonly Draft[] {
           : line`The page in ${tab} opened a new tab: ${fact.opened}. It does not show ${new Address(fact.address)} so far.`,
         ...(fact.isThere && !fact.isKnown ? [line`Whether the server refused that is not known yet.`] : []),
       ];
+    case 'popup closed':
+      return [line`The window ${fact.opened} that ${tab} opened has already closed.`];
     case 'opened again':
       return [
         fact.trouble === undefined

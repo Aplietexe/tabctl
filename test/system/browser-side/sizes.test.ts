@@ -78,17 +78,21 @@ test('the window fits the page, on every page of the tab and in many tabs at onc
 test('a picture is as large as the page, and a size that a script chose is gone after it', LIMIT, async () => {
   const name = here.name();
   const page = await here.agent.open(here.site.url(`observe.html?page=${name}`));
-  const size = (): Promise<number[]> => page.evaluate('[innerWidth, innerHeight, outerWidth, outerHeight]');
-  const before = await size();
-  assert.ok(before.every((n) => n > 0));
+  const size = (): Promise<[Pair, Pair]> => page.evaluate('[[innerWidth, innerHeight], [outerWidth, outerHeight]]');
+  const [before, outer] = await size();
+  assert.ok([...before, ...outer].every((n) => n > 0));
   const picture = await page.screenshot({ scale: 'css' });
-  assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], before.slice(0, 2));
+  assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], before);
   await page.setViewportSize({ width: 390, height: 500 });
   // Something else comes to the front there meanwhile.
   await (await here.agent.open(here.site.url('still.html'))).close();
-  assert.deepEqual((await size()).slice(0, 2), [390, 500]);
+  assert.deepEqual((await size())[0], [390, 500]);
   await forgetSize(page);
-  assert.deepEqual(await size(), before);
+  // Chrome's debugging bar can appear after the first measurement. Use the current frame of the window.
+  const { window, page: front } = await real();
+  const [inner, restored] = await size();
+  assert.deepEqual(restored, outer);
+  assert.deepEqual(less(outer, inner), less(window, front));
   await page.close();
 });
 

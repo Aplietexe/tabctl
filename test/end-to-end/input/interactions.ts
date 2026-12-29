@@ -196,6 +196,25 @@ export const interactions = set('interactions', {
         t.is(right(t, r), 'the page saw it happen', { did: did(t), text: r.text });
       }),
     ),
+    check('the same viewport in two scripts on one tab', async (t) => {
+      const { tab } = await t.run(`await page.goto(${js(t.page('/size'))})`);
+      const width = await t.witness.page(tab, 'innerWidth');
+      for (const which of ['first', 'second']) {
+        const r = await t.run(
+          `log(page.viewportSize());
+           await page.setViewportSize({ width: 390, height: 844 });
+           log(await page.evaluate(() => [innerWidth, innerHeight]));
+           return page.screenshot({ scale: 'css' })`,
+          { tab },
+        );
+        t.is(r.ok && r.images.length === 1, `the ${which} script returned a screenshot`, r.text);
+        t.has(r.rest, /null/, `no override before the ${which} script`);
+        t.has(r.rest, /\[390,844\]/, `the page has the requested size in the ${which} script`);
+        const png = Buffer.from(r.images[0]!.data, 'base64');
+        t.is(png.readUInt32BE(16) === 390 && png.readUInt32BE(20) === 844, `the ${which} picture fits`);
+        t.is((await t.witness.page(tab, 'innerWidth')) === width, `the width is back after the ${which} script`);
+      }
+    }),
     check(
       'full screen, or the reason why not',
       async (t) => {
