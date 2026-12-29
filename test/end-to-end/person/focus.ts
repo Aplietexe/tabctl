@@ -1,5 +1,8 @@
 // Agents work in the background. Nothing comes to the front and the person's page keeps the focus, not even for a
 // moment. That page and another extension write down each time.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { find } from '../support/browser.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { SOON_MS } from '../../harness/patience.ts';
 import { page } from '../support/site/kit.ts';
@@ -112,11 +115,17 @@ export const focus = set('focus', {
       t.has(script.rest, /opened/, 'the script opened its tab');
       await d.xdotool('type', 'abc');
       t.is((await d.xdotool('getactivewindow')) === app.id, 'the script left the other app in front', d.focus);
+      const start = d.focus.length;
       const opened = await t.run(
         `const [q] = await Promise.all([page.waitForEvent('popup'), page.click('#link')]); await q.waitForLoadState(); return q.title()`,
         { tab: script.tab },
       );
       t.has(opened.rest, /Plain/, 'the page opened its tab');
+      t.is(
+        d.focus.slice(start).every(({ window }) => window === Number(app.id)),
+        'no intervening keyboard handoff',
+        d.focus.slice(start),
+      );
       await d.xdotool('type', 'def');
       t.is((await d.xdotool('getactivewindow')) === app.id, 'the page left the other app in front', d.focus);
       t.is(await happens(() => app.typed() === 'abcdef', SOON_MS), 'all the letters arrived', app.typed());
@@ -134,8 +143,14 @@ export const focus = set('focus', {
       await t.witness.page(mine, "addEventListener('pointerdown', (e) => tell('press', e.target.id))");
       using app = await d.otherApp();
       await d.xdotool('type', 'abc');
+      const start = d.focus.length;
       const result = await t.run(`await page.click('#count'); return 'clicked'`, { tab: `here/chrome:${mine}` });
       t.has(result.rest, /clicked/, 'the click was made');
+      t.is(
+        d.focus.slice(start).every(({ window }) => window === Number(app.id)),
+        'no intervening keyboard handoff',
+        d.focus.slice(start),
+      );
       await d.xdotool('type', 'def');
       t.is((await d.xdotool('getactivewindow')) === app.id, 'the other app stayed in front', d.focus);
       t.is(await happens(() => app.typed() === 'abcdef', SOON_MS), 'all the letters arrived', app.typed());
@@ -146,6 +161,14 @@ export const focus = set('focus', {
       );
       t.is((await t.witness.page(mine, 'out.textContent')) === '1', 'the selected tab received exactly one click');
       t.is(t.told('key').length === 0, 'it received no typing', t.told('key'));
+
+      const { folder, env } = t.bench.browser.settings;
+      await promisify(execFile)(find(), [`--user-data-dir=${folder}`, t.page('/watches')], { env });
+      t.is(
+        await happens(async () => /Watches/.test(await d.inFront()), SOON_MS),
+        'a link from another app opens in front',
+        d.focus,
+      );
     }),
     check('it works with the agents’ window minimised', async (t) => {
       const first = await t.run(`await page.goto(${js(t.page('/plain'))})`);

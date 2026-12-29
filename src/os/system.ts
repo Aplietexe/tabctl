@@ -29,15 +29,12 @@ export interface Process {
 export interface FrontWatch {
   /** Before that it sees nothing. Never late by more than 15 s, whatever happens to it. */
   readonly ready: Promise<void>;
-  /** On Windows, remember the windows that are already there. Call the returned function when the tab is made. */
+  /** On Windows and X11, remember the windows that are already there. Call the returned function when the tab is made. */
   creating?(): Promise<() => void>;
-  /**
-   * Nobody wants the browser that comes to the front within 3 seconds, or that came less than a second ago. If the person
-   * goes somewhere else meanwhile, they stay there.
-   */
+  /** A popup may have taken focus before Chrome reported it. Leave a deliberate switch alone. */
   giveBack(): void;
-  /** On X11 a press in a selected tab can bring Chrome over another app too. */
-  pressing?(): Promise<void>;
+  /** Protect the other app during a pointer action. Release when the action ends. */
+  pressing?(): Promise<() => void>;
   stop(): void;
 }
 

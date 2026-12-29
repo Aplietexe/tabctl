@@ -81,7 +81,7 @@ const always: May = async () => true;
 
 interface Outside {
   readonly channel: Channel;
-  pressing?(): Promise<void> | undefined;
+  pressing?(): Promise<() => void> | undefined;
   report(event: TabEvent): void;
 }
 
@@ -149,8 +149,10 @@ export class Input {
     if (!ends(params) && !step.isHeld) await this.#goesOn(line);
     const to = await this.#to(line, child, method, params);
     const press = params['type'] === 'mousePressed' || params['type'] === 'touchStart';
-    const watching = press && line.owner === 'person' && this.#outside.pressing?.();
-    if (watching) await watching;
+    const watching =
+      (press || params['type'] === 'mouseReleased' || params['type'] === 'touchEnd') && this.#outside.pressing?.();
+    const after = watching && (await watching);
+    using _protection = after ? { [Symbol.dispose]: after } : undefined;
     if (!(await may())) return {};
     const isStopped = (): boolean => line.connected && this.#stopped.get(line) === line.connection;
     const deliver = async (given: JsonObject, before: Promise<unknown>): Promise<Reply> => {

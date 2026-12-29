@@ -37,7 +37,7 @@ export const helper = (name: string): string => fileURLToPath(new URL(name, impo
 /** On a Windows inside a VM it takes a second to start. */
 const READY_MS = 15_000;
 
-export function watcher(program: string, args: readonly string[], order?: 'windows'): FrontWatch {
+export function watcher(program: string, args: readonly string[], order?: 'windows' | 'linux'): FrontWatch {
   const child = spawn(program, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
   child.unref();
   const ready = Promise.withResolvers<void>();
@@ -57,27 +57,37 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   };
   child.on('error', ended);
   child.stdin.on('error', ended);
-  child.once('close', ended);
-  // Concurrent requests make one window. Only the first reply needs to put it behind the person's.
-  const creating = async () => {
+  child.once('close', (code) => {
+    ended();
+    if (order === 'linux' && code !== 0 && child.pid) {
+      const clean = spawn(program, [...args, String(child.pid)], { stdio: 'ignore' });
+      clean.on('error', () => {});
+      clean.unref();
+    }
+  });
+  let overlapping = 0;
+  const beforeAction = async () => {
     if (stopped) return () => {};
     if (!before) {
       before = Promise.withResolvers<void>();
-      const timeout = setTimeout(ended, READY_MS).unref();
+      const timeout = setTimeout(ended, order === 'linux' ? 1_000 : READY_MS).unref();
       void before.promise.then(() => clearTimeout(timeout));
       child.stdin.write('before\n');
     }
+    overlapping = order === 'linux' ? overlapping + 1 : 1;
     const ours = before;
     await ours.promise;
     return () => {
       if (before !== ours) return;
+      if (--overlapping > 0) return;
       before = undefined;
       child.stdin.write('after\n');
     };
   };
   return {
     ready: ready.promise,
-    ...(order === 'windows' && { creating }),
+    ...(order && { creating: beforeAction }),
+    ...(order === 'linux' && { pressing: beforeAction }),
     giveBack: () => void child.stdin.write('back\n'),
     stop: () => void child.stdin.end(),
   };

@@ -1,6 +1,6 @@
 // Chrome asks the X11 window manager for the front with a _NET_ACTIVE_WINDOW client message. A click and Alt+Tab
 // change the property without that request. A switch from the taskbar has a different source. No keys are observed.
-import { dlopen, getUint64 } from 'node:ffi';
+import { dlopen, getUint64, getUint8 } from 'node:ffi';
 import { readSync, writeSync } from 'node:fs';
 
 const { lib, functions: x } = dlopen('libX11.so.6', {
@@ -13,6 +13,10 @@ const { lib, functions: x } = dlopen('libX11.so.6', {
     arguments: ['ptr', 'u64', 'u64', 'i64', 'i64', 'i32', 'u64', 'ptr', 'ptr', 'ptr', 'ptr', 'ptr'],
     return: 'i32',
   },
+  XChangeProperty: { arguments: ['ptr', 'u64', 'u64', 'u64', 'i32', 'i32', 'ptr', 'i32'], return: 'i32' },
+  XDeleteProperty: { arguments: ['ptr', 'u64', 'u64'], return: 'i32' },
+  XLowerWindow: { arguments: ['ptr', 'u64'], return: 'i32' },
+  XSync: { arguments: ['ptr', 'i32'], return: 'i32' },
   XFree: { arguments: ['ptr'], return: 'i32' },
   XSelectInput: { arguments: ['ptr', 'u64', 'i64'], return: 'i32' },
   XPending: { arguments: ['ptr'], return: 'i32' },
@@ -33,17 +37,35 @@ const active = x.XInternAtom(display, '_NET_ACTIVE_WINDOW', 0);
 const pid = x.XInternAtom(display, '_NET_WM_PID', 0);
 const chrome = BigInt(process.argv[2]!);
 
-/** One 32-bit window or process number. Xlib returns these as longs, 64 bits on both Linux builds. */
+const clients = x.XInternAtom(display, '_NET_CLIENT_LIST_STACKING', 0);
+const restack = x.XInternAtom(display, '_NET_RESTACK_WINDOW', 0);
+const hints = x.XInternAtom(display, 'WM_HINTS', 0);
+const title = x.XInternAtom(display, '_NET_WM_NAME', 0);
+const marker = Buffer.from("Agents' window - ");
+
+// Xlib returns 32-bit properties as an array of longs, 64 bits on both Linux builds.
 function property(id: bigint, name: bigint): bigint {
+  return read(id, name)[0] ?? 0n;
+}
+function read(id: bigint, name: bigint): bigint[] {
   const type = new BigUint64Array(1);
   const format = new Int32Array(1);
   const count = new BigUint64Array(1);
   const rest = new BigUint64Array(1);
   const data = new BigUint64Array(1);
-  if (x.XGetWindowProperty(display, id, name, 0n, 1n, 0, 0n, type, format, count, rest, data) || !data[0]) return 0n;
-  const value = format[0] === 32 && count[0] === 1n ? getUint64(data[0]) : 0n;
-  x.XFree(data[0]);
-  return value;
+  const size = name === clients ? 4096n : 10n;
+  if (x.XGetWindowProperty(display, id, name, 0n, size, 0, 0n, type, format, count, rest, data) || !data[0]) return [];
+  const ptr = data[0];
+  try {
+    if (name === title)
+      return format[0] === 8 && Number(count[0]) >= marker.length && marker.every((c, i) => c === getUint8(ptr, i))
+        ? [1n]
+        : [];
+    if (format[0] !== 32 || (name === hints && (type[0] !== hints || count[0] !== 9n))) return [-1n];
+    return Array.from({ length: Number(count[0]) }, (_, i) => getUint64(ptr, 8 * i));
+  } finally {
+    x.XFree(ptr);
+  }
 }
 
 const SUBSTRUCTURE = 1n << 19n;
@@ -52,9 +74,11 @@ const PROPERTY = 1n << 22n;
 const CLIENT_MESSAGE = 33;
 const PROPERTY_NOTIFY = 28;
 const APPLICATION = 1n;
-// A popup can arrive before the browser tells us, or a press after it. Same limits as FrontWatch.
+// A popup can arrive before the browser tells us.
 const BEFORE_MS = 1_000;
-const AFTER_MS = 3_000;
+const MAX_GUARD_MS = 250;
+// The window manager still has to process Chrome's activation after the input reply.
+const SETTLE_MS = 5;
 x.XSelectInput(display, root, SUBSTRUCTURE | PROPERTY);
 
 let front = property(root, active);
@@ -82,7 +106,7 @@ function look(now: bigint): void {
   const request = requests.get(front);
   if (!request || request.sent) return;
   const time = performance.now();
-  if (time > until || time - request.at > BEFORE_MS) return;
+  if ((!due && time > until) || time - request.at > BEFORE_MS) return;
   const back = new BigUint64Array(24);
   back.set([BigInt(CLIENT_MESSAGE), 0n, 0n, display, request.from, active, 32n, APPLICATION, request.stamp, front]);
   x.XSendEvent(display, root, 0, SUBSTRUCTURE | REDIRECT, back);
@@ -90,14 +114,81 @@ function look(now: bigint): void {
   request.sent = true;
 }
 
+// Openbox accepts the no-input hint for focus, but can still raise the window.
+const noInput = new BigUint64Array(9);
+const INPUT_HINT = 1n;
+const OWNER_IN_UNUSED_ICON_X = 5;
+noInput[0] = INPUT_HINT;
+noInput[OWNER_IN_UNUSED_ICON_X] = BigInt(process.argv[3] ?? process.pid);
+const guarded = new Set<bigint>();
+let prior: bigint[] = [];
+let other = 0n;
+let agents = 0n;
+let due = 0;
+function guard(): void {
+  if (due) restore();
+  other = property(root, active);
+  if (!other || property(other, pid) === chrome) return;
+  prior = read(root, clients);
+  due = performance.now() + MAX_GUARD_MS;
+  for (const win of prior) {
+    if (property(win, pid) !== chrome || read(win, hints).length) continue;
+    if (prior.indexOf(win) < prior.indexOf(other) && property(win, title)) agents = win;
+    guarded.add(win);
+    x.XChangeProperty(display, win, hints, hints, 32, 0, noInput, noInput.length);
+  }
+  x.XSync(display, 0);
+}
+
+function removeHint(win: bigint): void {
+  const current = read(win, hints);
+  if (current.length === noInput.length && current.every((v, i) => v === noInput[i]))
+    x.XDeleteProperty(display, win, hints);
+}
+
+function below(win: bigint, above: bigint): void {
+  const msg = new BigUint64Array(24);
+  msg.set([BigInt(CLIENT_MESSAGE), 0n, 0n, display, win, restack, 32n, 2n, above, 1n]);
+  x.XSendEvent(display, root, 0, SUBSTRUCTURE | REDIRECT, msg);
+}
+
+function restore(): void {
+  if (!due) return;
+  for (const win of guarded) removeHint(win);
+  if (property(root, active) === other) {
+    requests.clear();
+    const now = read(root, clients);
+    for (const win of guarded) {
+      const above = prior[prior.indexOf(win) + 1];
+      if (above && now.includes(above) && now.indexOf(win) > now.indexOf(above)) below(win, above);
+    }
+    const added = now.filter((win) => !prior.includes(win) && property(win, pid) === chrome);
+    const [win] = added;
+    if (added.length === 1 && win && property(win, title)) agents = win;
+    if (agents && now.includes(agents) && property(agents, pid) === chrome) x.XLowerWindow(display, agents);
+  }
+  x.XSync(display, 0);
+  agents = 0n;
+  guarded.clear();
+  due = 0;
+}
+
+if (process.argv[3]) {
+  for (const win of read(root, clients)) if (property(win, pid) === chrome) removeHint(win);
+  x.XSync(display, 0);
+  process.exit(0);
+}
+process.once('exit', restore);
 const event = new BigUint64Array(24);
 const type = new Int32Array(event.buffer);
 // Two pollfd records, each an fd followed by the POLLIN flag and space for the result.
 const fds = new Int32Array([0, 1, x.XConnectionNumber(display), 1]);
 const input = Buffer.alloc(128);
 let changed = false;
+let pending = '';
 writeSync(2, 'ready\n');
 for (;;) {
+  if (due && performance.now() >= due) restore();
   while (x.XPending(display)) {
     x.XNextEvent(display, event);
     if (event[5] !== active) continue;
@@ -113,10 +204,24 @@ for (;;) {
     look(now);
     continue;
   }
-  if (poll(fds, 2n, -1) < 0) break;
+  if (poll(fds, 2n, due ? Math.max(1, Math.ceil(due - performance.now())) : -1) < 0) break;
   if (fds[1] !== 1) {
-    if (!readSync(0, input)) break;
-    until = performance.now() + AFTER_MS;
-    changed = true;
+    const bytes = readSync(0, input);
+    if (!bytes) break;
+    const commands = (pending + input.toString('ascii', 0, bytes)).split('\n');
+    pending = commands.pop()!;
+    for (const command of commands) {
+      if (command === 'before') {
+        guard();
+        writeSync(2, 'before\n');
+      }
+      if (command === 'back') {
+        if (due) due = Math.max(due, performance.now() + SETTLE_MS);
+        until = performance.now() + MAX_GUARD_MS;
+        changed = true;
+      }
+      if (command === 'after' && due) due = Math.min(due, performance.now() + SETTLE_MS);
+    }
   }
 }
+restore();

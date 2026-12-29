@@ -50,14 +50,7 @@ const began: System['began'] = async (pid) => beganByProc(pid);
 
 /** Chrome starts this program directly on Linux. Only requests for its windows count. */
 function watchFront(): FrontWatch {
-  const watch = watcher(process.execPath, [helper('front.linux.ts'), String(process.ppid)]);
-  return {
-    ...watch,
-    pressing: () => {
-      watch.giveBack();
-      return watch.ready;
-    },
-  };
+  return watcher(process.execPath, [helper('front.linux.ts'), String(process.ppid)], 'linux');
 }
 
 export const linux: System = {
