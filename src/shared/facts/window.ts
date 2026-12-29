@@ -13,7 +13,7 @@ export type WindowFact = { readonly about: 'window'; readonly tab: Name } & (
   | { readonly is: 'only a person'; readonly asks: ForPerson; readonly waits?: true }
   | { readonly is: 'printed'; readonly pdf: Known<{ readonly path: string }> }
   /** `true`: a script waited but could not answer. `no click`: Chrome blocked the chooser. */
-  | { readonly is: 'wants a file'; readonly cannot?: true | 'no click' }
+  | { readonly is: 'wants a file'; readonly cannot?: true | 'no click' | 'save' | 'copy' }
   | { readonly is: 'early file request'; readonly what: 'file' | 'save'; readonly refused: boolean }
   /** With the newer file windows, a page can write to a file it was given. */
   | { readonly is: 'file written' | 'file deleted'; readonly name: string }
@@ -112,6 +112,14 @@ export function sayWindow(fact: WindowFact): readonly Draft[] {
       ];
     }
     case 'wants a file':
+      if (fact.cannot === 'save')
+        return [
+          line`tabctl could not prepare a temporary file for the page in ${tab} to save. Check for a download before retrying. Keep the page open to preserve unsaved work.`,
+        ];
+      if (fact.cannot === 'copy')
+        return [
+          line`tabctl could not prepare a copy of the file or folder for the page in ${tab}. The original is unchanged. Try the page's regular file input if it has one.`,
+        ];
       if (fact.cannot === 'no click')
         return [
           line`Chrome blocked the file chooser in ${tab} because the page asked without a real click. No file was selected. Use page.locator('input[type=file]').setInputFiles('/path') or start page.waitForEvent('filechooser') before page.click('…').`,

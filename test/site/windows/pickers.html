@@ -106,7 +106,7 @@
   }
   const again = () => write(given, 'saved again');
   const inStorage = async () => {
-    let names = [];
+    const names = await navigator.storageBuckets.keys();
     for await (const name of (await navigator.storage.getDirectory()).keys()) names.push(name);
     return names;
   };

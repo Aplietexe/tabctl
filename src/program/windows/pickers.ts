@@ -156,11 +156,12 @@ export class Pickers {
   }
 
   async #inPage(call: string): Promise<Json> {
-    const { result = null } = await this.#outside.browser.cdp(this.#tab, 'Runtime.evaluate', {
+    const { result = null, exceptionDetails } = await this.#outside.browser.cdp(this.#tab, 'Runtime.evaluate', {
       expression: `typeof ${this.#name} === 'undefined' ? null : ${this.#name}.${call}`,
       awaitPromise: true,
       returnByValue: true,
     });
+    if (exceptionDetails) throw Error('The page could not use the file picker.');
     return objectIn({ result }, 'result')['value'] ?? null;
   }
 
@@ -169,7 +170,10 @@ export class Pickers {
   /** Gives nothing where no copies are, also when the number is another world's by now. */
   #copies(world: number, call: string, make = false): Promise<Json> {
     const all = `globalThis.${this.#name}`;
-    const expression = `${make ? `(${all} ??= (${String(copies)})())` : `${all}?`}.then((all) => all.${call})`;
+    const helper = make
+      ? `(${all} ??= (${String(copies)})('${this.#name}').catch(e => { delete ${all}; throw e }))`
+      : `${all}?`;
+    const expression = `${helper}.then((all) => all.${call})`;
     return inside(this.#outside.browser, this.#tab, { session: null, world }, expression, true);
   }
 
@@ -180,15 +184,20 @@ export class Pickers {
         : this.#outside.tell(this.#tab, { is: 'wants a file' });
     const wanted = this.#there && checked(wantedIn, await this.#inPage('next()'));
     if (!wanted) return this.refused('file');
-    const { world } = await topWorld(this.#outside.browser, this.#tab);
-    // The browser lets a page ask for one after the other, so nobody will answer an older one.
-    await this.#copies(world, 'giveUp()', true);
-    if (!this.#worlds.has(world)) {
-      this.#worlds.add(world);
-      void this.#follow(world);
+    try {
+      const { world } = await topWorld(this.#outside.browser, this.#tab);
+      // The browser lets a page ask for one after the other, so nobody will answer an older one.
+      await this.#copies(world, 'giveUp()', true);
+      if (!this.#worlds.has(world)) {
+        this.#worlds.add(world);
+        void this.#follow(world);
+      }
+      const copied = await this.#copy(world, wanted);
+      await this.#inPage(`give(${wanted.id}, ${JSON.stringify(copied)})`);
+    } catch {
+      this.#outside.tell(this.#tab, { is: 'wants a file', cannot: wanted.kind === 'save' ? 'save' : 'copy' });
+      await this.#inPage(`give(${wanted.id}, null)`);
     }
-    const copied = await this.#copy(world, wanted).catch(() => null);
-    await this.#inPage(`give(${wanted.id}, ${JSON.stringify(copied)})`);
   }
 
   /** The page asked the browser itself, and got its no. */
@@ -201,8 +210,9 @@ export class Pickers {
     if (kind === 'save') return this.#copies(world, `save(${JSON.stringify(suggested)})`);
     const { browser } = this.#outside;
     const ask = async (method: string, params: JsonObject): Promise<JsonObject> => {
-      const { result = null } = await browser.cdp(this.#tab, method, { ...params, awaitPromise: true });
-      return objectIn({ result }, 'result');
+      const reply = await browser.cdp(this.#tab, method, { ...params, awaitPromise: true });
+      if (reply.exceptionDetails) throw Error('The files could not be copied.');
+      return objectIn(reply, 'result');
     };
     const field = `${this.#name}.then((all) => all.field(${kind === 'folder'}, ${multiple}))`;
     const objectId = textIn(await ask('Runtime.evaluate', { contextId: world, expression: field }), 'objectId');

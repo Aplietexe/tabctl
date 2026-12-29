@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import type { Download, FrameLocator, Page } from 'playwright-core';
 import type { Owner } from '../../../src/program/browser.ts';
+import { takeOver } from '../../harness/agent.ts';
 import { until } from '../../harness/outside.ts';
 import { IS_SLOW } from '../../harness/patience.ts';
 import { LURE } from '../login/site.ts';
@@ -256,6 +257,24 @@ test('a script waits and then chooses nothing: at its end the page hears Cancel'
   assert.deepEqual(here.site.of(name, 'got'), []);
   await end(page);
   assert.match(String(await got(name)), CANCEL);
+  assert.deepEqual(facts(page), []);
+  await page.close();
+});
+
+test('the page cannot open its copy: it hears Cancel and the agent learns why', LIMIT, async () => {
+  const name = here.name();
+  const page = await open(name);
+  await page.evaluate(`navigator.storageBuckets.open = () => { throw Error("page error") }`);
+  page.on('download', () => assert.fail('no file was written'));
+  await page.locator('#save').click();
+  assert.match(String(await got(name)), CANCEL);
+  await choose(page, 'open', work(name).one);
+  await until('both requests have ended', () => here.site.of(name, 'got').length === 2);
+  assert.match(String(await got(name)), CANCEL);
+  assert.deepEqual(
+    (await here.fact(page, 'wants a file', 2)).map(({ cannot }) => cannot),
+    ['save', 'copy'],
+  );
   await page.close();
 });
 
@@ -385,8 +404,34 @@ test('a tab of the person: afterwards everything is as before', LIMIT, async () 
   assert.deepEqual(await page.evaluate('Promise.all([isSame(), inStorage(), again().catch((error) => error.name)])'), [
     true,
     [],
-    'NotFoundError',
+    'InvalidStateError',
   ]);
   await browser.letGo(tab);
   await browser.close(tab);
+});
+
+test('when Chrome is killed with a copy open, only the copy has an expiration', LIMIT, async () => {
+  const name = here.name();
+  const page = await open(name);
+  await page.evaluate(`navigator.storage.getDirectory().then(async root =>
+    write(await root.getFileHandle('one.txt', { create: true }), 'the site'))`);
+  await choose(page, 'open', work(name).one);
+  assert.deepEqual(await got(name), ['one.txt: content one']);
+  const expires = `navigator.storageBuckets.keys().then(async ([box]) =>
+    box && (await navigator.storageBuckets.open(box)).expires())`;
+  const deadline = await page.evaluate<number>(expires);
+  assert.ok(deadline > Date.now() && deadline <= Date.now() + 180_000);
+  const machine = here.agent.test;
+  await machine.quit('killed');
+  await machine.launch();
+  here.agent = await takeOver(machine);
+  const after = await here.agent.open(address(here.name()));
+  assert.equal(await after.evaluate(expires), deadline);
+  assert.equal(
+    await after.evaluate(
+      `navigator.storage.getDirectory().then(async root => text(await root.getFileHandle('one.txt')))`,
+    ),
+    'the site',
+  );
+  await after.close();
 });
