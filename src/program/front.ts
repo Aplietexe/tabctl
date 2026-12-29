@@ -30,6 +30,7 @@ export class Front {
     clearTimeout(this.#rest);
     this.#rest = setTimeout(() => this.#stop(), REST_MS);
     this.#rest.unref();
+    if (this.#watching?.stopped) this.#watching = undefined;
     return (this.#watching ??= this.#watch());
   }
 

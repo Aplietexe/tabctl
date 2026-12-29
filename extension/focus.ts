@@ -52,6 +52,7 @@ export function markAgents(window: number, ms = OPENING_MS): void {
 
 /** After so many ms each. A system that is busy or refuses it says nothing of that. */
 const AGAIN_MS = [100, 200, 400, 800];
+let guardedUntil = 0;
 
 /** Until when the focus that comes to the window the person was in last is our doing: they can be in another app. */
 let returning = 0;
@@ -79,9 +80,10 @@ async function findPerson(): Promise<void> {
   giveBack();
 }
 
-/** At once, and again for as long as a window that came by itself is still in front, such as `from`. */
+// Chrome can report focus even when X11 kept the keyboard in another app. Requesting a Chrome window would take it.
 async function sendBack(from?: number): Promise<void> {
-  giveBack();
+  if (Date.now() < guardedUntil) tell({ on: 'refocused', at: Date.now() });
+  else giveBack();
   for (const ms of AGAIN_MS) {
     await new Promise((next) => setTimeout(next, ms));
     const now = await windowInFront().catch(() => undefined);
@@ -105,7 +107,16 @@ const PRESS = /^(mousePressed|touchStart)$/;
  * In Chrome a press in the tab in front of a window brings that window to the front. That is so in the person's own tabs,
  * and nothing about the press changes it. So the front goes back to where the person is.
  */
-export async function pressing<T>(tab: number, { type }: { type?: unknown }, run: () => Promise<T>): Promise<T> {
+export async function pressing<T>(
+  tab: number,
+  { type }: { type?: unknown },
+  run: () => Promise<T>,
+  until = 0,
+): Promise<T> {
+  if (until && Date.now() < until) {
+    guardedUntil = until;
+    return run();
+  }
   if (typeof type !== 'string' || !PRESS.test(type)) return run();
   const latest = Date.now() + 600;
   pressed.set(tab, latest);

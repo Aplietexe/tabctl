@@ -81,7 +81,7 @@ const always: May = async () => true;
 
 interface Outside {
   readonly channel: Channel;
-  pressing?(): Promise<{ readonly guardedUntil: number; readonly release: () => void }> | undefined;
+  pressing?(title: string | null): Promise<{ readonly guardedUntil: number; readonly release: () => void }> | undefined;
   report(event: TabEvent): void;
 }
 
@@ -117,15 +117,21 @@ export class Input {
     const coming = this.#coming.get(line) ?? new Coming();
     this.#coming.set(line, coming);
     const check = line.owner === 'person' && !this.#awake.has(line);
-    const ready = Promise.all([this.#hasStops(line), line.firstDrawing, check && this.#mustBeAwake(line)]);
-    return coming.run(params, ready, (step) => this.#send(step, line, child, method, params, may));
+    const { type } = params;
+    const pointer = type === 'mousePressed' || type === 'touchStart' || type === 'mouseReleased' || type === 'touchEnd';
+    const title = this.#hasStops(line, pointer && process.platform === 'linux');
+    const ready = Promise.all([title, line.firstDrawing, check && this.#mustBeAwake(line)]);
+    return coming.run(params, ready, async (step) =>
+      this.#send(step, line, child, method, params, may, pointer ? await title : undefined),
+    );
   }
 
   /** The extension has its stops in the page (extension/stops.ts). What a page asks for before that opens a window. */
-  async #hasStops(line: Line): Promise<void> {
+  async #hasStops(line: Line, windowTitle = false): Promise<string | null> {
     const { connection } = line;
-    await this.#outside.channel.ask('ready', { tab: line.tab });
+    const title = await this.#outside.channel.ask('ready', { tab: line.tab, ...(windowTitle && { windowTitle }) });
     this.#stopped.set(line, connection);
+    return title;
   }
 
   /**
@@ -145,12 +151,18 @@ export class Input {
     all.set(line, { world: contextId, at: performance.now() });
   }
 
-  async #send(step: Step, line: Line, child: Child, method: string, params: JsonObject, may: May): Promise<JsonObject> {
+  async #send(
+    step: Step,
+    line: Line,
+    child: Child,
+    method: string,
+    params: JsonObject,
+    may: May,
+    title?: string | null,
+  ): Promise<JsonObject> {
     if (!ends(params) && !step.isHeld) await this.#goesOn(line);
     const to = await this.#to(line, child, method, params);
-    const press = params['type'] === 'mousePressed' || params['type'] === 'touchStart';
-    const watching =
-      (press || params['type'] === 'mouseReleased' || params['type'] === 'touchEnd') && this.#outside.pressing?.();
+    const watching = title !== undefined && this.#outside.pressing?.(title);
     const guard = watching ? await watching : undefined;
     using _protection = guard && { [Symbol.dispose]: guard.release };
     if (!(await may())) return {};
@@ -180,7 +192,7 @@ export class Input {
     };
     step.goes();
     to.keeps?.();
-    if (press) line.presses();
+    if (params['type'] === 'mousePressed' || params['type'] === 'touchStart') line.presses();
     const passes = to.passes.map(({ child, x, y }) => line.cdp(method, { ...params, x, y }, child).catch(() => {}));
     // One after the other: a capital letter is two.
     let last: Promise<unknown> = step.through;

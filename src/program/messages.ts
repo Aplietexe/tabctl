@@ -101,7 +101,7 @@ export const RESULTS: { readonly [O in Op]: (value: Json) => Ops[O]['get'] } = {
   begin: nothing,
   close: nothing,
   detach: nothing,
-  ready: nothing,
+  ready: (value) => (typeof value === 'string' ? value : null),
   sync: nothing,
   reload: nothing,
 };

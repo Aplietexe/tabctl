@@ -95,16 +95,23 @@ export const focus = set('focus', {
           `chrome.windows.update(${windowId}, {left:650,top:0,width:650,height:750}).then(()=>1)`,
         );
         using app = await d.otherApp();
-        for (const [picked, x, hold] of [
-          [behind, 1050, { to: 'program', type: 'mouseReleased' }],
-          [front, 250, { to: 'extension', type: 'mousePressed' }],
-        ] as const) {
+        for (const picked of [behind, front])
           await t.witness.page(
             picked,
             `
             addEventListener("pointerdown", e => { if (e.target.id !== "count") window.typed = "" });
             addEventListener("keydown", e => window.typed += e.key)`,
           );
+        for (const [picked, x, hold] of [
+          [behind, 1050, { to: 'program', type: 'mouseReleased' }],
+          [front, 250, { to: 'extension', type: 'mousePressed' }],
+          [front, 'activate', { to: 'extension', type: 'mousePressed' }],
+        ] as const) {
+          if (x === 'activate') {
+            await d.click(1050, 500);
+            t.has(await d.inFront(), /Plain/, 'the agent will click in the window in front');
+            await t.witness.page(front, 'window.typed = ""');
+          }
           const held = await t.bench.gate.when(
             { ...hold, method: 'Input.dispatchMouseEvent' },
             { does: 'hold', times: 1 },
@@ -117,8 +124,13 @@ export const focus = set('focus', {
             await held.caught;
             if (picked === behind)
               await t.witness.browser(`chrome.windows.update(${windowId}, {drawAttention:true}).then(()=>1)`);
-            await d.click(x, 500);
-            t.is((await t.witness.page(picked, 'window.typed')) === '', 'the person clicked the exposed page');
+            if (x === 'activate') {
+              await t.witness.browser(`chrome.windows.update(${window}, {focused:true}).then(()=>1)`);
+              await until('the requested window to be in front', async () => /Watches/.test(await d.inFront()));
+            } else {
+              await d.click(x, 500);
+              t.is((await t.witness.page(picked, 'window.typed')) === '', 'the person clicked the exposed page');
+            }
           } finally {
             held.release();
           }
@@ -126,11 +138,11 @@ export const focus = set('focus', {
           await d.xdotool('type', 'xyz');
           t.is(
             (await t.witness.page(picked, 'window.typed')) === 'xyz',
-            'the clicked window received the keys',
+            'the chosen window received the keys',
             d.focus,
           );
         }
-        t.is((await t.witness.page(behind, 'out.textContent')) === '4', 'both overlapping clicks arrived');
+        t.is((await t.witness.page(behind, 'out.textContent')) === '5', 'all three overlapping clicks arrived');
         t.is(app.typed() === '', 'the other app got none');
       },
     ),

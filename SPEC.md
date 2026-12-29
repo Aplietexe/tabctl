@@ -191,10 +191,11 @@ None of these leaves a script waiting for ever. An agent that can control the wh
 - Files that agents download also stay in the Downloads folder of the computer the browser runs on. While an agent uses a site, the browser lets that site start several downloads without asking, also in your tabs.
 - Agents rarely need the clipboard, and are told to avoid it. When one uses a page's Copy button or the copy shortcut, it replaces what you had copied.
 - Chrome shows its "being debugged" bar while an agent works, for about a minute after, and as long as a script keeps listening.
+- An agent clicking in the tab you’re using can close Chrome’s tab search. Switch tabs before the agent starts clicking there.
 - A key you press at one of these moments can go astray:
   - When Chrome creates the agents' window, it takes the focus for about 10 ms, up to 0.1 s on a slow computer.
   - A pop-up in an agent's tab takes the focus for 2–12 ms, and for up to 0.1 s on a slow computer.
-  - On X11, tabctl asks the window manager to keep the keyboard in your app during pointer actions. If Alt+Tab skips Chrome during a click, keep Alt down and press Tab until you see Chrome. A briefly raised window can still receive a click meant for the app underneath. An external link opened at the same time as a press or pop-up may open behind your app. A later pop-up can still take a key before focus returns. This protection depends on the window manager and does not run on Wayland.
+  - On X11, tabctl asks the window manager to keep the keyboard in your app during pointer actions. If several windows have the same title, a switch to one of them may need a retry. If Alt+Tab skips Chrome during a click, keep Alt down and press Tab until you see Chrome. A briefly raised window can still receive a click meant for the app underneath. An external link opened at the same time as a press or pop-up may open behind your app. A later pop-up can still take a key before focus returns. This protection depends on the window manager and does not run on Wayland.
 - On Windows, tabctl puts a new agents' window behind your Chrome windows when it can identify it and the same other app still has focus. If several windows appear at once, it leaves their order alone.
 - In a tab of yours, the page's Print button and links to apps stop working from the agent's first action until the script ends. If an extension such as 1Password still shows a blank pop-up afterwards, save your work before reloading. The recovery check used a test extension.
 

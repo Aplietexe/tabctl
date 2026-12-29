@@ -45,8 +45,12 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   setTimeout(ready.resolve, READY_MS).unref();
   let before: PromiseWithResolvers<number> | undefined;
   let stopped = false;
+  let started = false;
   createInterface({ input: child.stderr }).on('line', (line) => {
-    if (line === 'ready') ready.resolve();
+    if (line === 'ready') {
+      started = true;
+      ready.resolve();
+    }
     if (line === 'before' || line.startsWith('guarded ')) {
       before?.resolve(Number(line.slice(8)));
       if (order === 'linux') before = undefined;
@@ -70,15 +74,23 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
     }
   });
   let active = 0;
-  const beforeAction = async () => {
+  let pendingTitle: string | null = null;
+  const beforeAction = async (title: string | null = null) => {
     if (order === 'linux') await ready.promise;
+    while (before && pendingTitle !== null && pendingTitle !== title) {
+      const earlier = before;
+      await earlier.promise;
+      if (before === earlier) return { guardedUntil: 0, release: () => {} };
+    }
     if (stopped) return { guardedUntil: 0, release: () => {} };
     if (!before) {
       before = Promise.withResolvers<number>();
       const timeout = order === 'linux' ? setTimeout(before.resolve, GUARD_ACK_MS, 0) : setTimeout(ended, READY_MS);
       timeout.unref();
       void before.promise.then(() => clearTimeout(timeout));
-      child.stdin.write(order === 'linux' ? `before ${Date.now() + GUARD_ACK_MS}\n` : 'before\n');
+      pendingTitle = title;
+      const suffix = title === null ? '' : ' ' + Buffer.from(title).subarray(0, 40).toString('base64');
+      child.stdin.write(order === 'linux' ? `before ${Date.now() + GUARD_ACK_MS}${suffix}\n` : 'before\n');
     }
     const ours = before;
     if (order === 'linux') active++;
@@ -99,6 +111,9 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
     void child.stdin.write(order === 'linux' ? `back ${at} ${started}\n` : 'back\n');
   return {
     ready: ready.promise,
+    get stopped() {
+      return order === 'linux' && started && stopped;
+    },
     ...(order && { creating: async () => (await beforeAction()).release }),
     ...(order === 'linux' && {
       pressing: beforeAction,

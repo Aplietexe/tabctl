@@ -85,7 +85,7 @@ export class Relay implements ConnectOverCDPTransport {
     void this.#visits.start().catch(() => {});
     this.#warnings = new Warnings(channel, report);
     this.#boxes = new Boxes(channel, (tab) => this.questions.get(tab) !== undefined);
-    this.#input = new Input({ channel, report, pressing: () => front.used()?.pressing?.() });
+    this.#input = new Input({ channel, report, pressing: (title) => front.used()?.pressing?.(title) });
     channel.onEvent((event) => this.#hear(event));
     // Everything that still waits inside Playwright ends with it.
     void channel.closed.then(() => this.onclose?.('The browser is gone.'));

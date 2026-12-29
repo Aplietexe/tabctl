@@ -27,6 +27,7 @@ export interface Process {
 }
 
 export interface FrontWatch {
+  readonly stopped?: boolean;
   /** Before that it sees nothing. Never late by more than 15 s, whatever happens to it. */
   readonly ready: Promise<void>;
   /** On Windows and X11, remember the windows that are already there. Call the returned function when the tab is made. */
@@ -35,7 +36,7 @@ export interface FrontWatch {
   giveBack(at?: number): void;
   focused?(at: number | 'person', started?: number): void;
   /** Call `release` after the pointer action. `guardedUntil` is a Unix timestamp in ms, or 0 if unconfirmed. */
-  pressing?(): Promise<{ readonly guardedUntil: number; readonly release: () => void }>;
+  pressing?(title: string | null): Promise<{ readonly guardedUntil: number; readonly release: () => void }>;
   stop(): void;
 }
 

@@ -61,7 +61,7 @@ export interface Ops {
   /** The reply comes after any events already on their way from the extension. */
   sync: { give: object; get: null };
   earlyPermissions: { give: { readonly tab: TabId }; get: readonly EarlyPermission[] };
-  ready: { give: { readonly tab: TabId }; get: null };
+  ready: { give: { readonly tab: TabId; readonly windowTitle?: boolean }; get: string | null };
   cdp: {
     give: {
       readonly tab: TabId;
