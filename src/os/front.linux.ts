@@ -15,6 +15,7 @@ const { lib, functions: x } = dlopen('libX11.so.6', {
   },
   XChangeProperty: { arguments: ['ptr', 'u64', 'u64', 'u64', 'i32', 'i32', 'ptr', 'i32'], return: 'i32' },
   XDeleteProperty: { arguments: ['ptr', 'u64', 'u64'], return: 'i32' },
+  XRaiseWindow: { arguments: ['ptr', 'u64'], return: 'i32' },
   XLowerWindow: { arguments: ['ptr', 'u64'], return: 'i32' },
   XSync: { arguments: ['ptr', 'i32'], return: 'i32' },
   XFree: { arguments: ['ptr'], return: 'i32' },
@@ -38,7 +39,6 @@ const pid = x.XInternAtom(display, '_NET_WM_PID', 0);
 const chrome = BigInt(process.argv[2]!);
 
 const clients = x.XInternAtom(display, '_NET_CLIENT_LIST_STACKING', 0);
-const restack = x.XInternAtom(display, '_NET_RESTACK_WINDOW', 0);
 const hints = x.XInternAtom(display, 'WM_HINTS', 0);
 const title = x.XInternAtom(display, '_NET_WM_NAME', 0);
 const marker = Buffer.from("Agents' window - ");
@@ -146,26 +146,25 @@ function removeHint(win: bigint): void {
     x.XDeleteProperty(display, win, hints);
 }
 
-function below(win: bigint, above: bigint): void {
-  const msg = new BigUint64Array(24);
-  msg.set([BigInt(CLIENT_MESSAGE), 0n, 0n, display, win, restack, 32n, 2n, above, 1n]);
-  x.XSendEvent(display, root, 0, SUBSTRUCTURE | REDIRECT, msg);
-}
-
 function restore(): void {
   if (!due) return;
   for (const win of guarded) removeHint(win);
   if (property(root, active) === other) {
     requests.clear();
     const now = read(root, clients);
-    for (const win of guarded) {
-      const above = prior[prior.indexOf(win) + 1];
-      if (above && now.includes(above) && now.indexOf(win) > now.indexOf(above)) below(win, above);
-    }
     const added = now.filter((win) => !prior.includes(win) && property(win, pid) === chrome);
     const [win] = added;
     if (added.length === 1 && win && property(win, title)) agents = win;
-    if (agents && now.includes(agents) && property(agents, pid) === chrome) x.XLowerWindow(display, agents);
+    if (agents && now.indexOf(agents) > prior.indexOf(agents) && property(agents, pid) === chrome)
+      x.XLowerWindow(display, agents);
+    const crossed = [...guarded].some(
+      (id) => id !== agents && prior.indexOf(id) < prior.indexOf(other) && now.indexOf(id) > now.indexOf(other),
+    );
+    if (crossed) {
+      const personal = prior[prior.indexOf(other) - 1];
+      if (personal && personal !== agents && guarded.has(personal)) x.XRaiseWindow(display, personal);
+      x.XRaiseWindow(display, other);
+    }
   }
   x.XSync(display, 0);
   agents = 0n;
