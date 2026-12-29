@@ -99,7 +99,14 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
     await fullScreen.settled(tab);
     return none(debug.ready(tab));
   },
-  cdp: async (give) => ((await focus.pressing(give.tab, give.params, () => debug.command(give))) ?? {}) as JsonObject,
+  cdp: async (give) => {
+    const send = () => debug.command(give);
+    const reply =
+      give.guardedUntil && Date.now() < give.guardedUntil
+        ? await send()
+        : await focus.pressing(give.tab, give.params, send);
+    return (reply ?? {}) as JsonObject;
+  },
   api,
   closedParts,
   earlyPermissions: ({ tab }) => earlyPermissions(tab),

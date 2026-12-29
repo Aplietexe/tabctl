@@ -92,28 +92,36 @@ function read(id: bigint, name: bigint): bigint[] {
 const SUBSTRUCTURE = 1n << 19n;
 const REDIRECT = 1n << 20n;
 const PROPERTY = 1n << 22n;
+const FOCUS_CHANGE = 1n << 21n;
+const FOCUS_OUT = 10;
+const NOTIFY_GRAB = 1;
 const CLIENT_MESSAGE = 33;
 const PROPERTY_NOTIFY = 28;
 const APPLICATION = 1n;
+const PAGER = 2n;
 const ACTIVATION_MS = 1_000;
 const REPORT_MS = 16;
+// Under load, Chrome's X11 activation request once arrived 22 ms after the extension asked for focus.
+const REQUEST_MS = 48;
 const MAX_GUARD_MS = 250;
 // The window manager still has to process Chrome's activation after the input reply.
 const SETTLE_MS = 5;
 x.XSelectInput(display, root, SUBSTRUCTURE | PROPERTY);
 
 let front = property(root, active);
+function watchFocus(win: bigint, on: boolean): void {
+  if (win && win !== root) x.XSelectInput(display, win, on ? FOCUS_CHANGE : 0n);
+}
+watchFocus(front, true);
 // The extension can ask for the person's Chrome window before the window manager has shown the popup's.
 type Request = { from: bigint; stamp: bigint; at: number; sent: boolean; acting: boolean };
 const requests = new Map<bigint, Request>();
 let seen = new Set(read(root, clients));
-let mapped: { id: bigint; request: Request } | undefined;
 let settlingUntil = 0;
 
 function person(): void {
   for (const win of requests.keys()) seen.add(win);
   requests.clear();
-  mapped = undefined;
   settlingUntil = 0;
 }
 
@@ -122,17 +130,21 @@ function recent(request: Request | undefined, at: number): Request | undefined {
   return at - request.at <= (request.acting ? ACTIVATION_MS : REPORT_MS) ? request : undefined;
 }
 function asked(to: bigint, source: bigint, stamp: bigint): void {
-  if (source !== APPLICATION) return person();
+  if (source !== APPLICATION) {
+    if (source === PAGER && guarded.has(to)) switchTo(to, stamp);
+    else person();
+    return;
+  }
+  if (performance.now() < switchingUntil) return;
   const at = Date.now();
   for (const [id, request] of requests) if (at - request.at > ACTIVATION_MS) requests.delete(id);
   const current = recent(requests.get(front), at);
-  const popup = mapped?.id === front ? recent(mapped.request, at) : undefined;
-  const from = popup?.from ?? current?.from ?? front;
+  const from = current?.from ?? front;
   if (to === front) {
     if (current?.sent) activate(current.from, stamp);
     return;
   }
-  const acting = !!due || !!current?.acting || performance.now() <= settlingUntil || !!popup?.acting;
+  const acting = !!due || !!current?.acting || at <= settlingUntil;
   if (!from || to === from || property(to, pid) !== chrome || property(from, pid) === chrome) return;
   requests.set(to, { from, stamp, at, sent: false, acting });
 }
@@ -143,14 +155,13 @@ function look(now: bigint): void {
   if (front !== now) {
     const back = recent(requests.get(front), at)?.from;
     // Openbox can focus a new popup before Chrome sends its first activation, then activate it again.
-    if (!seen.has(now) && property(now, pid) === chrome) {
-      if (!requests.has(now)) asked(now, APPLICATION, 0n);
-      const request = requests.get(now);
-      if (request) mapped = { id: now, request };
-    } else if (mapped?.id === now && recent(mapped.request, at) && !requests.has(now)) asked(now, APPLICATION, 0n);
+    if (!seen.has(now) && !requests.has(now)) asked(now, APPLICATION, 0n);
     seen = new Set(read(root, clients));
     requests.delete(front);
+    watchFocus(front, false);
     front = now;
+    watchFocus(front, true);
+    switchingUntil = 0;
     if (front !== back && !requests.has(front)) requests.clear();
   }
   const request = recent(requests.get(front), at);
@@ -159,9 +170,9 @@ function look(now: bigint): void {
   request.sent = true;
 }
 
-function activate(win: bigint, stamp: bigint): void {
+function activate(win: bigint, stamp: bigint, source = APPLICATION): void {
   const back = new BigUint64Array(24);
-  back.set([BigInt(CLIENT_MESSAGE), 0n, 0n, display, win, active, 32n, APPLICATION, stamp, front]);
+  back.set([BigInt(CLIENT_MESSAGE), 0n, 0n, display, win, active, 32n, source, stamp, front]);
   x.XSendEvent(display, root, 0, SUBSTRUCTURE | REDIRECT, back);
   x.XFlush(display);
 }
@@ -179,19 +190,22 @@ let agents = 0n;
 let due = 0;
 let deadline = 0;
 let waitingForRaise = false;
+let switchingUntil = 0;
 function guard(): void {
+  const current = property(root, active);
+  if (current === front && performance.now() < switchingUntil) return;
+  switchingUntil = 0;
   waitingForRaise = false;
   deadline = performance.now() + MAX_GUARD_MS;
-  const current = property(root, active);
   if (due && current !== other) restore();
   other = current;
-  if (!other || property(other, pid) === chrome) return;
+  if (!other || other === root) return;
   const windows = read(root, clients);
   if (!due) prior = windows;
   due = deadline;
   if (!canWatch) return;
   for (const win of windows) {
-    if (guarded.has(win) || property(win, pid) !== chrome || read(win, hints).length) continue;
+    if (win === other || guarded.has(win) || property(win, pid) !== chrome || read(win, hints).length) continue;
     if (prior.indexOf(win) < prior.indexOf(other) && property(win, title)) agents = win;
     guarded.add(win);
     watch(win, true);
@@ -226,7 +240,7 @@ function restore(reason?: 'settled' | 'click'): void {
     const added = now.filter((win) => !prior.includes(win) && property(win, pid) === chrome);
     const [win] = added;
     if (added.length === 1 && win && property(win, title)) agents = win;
-    if (agents) seen.add(agents);
+    seen = new Set(now);
     if (agents && now.indexOf(agents) > prior.indexOf(agents) && property(agents, pid) === chrome)
       x.XLowerWindow(display, agents);
     const raised = before < 0 || after < 0 ? [] : prior.slice(0, before).filter((id) => now.indexOf(id) > after);
@@ -257,9 +271,14 @@ function clicked(event: BigUint64Array): void {
   const win = getUint64(data, 72);
   x.XFreeEventData(display, event);
   if (button > 3 || !guarded.has(win)) return;
+  switchTo(win, stamp);
+}
+
+function switchTo(win: bigint, stamp: bigint): void {
   person();
+  switchingUntil = performance.now() + REPORT_MS;
   restore('click');
-  if (property(root, active) === other) activate(win, stamp);
+  if (property(root, active) === other) activate(win, stamp, PAGER);
 }
 
 if (process.argv[3]) {
@@ -281,6 +300,12 @@ for (;;) {
   while (x.XPending(display)) {
     x.XNextEvent(display, event);
     if (type[0] === GENERIC_EVENT && type[8] === opcode[0] && type[9] === BUTTON_PRESS) clicked(event);
+    // Openbox can skip windows with the no-input hint on Alt+Tab.
+    if (type[0] === FOCUS_OUT && type[10] === NOTIFY_GRAB && event[4] === front) {
+      person();
+      switchingUntil = performance.now() + (due ? 1_000 : REQUEST_MS);
+      restore('click');
+    }
     if (waitingForRaise && type[0] === PROPERTY_NOTIFY && event[5] === clients) due = performance.now();
     if (event[5] !== active) continue;
     // XClientMessageEvent: window, message type, format, then the source and time.
@@ -304,13 +329,18 @@ for (;;) {
     for (const command of commands) {
       if (command === 'before') {
         guard();
-        writeSync(2, 'before\n');
+        writeSync(
+          2,
+          due && canWatch ? `guarded ${Date.now() + Math.ceil(deadline - performance.now())}\n` : 'before\n',
+        );
       }
       if (command.startsWith('back ')) {
-        const since = Math.max(Date.now() - ACTIVATION_MS, Number(command.slice(5)) - REPORT_MS);
-        settlingUntil = performance.now() + REPORT_MS;
+        const at = Number(command.slice(5));
+        const until = at + REQUEST_MS;
+        settlingUntil = Math.max(settlingUntil, until);
         if (due) due = Math.max(due, performance.now() + SETTLE_MS);
-        for (const request of requests.values()) if (request.at >= since) request.acting = true;
+        for (const request of requests.values())
+          if (request.at >= at - REPORT_MS && request.at <= until) request.acting = true;
         changed = true;
       }
       if (command === 'person') person();

@@ -76,7 +76,9 @@ export const focus = set('focus', {
       'an agent clicks in a tab that is in front in another window of the person’s: the front comes back at once',
       async (t) => {
         const behind = await t.bench.person(t.page('/plain'));
-        const window = Number(await t.witness.browser(`chrome.windows.create().then((w) => w.id)`));
+        const window = Number(
+          await t.witness.browser('chrome.windows.create({ left: 0, width: 550 }).then(w => w.id)'),
+        );
         const front = await t.bench.person(t.page('/watches'), { windowId: window });
         await until('the new window to be in front', () => t.witness.page(front, 'document.hasFocus()'));
         const r = await t.run(`await page.click('#count'); await page.click('#count'); return 'clicked'`, {
@@ -86,7 +88,26 @@ export const focus = set('focus', {
         t.is((await t.witness.page(behind, 'out.textContent')) === '2', 'and arrived');
         await until('the focus to be back', () => t.witness.page(front, 'document.hasFocus()'));
         // By its page's name: the title of the window can come after the page.
-        if (t.bench.display) t.has(await t.bench.display.inFront(), /Watches/, 'its window is in front');
+        const d = t.bench.display;
+        if (!d) return;
+        t.has(await d.inFront(), /Watches/, 'its window is in front');
+        using app = await d.otherApp();
+        await t.witness.page(behind, 'window.typed = ""; addEventListener("keydown", e => window.typed += e.key)');
+        const held = await t.bench.gate.when(
+          { to: 'program', method: 'Input.dispatchMouseEvent', type: 'mouseReleased' },
+          { does: 'hold', times: 1 },
+        );
+        const clicking = t.run(`await page.click('#count'); return 'clicked'`, { tab: `here/chrome:${behind}` });
+        try {
+          await held.caught;
+          await d.click(700, 500);
+        } finally {
+          held.release();
+        }
+        t.has((await clicking).rest, /clicked/, 'the agent finished the click');
+        await d.xdotool('type', 'xyz');
+        t.is((await t.witness.page(behind, 'window.typed')) === 'xyz', 'the clicked window received the keys', d.focus);
+        t.is(app.typed() === '', 'the other app got none');
       },
     ),
     check('another app in front stays in front', async (t) => {
@@ -122,7 +143,9 @@ export const focus = set('focus', {
     check('another app keeps the keyboard when a page opens a tab, until the person switches to Chrome', async (t) => {
       const d = t.bench.display;
       if (!d) return;
-      const mine = await t.bench.person(t.page('/watches'));
+      const windowId = (await t.witness.tab(t.bench.persons[0]!.id))!.windowId;
+      const mine = await t.bench.person(t.page('/watches'), { windowId });
+      await t.witness.browser(`chrome.windows.update(${windowId}, {focused:true}).then(()=>1)`);
       using app = await d.otherApp();
       const script = await t.run(`await page.goto(${js(t.page('/opens'))}); return 'opened'`);
       t.has(script.rest, /opened/, 'the script opened its tab');
@@ -146,7 +169,7 @@ export const focus = set('focus', {
         { to: 'program', method: 'Input.dispatchMouseEvent', type: 'mouseReleased' },
         { does: 'hold', times: 1 },
       );
-      const clicking = t.run(`await page.click('#field'); return 'done'`, { tab: script.tab });
+      const clicking = t.run(`await page.click('#link'); return 'done'`, { tab: script.tab });
       try {
         await held.caught;
         await d.click(700, 500);

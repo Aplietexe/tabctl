@@ -34,8 +34,8 @@ export interface FrontWatch {
   /** A popup may have taken focus before Chrome reported it. Leave a deliberate switch alone. */
   giveBack(at?: number): void;
   focused?(at: number | 'person'): void;
-  /** Protect the other app during a pointer action. Release when the action ends. */
-  pressing?(): Promise<() => void>;
+  /** Call `release` after the pointer action. `guardedUntil` is a Unix timestamp in ms, or 0 if unconfirmed. */
+  pressing?(): Promise<{ readonly guardedUntil: number; readonly release: () => void }>;
   stop(): void;
 }
 

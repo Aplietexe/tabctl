@@ -69,6 +69,7 @@ export interface Ops {
       readonly method: string;
       readonly params: JsonObject;
       readonly heardThrough?: number;
+      readonly guardedUntil?: number;
     };
     get: JsonObject;
   };
@@ -101,6 +102,7 @@ export type BrowserEvent =
    */
   | {
       readonly on: 'popup';
+      readonly at?: number;
       readonly tab: TabId;
       readonly opener: TabId;
       readonly url: string;

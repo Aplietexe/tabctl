@@ -42,12 +42,12 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   child.unref();
   const ready = Promise.withResolvers<void>();
   setTimeout(ready.resolve, READY_MS).unref();
-  let before: PromiseWithResolvers<void> | undefined;
+  let before: PromiseWithResolvers<number> | undefined;
   let stopped = false;
   createInterface({ input: child.stderr }).on('line', (line) => {
     if (line === 'ready') ready.resolve();
-    if (line === 'before') {
-      before?.resolve();
+    if (line === 'before' || line.startsWith('guarded ')) {
+      before?.resolve(Number(line.slice(8)));
       if (order === 'linux') before = undefined;
     }
   });
@@ -55,7 +55,7 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   const ended = () => {
     stopped = true;
     ready.resolve();
-    before?.resolve();
+    before?.resolve(0);
     before = undefined;
   };
   child.on('error', ended);
@@ -71,32 +71,33 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   let active = 0;
   const beforeAction = async () => {
     if (order === 'linux') await ready.promise;
-    if (stopped) return () => {};
+    if (stopped) return { guardedUntil: 0, release: () => {} };
     if (!before) {
-      before = Promise.withResolvers<void>();
-      const timeout = order === 'linux' ? setTimeout(before.resolve, 1_000) : setTimeout(ended, READY_MS);
+      before = Promise.withResolvers<number>();
+      const timeout = order === 'linux' ? setTimeout(before.resolve, 1_000, 0) : setTimeout(ended, READY_MS);
       timeout.unref();
       void before.promise.then(() => clearTimeout(timeout));
       child.stdin.write('before\n');
     }
     const ours = before;
     if (order === 'linux') active++;
-    await ours.promise;
-    if (order === 'linux') {
-      return () => {
-        if (--active === 0 && !stopped) child.stdin.write('after\n');
-      };
-    }
-    return () => {
-      if (before !== ours) return;
-      before = undefined;
-      child.stdin.write('after\n');
+    const guardedUntil = await ours.promise;
+    return {
+      guardedUntil,
+      release() {
+        if (order === 'linux') {
+          if (--active === 0 && !stopped) child.stdin.write('after\n');
+        } else if (before === ours) {
+          before = undefined;
+          child.stdin.write('after\n');
+        }
+      },
     };
   };
   const giveBack = (at = Date.now()) => void child.stdin.write(order === 'linux' ? `back ${at}\n` : 'back\n');
   return {
     ready: ready.promise,
-    ...(order && { creating: beforeAction }),
+    ...(order && { creating: async () => (await beforeAction()).release }),
     ...(order === 'linux' && {
       pressing: beforeAction,
       focused: (at: number | 'person') => (at === 'person' ? void child.stdin.write('person\n') : giveBack(at)),

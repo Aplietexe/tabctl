@@ -17,7 +17,7 @@ export class Front {
     this.#watch = watchFront;
     channel.onEvent((event) => {
       // Only of pages that agents use. By now the browser may be in front already.
-      if (event.on === 'popup') this.used()?.giveBack();
+      if (event.on === 'popup') this.used()?.giveBack(event.at);
       if (event.on === 'refocused') this.#watching?.focused?.(event.at);
       if (event.on === 'appeared' && !event.agents && event.url) this.#watching?.focused?.('person');
     });

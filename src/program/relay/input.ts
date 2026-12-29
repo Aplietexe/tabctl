@@ -81,7 +81,7 @@ const always: May = async () => true;
 
 interface Outside {
   readonly channel: Channel;
-  pressing?(): Promise<() => void> | undefined;
+  pressing?(): Promise<{ readonly guardedUntil: number; readonly release: () => void }> | undefined;
   report(event: TabEvent): void;
 }
 
@@ -151,8 +151,8 @@ export class Input {
     const press = params['type'] === 'mousePressed' || params['type'] === 'touchStart';
     const watching =
       (press || params['type'] === 'mouseReleased' || params['type'] === 'touchEnd') && this.#outside.pressing?.();
-    const after = watching && (await watching);
-    using _protection = after ? { [Symbol.dispose]: after } : undefined;
+    const guard = watching ? await watching : undefined;
+    using _protection = guard && { [Symbol.dispose]: guard.release };
     if (!(await may())) return {};
     const isStopped = (): boolean => line.connected && this.#stopped.get(line) === line.connection;
     const deliver = async (given: JsonObject, before: Promise<unknown>): Promise<Reply> => {
@@ -171,11 +171,11 @@ export class Input {
       };
       if ((step.isBehind() || !isStopped()) && !(await again())) return undefined;
       try {
-        return await line.once(method, given, to.child, again);
+        return await line.once(method, given, to.child, again, guard?.guardedUntil);
       } catch (error) {
         if (to.child === child || to.child === null || line.isFrame(to.child)) throw error;
         // The frame went away before it got this.
-        return line.once(method, { ...given, ...to.at }, child, again);
+        return line.once(method, { ...given, ...to.at }, child, again, guard?.guardedUntil);
       }
     };
     step.goes();
