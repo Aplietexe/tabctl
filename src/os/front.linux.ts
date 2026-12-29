@@ -62,6 +62,8 @@ const pid = x.XInternAtom(display, '_NET_WM_PID', 0);
 const chrome = BigInt(process.argv[2]!);
 
 const clients = x.XInternAtom(display, '_NET_CLIENT_LIST_STACKING', 0);
+const wmState = x.XInternAtom(display, '_NET_WM_STATE', 0);
+const above = x.XInternAtom(display, '_NET_WM_STATE_ABOVE', 0);
 const hints = x.XInternAtom(display, 'WM_HINTS', 0);
 const title = x.XInternAtom(display, '_NET_WM_NAME', 0);
 const marker = Buffer.from("Agents' window - ");
@@ -76,7 +78,7 @@ function read(id: bigint, name: bigint, prefix: Buffer = marker): bigint[] {
   const count = new BigUint64Array(1);
   const rest = new BigUint64Array(1);
   const data = new BigUint64Array(1);
-  const size = name === clients ? 4096n : 10n;
+  const size = name === clients || name === wmState ? 4096n : 10n;
   if (x.XGetWindowProperty(display, id, name, 0n, size, 0, 0n, type, format, count, rest, data) || !data[0]) return [];
   const ptr = data[0];
   try {
@@ -149,10 +151,9 @@ function asked(to: bigint, source: bigint, stamp: bigint): void {
     return;
   }
   const interrupted = performance.now() < interruptedUntil;
-  const acting = !!due || !!current?.acting || at <= settlingUntil || interrupted;
+  const acting = guarded.has(to) || !!current?.acting || at <= settlingUntil || interrupted;
   if (!from || to === from || property(to, pid) !== chrome) return;
-  if (due && !guarded.has(to) && seen.has(to)) return;
-  if (!interrupted && !guarded.has(to) && property(from, pid) === chrome) return;
+  if (!interrupted && !guarded.has(to) && seen.has(to) && property(from, pid) === chrome) return;
   const pending = requests.get(to);
   if (pending && !pending.sent && pending.from === from && at - pending.at <= REQUEST_MS) {
     pending.stamp = stamp;
@@ -167,7 +168,7 @@ function look(now: bigint): void {
   const at = Date.now();
   const moved = front !== now;
   if (moved) {
-    if (pressedFront && front === other && seen.has(now) && !guarded.has(now)) switchTo(now);
+    if (pressedFront && front === other && !guarded.has(now) && !recent(requests.get(now), at)?.acting) switchTo(now);
     const back = requests.get(front)?.from;
     // Openbox can focus a new popup before Chrome sends its first activation, then activate it again.
     if (!seen.has(now) && !requests.has(now)) asked(now, APPLICATION, 0n);
@@ -296,7 +297,9 @@ function restore(reason?: 'settled' | 'raised'): void {
         (requests.get(id)?.hinted && below.slice(i + 1).some((w) => now.includes(w) && now.indexOf(w) < position))
       );
     });
-    for (const win of raised) if (requests.get(win)?.hinted) requests.delete(win);
+    // A regular window can reach the top of its layer without passing an always-on-top app.
+    const pinned = reason === 'settled' && requests.size > 0 && read(other, wmState).includes(above);
+    for (const win of pinned ? below : raised) if (requests.get(win)?.hinted) requests.delete(win);
     const last = raised.findLast((id) => id !== agents && guarded.has(id));
     if (last)
       for (const win of prior.slice(0, prior.indexOf(last) + 1).reverse())

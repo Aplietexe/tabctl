@@ -111,14 +111,15 @@ const strays = (t: Test) =>
  * SPEC.md, "What you may notice": a pop-up takes the focus for 2 to 12 ms, and up to 0.1 s on a slow computer. The keys of
  * that time are gone, and one more each time, because a key goes down and up. Any other loss is a fault.
  */
-const LONGEST = IS_SLOW ? 1_500 : 100;
+const POPUP_MS = 100;
+const LONGEST = IS_SLOW ? 1_500 : POPUP_MS;
 const whileAway = ({ away, outside }: Outcome): number => {
   const elapsed = (times: readonly number[]) => times.reduce((sum, ms) => sum + ms, 0);
   if (Math.max(...away, ...outside) > LONGEST) return 0;
   return away.length + Math.max(elapsed(away), IS_SLOW ? elapsed(outside) : 0) / EVERY;
 };
 const POPS = (id: string) =>
-  `const [p] = await Promise.all([page.waitForEvent('popup'), page.click('${id}')]); await p.close()`;
+  `const [p] = await Promise.all([page.waitForEvent('popup'), page.click('${id}')]); await sleep(${POPUP_MS}); await p.close()`;
 const KINDS: { name: string; code: string; allowed: (o: Outcome) => number }[] = [
   {
     name: 'fills in, ticks and chooses',
@@ -157,6 +158,10 @@ export const typing = set('typing', {
       t.is(opened.ok, 'the agent opened its page', opened.text);
       const o = await whileTyping(t, code, opened.tab);
       judge(t, o, allowed(o));
+      if (allowed === whileAway && !IS_SLOW) {
+        const long = o.outside.filter((ms) => ms >= EVERY);
+        t.is(long.length * 2 < o.done, 'the keyboard usually comes back within one key interval', o);
+      }
     }),
   ),
 });
