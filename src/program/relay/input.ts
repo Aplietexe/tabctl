@@ -81,6 +81,7 @@ const always: May = async () => true;
 
 interface Outside {
   readonly channel: Channel;
+  pressing?(): Promise<void> | undefined;
   report(event: TabEvent): void;
 }
 
@@ -147,6 +148,9 @@ export class Input {
   async #send(step: Step, line: Line, child: Child, method: string, params: JsonObject, may: May): Promise<JsonObject> {
     if (!ends(params) && !step.isHeld) await this.#goesOn(line);
     const to = await this.#to(line, child, method, params);
+    const press = params['type'] === 'mousePressed' || params['type'] === 'touchStart';
+    const watching = press && line.owner === 'person' && this.#outside.pressing?.();
+    if (watching) await watching;
     if (!(await may())) return {};
     const isStopped = (): boolean => line.connected && this.#stopped.get(line) === line.connection;
     const deliver = async (given: JsonObject, before: Promise<unknown>): Promise<Reply> => {
@@ -174,7 +178,7 @@ export class Input {
     };
     step.goes();
     to.keeps?.();
-    if (params['type'] === 'mousePressed' || params['type'] === 'touchStart') line.presses();
+    if (press) line.presses();
     const passes = to.passes.map(({ child, x, y }) => line.cdp(method, { ...params, x, y }, child).catch(() => {}));
     // One after the other: a capital letter is two.
     let last: Promise<unknown> = step.through;

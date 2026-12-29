@@ -3,7 +3,7 @@
 import { check, js, set, type Test } from '../support/checks.ts';
 import { SOON_MS } from '../../harness/patience.ts';
 import { page } from '../support/site/kit.ts';
-import { until } from '../support/wait.ts';
+import { happens, until } from '../support/wait.ts';
 
 /** What its page opens itself, the browser shows as the tab in front. */
 const POPUP = `const [q] = await Promise.all([p.waitForEvent('popup'), p.click('#link')]);
@@ -85,15 +85,13 @@ export const focus = set('focus', {
         if (t.bench.display) t.has(await t.bench.display.inFront(), /Watches/, 'its window is in front');
       },
     ),
-    // Not when a page opens a tab itself: on Linux that is an exception of SPEC.md, "What you may notice". On Windows and
-    // macOS test/system/browser-side/front.test.ts looks at it.
     check('another app in front stays in front', async (t) => {
       const d = t.bench.display;
       if (!d) return;
       const opened = await t.run(`await page.goto(${js(t.page('/opens'))}); await page.click('#link')`);
       const tab = /a new tab: (\S+),/.exec(opened.told)?.[1];
-      await d.otherApp();
-      t.has(await d.inFront(), /Another app/, 'it is in front');
+      using app = await d.otherApp();
+      t.is((await d.xdotool('getactivewindow')) === app.id, 'it is in front', d.focus);
       const all = await Promise.all([
         ...[4, 5].map((n) => t.run(work(t, n, ''))),
         t.run(`await page.click('#count'); return 'worked'`, { ...(tab && { tab }) }),
@@ -103,7 +101,51 @@ export const focus = set('focus', {
         'the work was done',
         all.map((r) => r.text),
       );
-      t.has(await d.inFront(), /Another app/, 'and it still is');
+      t.is((await d.xdotool('getactivewindow')) === app.id, 'and it still is', d.focus);
+    }),
+    check('another app keeps the keyboard when a page opens a tab, until the person switches to Chrome', async (t) => {
+      const d = t.bench.display;
+      if (!d) return;
+      const mine = await t.bench.person(t.page('/watches'));
+      using app = await d.otherApp();
+      const script = await t.run(`await page.goto(${js(t.page('/opens'))}); return 'opened'`);
+      t.has(script.rest, /opened/, 'the script opened its tab');
+      await d.xdotool('type', 'abc');
+      t.is((await d.xdotool('getactivewindow')) === app.id, 'the script left the other app in front', d.focus);
+      const opened = await t.run(
+        `const [q] = await Promise.all([page.waitForEvent('popup'), page.click('#link')]); await q.waitForLoadState(); return q.title()`,
+        { tab: script.tab },
+      );
+      t.has(opened.rest, /Plain/, 'the page opened its tab');
+      await d.xdotool('type', 'def');
+      t.is((await d.xdotool('getactivewindow')) === app.id, 'the page left the other app in front', d.focus);
+      t.is(await happens(() => app.typed() === 'abcdef', SOON_MS), 'all the letters arrived', app.typed());
+      // In the part of the person's window that the app does not cover.
+      await d.click(700, 500);
+      await d.xdotool('type', 'ghi');
+      t.is((await t.witness.tab(mine))?.active === true, 'the same tab is selected');
+      t.has(await d.inFront(), /Watches/, 'the person is in Chrome');
+      t.is(await t.heard('key', 3), 'their keys reached Chrome', t.told('key'));
+    }),
+    check('another app keeps the keyboard when an agent presses in the selected tab of the person', async (t) => {
+      const d = t.bench.display;
+      if (!d) return;
+      const mine = await t.bench.person(t.page('/plain'));
+      await t.witness.page(mine, "addEventListener('pointerdown', (e) => tell('press', e.target.id))");
+      using app = await d.otherApp();
+      await d.xdotool('type', 'abc');
+      const result = await t.run(`await page.click('#count'); return 'clicked'`, { tab: `here/chrome:${mine}` });
+      t.has(result.rest, /clicked/, 'the click was made');
+      await d.xdotool('type', 'def');
+      t.is((await d.xdotool('getactivewindow')) === app.id, 'the other app stayed in front', d.focus);
+      t.is(await happens(() => app.typed() === 'abcdef', SOON_MS), 'all the letters arrived', app.typed());
+      t.is(
+        (await t.heard('press')) && t.told('press')[0]?.data === 'count',
+        'one press on the button',
+        t.told('press'),
+      );
+      t.is((await t.witness.page(mine, 'out.textContent')) === '1', 'the selected tab received exactly one click');
+      t.is(t.told('key').length === 0, 'it received no typing', t.told('key'));
     }),
     check('it works with the agents’ window minimised', async (t) => {
       const first = await t.run(`await page.goto(${js(t.page('/plain'))})`);

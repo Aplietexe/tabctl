@@ -5,6 +5,7 @@ import { createReadStream, readdirSync, readFileSync, statSync, type Dirent } fr
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { noteFront } from '../../harness/display.ts';
 import { sleep } from './wait.ts';
@@ -76,17 +77,21 @@ export class Display {
     };
   }
 
-  /** A window of some other program, in front of everything. Gives its number. */
-  async otherApp(): Promise<string> {
-    const p = spawn('xmessage', ['-title', 'Another app', '-geometry', '500x300+100+100', 'Another app'], {
+  /** A window of another program, and the letters that actually reached it. */
+  async otherApp() {
+    const p = spawn('xev', ['-1', '-name', 'Another app', '-geometry', '500x300+100+100', '-event', 'keyboard'], {
       env: { ...process.env, DISPLAY: this.name },
-      stdio: 'ignore',
+      stdio: ['ignore', 'pipe', 'ignore'],
     });
     this.#programs.unshift(p);
+    let typed = '';
+    createInterface({ input: p.stdout }).on('line', (line) => {
+      typed += /^KeyPress .*keysym 0x[\da-f]+, ([a-z])\)/.exec(line)?.[1] ?? '';
+    });
     const id = await this.xdotool('search', '--sync', '--name', 'Another app');
     const last = id.split('\n').at(-1) ?? '';
     await this.xdotool('windowactivate', '--sync', last);
-    return last;
+    return { id: last, typed: () => typed, [Symbol.dispose]: () => p.kill() };
   }
 
   stop(): void {
