@@ -119,7 +119,15 @@ function watchFocus(win: bigint, on: boolean): void {
 }
 watchFocus(front, true);
 // The extension can ask for the person's Chrome window before the window manager has shown the popup's.
-type Request = { from: bigint; stamp: bigint; at: number; sent: boolean; acting: boolean; hinted: boolean };
+type Request = {
+  from: bigint;
+  stamp: bigint;
+  at: number;
+  sentAt: number;
+  opening: boolean;
+  acting: boolean;
+  hinted: boolean;
+};
 const requests = new Map<bigint, Request>();
 let seen = new Set(read(root, clients));
 let settlingUntil = 0;
@@ -132,8 +140,8 @@ function person(): void {
 
 function recent(request: Request | undefined, at: number): Request | undefined {
   if (!request) return;
-  const limit = request.acting && !request.sent ? ACTIVATION_MS : REQUEST_MS;
-  return at - request.at <= limit ? request : undefined;
+  const limit = request.acting && !request.sentAt ? ACTIVATION_MS : REQUEST_MS;
+  return at - (request.sentAt || request.at) <= limit ? request : undefined;
 }
 function asked(to: bigint, source: bigint, stamp: bigint): void {
   if (source !== APPLICATION) {
@@ -147,20 +155,21 @@ function asked(to: bigint, source: bigint, stamp: bigint): void {
   const current = recent(requests.get(front), at);
   const from = current?.from ?? front;
   if (to === front) {
-    if (current?.sent) activate(current.from, stamp);
+    if (current?.sentAt) activate(current.from, stamp);
     return;
   }
   const interrupted = performance.now() < interruptedUntil;
   const acting = guarded.has(to) || !!current?.acting || at <= settlingUntil || interrupted;
   if (!from || to === from || property(to, pid) !== chrome) return;
-  if (!interrupted && !guarded.has(to) && seen.has(to) && property(from, pid) === chrome) return;
+  const opening = !seen.has(to);
+  if (!interrupted && !guarded.has(to) && !opening && property(from, pid) === chrome) return;
   const pending = requests.get(to);
-  if (pending && !pending.sent && pending.from === from && at - pending.at <= REQUEST_MS) {
+  if (pending && !pending.sentAt && pending.from === from && (opening || at - pending.at <= REQUEST_MS)) {
     pending.stamp = stamp;
     pending.acting ||= acting;
     return;
   }
-  requests.set(to, { from, stamp, at, sent: false, acting, hinted: guarded.get(to) ?? false });
+  requests.set(to, { from, stamp, at, sentAt: 0, opening, acting, hinted: guarded.get(to) ?? false });
 }
 
 function look(now: bigint): void {
@@ -168,10 +177,10 @@ function look(now: bigint): void {
   const at = Date.now();
   const moved = front !== now;
   if (moved) {
-    if (pressedFront && front === other && !guarded.has(now) && !recent(requests.get(now), at)?.acting) switchTo(now);
     const back = requests.get(front)?.from;
     // Openbox can focus a new popup before Chrome sends its first activation, then activate it again.
     if (!seen.has(now) && !requests.has(now)) asked(now, APPLICATION, 0n);
+    if (pressedFront && front === other && !guarded.has(now) && !recent(requests.get(now), at)?.acting) switchTo(now);
     seen = new Set(read(root, clients));
     if (now !== back) requests.delete(front);
     watchFocus(front, false);
@@ -182,9 +191,10 @@ function look(now: bigint): void {
     leaving = false;
   }
   const request = recent(requests.get(front), at);
-  if (!request?.acting || (request.sent && !moved)) return;
+  if (!request?.acting || (request.sentAt && !moved)) return;
+  if (guarded.has(request.from)) release(request.from);
   activate(request.from, request.stamp);
-  request.sent = true;
+  request.sentAt ||= Date.now();
 }
 
 function activate(win: bigint, stamp: bigint, source = APPLICATION): void {
@@ -338,7 +348,7 @@ function clicked(event: BigUint64Array): void {
 }
 
 function switchTo(win: bigint, stamp?: bigint): void {
-  person();
+  if (stamp !== undefined || !requests.has(win)) person();
   switchingUntil = performance.now() + REQUEST_MS;
   chosen = win;
   const chromeMayRedirect = win === agents;
@@ -448,7 +458,8 @@ for (;;) {
         settlingUntil = Math.max(settlingUntil, until);
         if (due) due = Math.max(due, performance.now() + SETTLE_MS);
         for (const request of requests.values())
-          if (request.at >= started - REPORT_MS && request.at <= until) request.acting = true;
+          if (request.at >= started - REPORT_MS && request.at <= (request.opening ? at + ACTIVATION_MS : until))
+            request.acting = true;
         changed = true;
       }
       if (command === 'person') person();
