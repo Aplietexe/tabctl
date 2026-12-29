@@ -74,7 +74,6 @@ const PROPERTY = 1n << 22n;
 const CLIENT_MESSAGE = 33;
 const PROPERTY_NOTIFY = 28;
 const APPLICATION = 1n;
-// Wait longer for the window manager when we know an agent acted. An earlier request can be a link the person opened.
 const ACTIVATION_MS = 1_000;
 const MAX_GUARD_MS = 250;
 // The window manager still has to process Chrome's activation after the input reply.
@@ -84,31 +83,44 @@ x.XSelectInput(display, root, SUBSTRUCTURE | PROPERTY);
 let front = property(root, active);
 // The extension can ask for the person's Chrome window before the window manager has shown the popup's.
 const requests = new Map<bigint, { from: bigint; stamp: bigint; expires: number; sent: boolean; acting: boolean }>();
-let until = 0;
+let seen = read(root, clients);
+let mapped: { id: bigint; from: bigint; expires: number } | undefined;
+let settlingUntil = 0;
+
+function person(): void {
+  requests.clear();
+  mapped = undefined;
+  settlingUntil = 0;
+}
 
 function asked(to: bigint, source: bigint, stamp: bigint): void {
-  if (source !== APPLICATION) return requests.clear();
+  if (source !== APPLICATION) return person();
   const at = performance.now();
   for (const [id, request] of requests) if (at > request.expires) requests.delete(id);
-  const from = requests.get(front)?.from ?? front;
+  const current = requests.get(front);
+  if (mapped && at > mapped.expires) mapped = undefined;
+  const from = mapped?.id === front ? mapped.from : (current?.from ?? front);
   if (!from || to === front || to === from || property(to, pid) !== chrome) return;
-  const acting = !!due || at <= until;
-  const expires = at + (acting ? ACTIVATION_MS : MAX_GUARD_MS);
-  requests.set(to, { from, stamp, expires, sent: false, acting });
+  const acting = !!due || !!current?.acting || at <= settlingUntil || mapped?.id === front;
+  requests.set(to, { from, stamp, expires: at + ACTIVATION_MS, sent: false, acting });
 }
 
 function look(now: bigint): void {
   if (!now) return; // Between windows none has the keyboard.
   if (front !== now) {
     const back = requests.get(front)?.from;
+    // Openbox can focus a new popup before Chrome sends its first activation, then activate it again.
+    if (!seen.includes(now) && property(now, pid) === chrome) {
+      if (!requests.has(now)) asked(now, APPLICATION, 0n);
+      mapped = { id: now, from: back ?? front, expires: performance.now() + ACTIVATION_MS };
+    } else if (mapped?.id === now && !requests.has(now)) asked(now, APPLICATION, 0n);
+    seen = read(root, clients);
     requests.delete(front);
     front = now;
     if (front !== back && !requests.has(front)) requests.clear();
   }
   const request = requests.get(front);
-  if (!request || request.sent) return;
-  const time = performance.now();
-  if ((!request.acting && time > until) || time > request.expires) return;
+  if (!request?.acting || request.sent || performance.now() > request.expires) return;
   const back = new BigUint64Array(24);
   back.set([BigInt(CLIENT_MESSAGE), 0n, 0n, display, request.from, active, 32n, APPLICATION, request.stamp, front]);
   x.XSendEvent(display, root, 0, SUBSTRUCTURE | REDIRECT, back);
@@ -132,21 +144,15 @@ let waitingForRaise = false;
 function guard(): void {
   waitingForRaise = false;
   deadline = performance.now() + MAX_GUARD_MS;
-  if (due && property(root, active) === other) {
-    due = deadline;
-    return;
-  }
-  if (due) restore();
-  other = property(root, active);
-  if (!other) return;
-  if (property(other, pid) === chrome) {
-    requests.clear();
-    return;
-  }
-  prior = read(root, clients);
+  const current = property(root, active);
+  if (due && current !== other) restore();
+  other = current;
+  if (!other || property(other, pid) === chrome) return;
+  const windows = read(root, clients);
+  if (!due) prior = windows;
   due = deadline;
-  for (const win of prior) {
-    if (property(win, pid) !== chrome || read(win, hints).length) continue;
+  for (const win of windows) {
+    if (guarded.has(win) || property(win, pid) !== chrome || read(win, hints).length) continue;
     if (prior.indexOf(win) < prior.indexOf(other) && property(win, title)) agents = win;
     guarded.add(win);
     x.XChangeProperty(display, win, hints, hints, 32, 0, noInput, noInput.length);
@@ -183,7 +189,7 @@ function restore(settling = false): void {
     if (agents && now.indexOf(agents) > prior.indexOf(agents) && property(agents, pid) === chrome)
       x.XLowerWindow(display, agents);
     const raised = before < 0 || after < 0 ? [] : prior.slice(0, before).filter((id) => now.indexOf(id) > after);
-    for (const id of raised) requests.delete(id);
+    for (const win of guarded) requests.delete(win);
     const first = raised.find((id) => id !== agents && guarded.has(id));
     if (first) {
       for (const win of prior.slice(prior.indexOf(first) + 1, before + 1))
@@ -242,10 +248,12 @@ for (;;) {
         writeSync(2, 'before\n');
       }
       if (command === 'back') {
-        if (due) due = Math.max(due, performance.now() + SETTLE_MS);
-        until = performance.now() + MAX_GUARD_MS;
+        settlingUntil = performance.now() + SETTLE_MS;
+        if (due) due = Math.max(due, settlingUntil);
+        for (const request of requests.values()) request.acting = true;
         changed = true;
       }
+      if (command === 'person') person();
       if (command === 'after' && due) due = Math.min(due, performance.now() + SETTLE_MS);
     }
   }

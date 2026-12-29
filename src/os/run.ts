@@ -46,7 +46,10 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   let stopped = false;
   createInterface({ input: child.stderr }).on('line', (line) => {
     if (line === 'ready') ready.resolve();
-    if (line === 'before') before?.resolve();
+    if (line === 'before') {
+      before?.resolve();
+      if (order === 'linux') before = undefined;
+    }
   });
   // A lost or late helper must neither move a window from an old list nor hold up every tab that follows.
   const ended = () => {
@@ -65,23 +68,26 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
       clean.unref();
     }
   });
-  let overlapping = 0;
+  let active = 0;
   const beforeAction = async () => {
     if (order === 'linux') await ready.promise;
     if (stopped) return () => {};
-    if (!before || (order === 'linux' && overlapping)) {
-      overlapping = 0;
+    if (!before) {
       before = Promise.withResolvers<void>();
-      const timeout = setTimeout(ended, order === 'linux' ? 1_000 : READY_MS).unref();
+      const timeout = setTimeout(order === 'linux' ? before.resolve : ended, READY_MS).unref();
       void before.promise.then(() => clearTimeout(timeout));
       child.stdin.write('before\n');
     }
     const ours = before;
+    if (order === 'linux') active++;
     await ours.promise;
-    if (order === 'linux') overlapping++;
+    if (order === 'linux') {
+      return () => {
+        if (--active === 0 && !stopped) child.stdin.write('after\n');
+      };
+    }
     return () => {
       if (before !== ours) return;
-      if (order === 'linux' && --overlapping > 0) return;
       before = undefined;
       child.stdin.write('after\n');
     };
@@ -89,7 +95,10 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   return {
     ready: ready.promise,
     ...(order && { creating: beforeAction }),
-    ...(order === 'linux' && { pressing: beforeAction }),
+    ...(order === 'linux' && {
+      pressing: beforeAction,
+      focused: (by: 'agent' | 'person') => void child.stdin.write(by === 'agent' ? 'back\n' : 'person\n'),
+    }),
     giveBack: () => void child.stdin.write('back\n'),
     stop: () => void child.stdin.end(),
   };

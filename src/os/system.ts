@@ -33,6 +33,7 @@ export interface FrontWatch {
   creating?(): Promise<() => void>;
   /** A popup may have taken focus before Chrome reported it. Leave a deliberate switch alone. */
   giveBack(): void;
+  focused?(by: 'agent' | 'person'): void;
   /** Protect the other app during a pointer action. Release when the action ends. */
   pressing?(): Promise<() => void>;
   stop(): void;

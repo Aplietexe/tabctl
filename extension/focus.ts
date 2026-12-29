@@ -59,7 +59,10 @@ function giveBack(): void {
   if (window === undefined) return void findPerson();
   returning = Date.now() + 600;
   mayCome(window, 600);
-  chrome.windows.update(window, { focused: true }).catch(() => {});
+  chrome.windows
+    .update(window, { focused: true })
+    .then(() => tell({ on: 'refocused' }))
+    .catch(() => {});
 }
 
 /**
@@ -138,7 +141,9 @@ async function hasFocus(window: number, at: number): Promise<void> {
   if (window === NONE) return;
   // At once if possible. A listener that comes after this one would ask the browser something first.
   if (looking) await looking;
-  const ours = isOurDoing(window) || consumeTabFocus(window) || cameByPress(window);
+  const byPress = cameByPress(window);
+  const ours = isOurDoing(window) || consumeTabFocus(window) || byPress;
+  if (byPress) tell({ on: 'refocused' });
   if (isPersonIn(window)) returning = 0;
   else if (ours) return void sendBack(window);
   else {

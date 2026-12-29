@@ -261,7 +261,7 @@ export class Relay implements ConnectOverCDPTransport {
   #hear(event: BrowserEvent): void {
     if (event.on === 'cdp') return this.#heard(event);
     if (event.on === 'came' && this.#requests.hear(event.tab, event)) return;
-    if (event.on === 'front') return;
+    if (event.on === 'front' || event.on === 'refocused') return;
     if (event.on === 'detached') {
       this.#lines.get(event.tab)?.cut();
       return this.#report({ on: 'cut', tab: event.tab });

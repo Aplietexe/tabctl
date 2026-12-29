@@ -24,7 +24,8 @@ export const focus = set('focus', {
     '/opens': (hit) =>
       page(
         'Opens',
-        `<input id="field" aria-label="Field"><a id="link" target="_blank" href="/plain?k=${hit.k}">Another tab</a>`,
+        `<input id="field" aria-label="Field"><a id="link" target="_blank" href="/plain?k=${hit.k}">Another tab</a>
+         <button id="window" onclick="window.open('/plain?k=${hit.k}', '', 'width=450,height=300')">Another window</button>`,
       ),
     '/watches': page(
       'Watches',
@@ -105,6 +106,18 @@ export const focus = set('focus', {
         all.map((r) => r.text),
       );
       t.is((await d.xdotool('getactivewindow')) === app.id, 'and it still is', d.focus);
+      const popup = await t.run(
+        `const [q] = await Promise.all([page.waitForEvent('popup'), page.click('#window')]); await q.waitForLoadState(); return q.title()`,
+        { tab: opened.tab },
+      );
+      t.has(popup.rest, /Plain/, 'the popup loaded');
+      const separate = await t.witness.browser("chrome.windows.getAll().then(ws => ws.some(w => w.type === 'popup'))");
+      t.is(separate === true, 'it opened in a separate window');
+      t.is(
+        await happens(async () => (await d.xdotool('getactivewindow')) === app.id, SOON_MS),
+        'the app has focus while the popup is open',
+        d.focus,
+      );
     }),
     check('another app keeps the keyboard when a page opens a tab, until the person switches to Chrome', async (t) => {
       const d = t.bench.display;
