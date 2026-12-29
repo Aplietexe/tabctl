@@ -49,6 +49,7 @@ const isEvent = (value: Json | undefined): value is BrowserEvent & JsonObject =>
   Object.hasOwn(EVENTS, value['on']) &&
   fits(value, EVENTS[value['on'] as BrowserEvent['on']]) &&
   (value['at'] === undefined || typeof value['at'] === 'number') &&
+  (value['started'] === undefined || typeof value['started'] === 'number') &&
   ['undefined', 'string'].includes(typeof value['session']);
 
 export function toProgram(value: Json): ToProgram | null {

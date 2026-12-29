@@ -379,12 +379,12 @@ for (;;) {
         else guardBy = performance.now() + Math.max(0, left - REPLY_MS);
       }
       if (command.startsWith('back ')) {
-        const at = Number(command.slice(5));
+        const [at = 0, started = at] = command.slice(5).split(' ').map(Number);
         const until = at + REQUEST_MS;
         settlingUntil = Math.max(settlingUntil, until);
         if (due) due = Math.max(due, performance.now() + SETTLE_MS);
         for (const request of requests.values())
-          if (request.at >= at - REPORT_MS && request.at <= until) request.acting = true;
+          if (request.at >= started - REPORT_MS && request.at <= until) request.acting = true;
         changed = true;
       }
       if (command === 'person') person();

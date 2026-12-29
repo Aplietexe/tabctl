@@ -95,13 +95,15 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
       },
     };
   };
-  const giveBack = (at = Date.now()) => void child.stdin.write(order === 'linux' ? `back ${at}\n` : 'back\n');
+  const giveBack = (at = Date.now(), started = at) =>
+    void child.stdin.write(order === 'linux' ? `back ${at} ${started}\n` : 'back\n');
   return {
     ready: ready.promise,
     ...(order && { creating: async () => (await beforeAction()).release }),
     ...(order === 'linux' && {
       pressing: beforeAction,
-      focused: (at: number | 'person') => (at === 'person' ? void child.stdin.write('person\n') : giveBack(at)),
+      focused: (at: number | 'person', started?: number) =>
+        at === 'person' ? void child.stdin.write('person\n') : giveBack(at, started),
     }),
     giveBack,
     stop: () => void child.stdin.end(),

@@ -134,7 +134,7 @@ export type BrowserEvent =
    */
   | { readonly on: 'came'; readonly tab: TabId; readonly method: string; readonly url: string; readonly at: number }
   | { readonly on: 'front' }
-  | { readonly on: 'refocused'; readonly at: number }
+  | { readonly on: 'refocused'; readonly at: number; readonly started?: number }
   /** The browser did not show what the tab went to. `answer`: what the server had said before, if it did. */
   | {
       readonly on: 'refused';

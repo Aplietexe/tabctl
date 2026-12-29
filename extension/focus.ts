@@ -58,11 +58,12 @@ let returning = 0;
 function giveBack(): void {
   const [window] = persons;
   if (window === undefined) return void findPerson();
-  returning = Date.now() + 600;
+  const started = Date.now();
+  returning = started + 600;
   mayCome(window, 600);
   chrome.windows
     .update(window, { focused: true })
-    .then(() => tell({ on: 'refocused', at: Date.now() }))
+    .then(() => tell({ on: 'refocused', at: Date.now(), started }))
     .catch(() => {});
 }
 
