@@ -8,6 +8,7 @@ import type { Config } from '../shared/config.ts';
 import type { Fact } from '../shared/facts.ts';
 import { command } from '../shared/home.ts';
 import type { JobId, Place, TabId } from '../shared/names.ts';
+import { placeIn } from '../shared/names-in.ts';
 import { checked, Lost, NotReached } from '../shared/reach.ts';
 import { VERSION } from '../shared/version.ts';
 import { list, number, object, text } from '../shared/wire-in.ts';
@@ -84,11 +85,11 @@ export async function tool(): Promise<object> {
 const calls = new Map<string, string>();
 const cancelled = new Set<string>();
 /** What took longer than a call may. It goes on, and `job` finds it here. */
-const unfinished = new Map<JobId, Promise<Answer>>();
+const unfinished = new Map<string, { work: Promise<Answer>; progress: Progress }>();
 
 export async function call(
   input: unknown,
-  context: { readonly call: string; readonly again?: unknown },
+  context: { readonly call: string; readonly again?: unknown; readonly waitForCollection?: boolean },
 ): Promise<Result | { readonly again: Pending }> {
   const before = checked(pending, context.again);
   const state: Pending = before ? { ...before, job: before.job as JobId } : { job: newJob(), began: Date.now() };
@@ -96,7 +97,7 @@ export async function call(
     const config = await readConfig();
     const wish = await parseWish(input, allMachines(config));
     if (wish.do === 'run') return await run(config, wish, state, context.call);
-    const answer = await other(config, wish, state.began);
+    const answer = await other(config, wish, state.began, context.waitForCollection);
     // The job waits for an update, and nobody knows its number until it is sent to the next version.
     const end = answer.again
       ? waitOrGiveUp(answer, ('place' in wish && wish.place.machine) || startMachine(config), state)
@@ -121,7 +122,16 @@ type Run = Extract<Wish, { do: 'run' }>;
 type End = { readonly answer: Answer } | { readonly again: Pending };
 interface Progress {
   doing: Extract<Fact, { is: 'takes longer' }>['what'];
+  machine: string;
   browser: string;
+}
+
+const reader = (browser: string, job: JobId, had: number) => JSON.stringify([browser, job, had]);
+
+function longer(progress: Progress, id: JobId, had?: number): Answer {
+  const machine = Name.browser(progress.machine);
+  const job = Name.job(progress.browser, id, had);
+  return { ...says({ about: 'call', is: 'takes longer', machine, job, what: progress.doing }), ok: true };
 }
 
 async function run(config: Config, wish: Run, state: Pending, id: string): Promise<Result | { again: Pending }> {
@@ -131,7 +141,7 @@ async function run(config: Config, wish: Run, state: Pending, id: string): Promi
 
   const machine = wish.place.machine ?? startMachine(config);
   calls.set(id, machine);
-  const progress: Progress = { doing: 'sending files', browser: machine };
+  const progress: Progress = { doing: 'sending files', machine, browser: machine };
   const work = perform(config, machine, wish, state, id, progress);
   const end = await within(work, state.began + LONGEST_CALL - Date.now());
   if (end) return 'again' in end ? end : toResult(end.answer, state.job);
@@ -141,10 +151,13 @@ async function run(config: Config, wish: Run, state: Pending, id: string): Promi
     (late) => ('again' in late ? says({ about: 'machine', is: 'wait', machine: at, why: 'updating' }) : late.answer),
     failed,
   );
-  unfinished.set(state.job, rest);
-  const job = Name.job(progress.browser, state.job);
-  const answer = says({ about: 'call', is: 'takes longer', machine: at, job, what: progress.doing });
-  return toResult({ ...answer, ok: true }, state.job);
+  const key = reader(progress.browser, state.job, 0);
+  unfinished.set(key, { work: rest, progress });
+  // A later reader must check a delivered file again. The agent may have moved it.
+  void rest.then((answer) => {
+    if (answer.files?.length) unfinished.delete(key);
+  });
+  return toResult(longer(progress, state.job), state.job);
 }
 
 async function perform(
@@ -189,7 +202,7 @@ async function perform(
   const { answer, browser } = reply;
   if (browser) progress.browser = `${machine}/${browser}`;
   if (answer.again) return waitOrGiveUp(answer, machine, { ...state, files });
-  progress.doing = 'fetching files';
+  if (!answer.running) progress.doing = 'fetching files';
   return { answer: await bringFiles(answer, state.job, far) };
 }
 
@@ -227,22 +240,42 @@ function waitOrGiveUp(answer: Answer, machine: string, state: Pending): End {
   return { answer: says({ about: 'machine', is: 'wait', machine: at, why: doing }) };
 }
 
-async function other(config: Config, wish: Exclude<Wish, { do: 'run' }>, began: number): Promise<Answer> {
+async function other(
+  config: Config,
+  wish: Exclude<Wish, { do: 'run' }>,
+  began: number,
+  waitForCollection = false,
+): Promise<Answer> {
   if (wish.do === 'refuse') return says(wish.why);
   const names = wish.place.machine ? [wish.place.machine] : allMachines(config);
   if (wish.do === 'list') return listAll(config, names, wish.place);
 
-  const waiting = wish.do === 'collect' ? unfinished.get(wish.job) : undefined;
-  if (waiting) {
-    const answer = await within(waiting, began + LONGEST_CALL - Date.now());
-    if (!answer) {
-      const at = wish.place.machine ?? startMachine(config);
-      const same = { machine: Name.browser(at), job: Name.job(at, wish.job) };
-      return { ...says({ about: 'call', is: 'takes longer', what: 'waiting', ...same }), ok: true };
-    }
-    unfinished.delete(wish.job);
-    return answer;
+  const machine = wish.place.machine ?? startMachine(config);
+  const browser = placeIn(wish.place);
+  const progress: Progress = { machine, browser: browser || machine, doing: 'waiting' };
+  if (wish.do === 'stop' || waitForCollection) return byJob(config, names, wish, began, progress);
+
+  // The position belongs to this reader. Readers at different positions may still be fetching the same file.
+  const key = reader(browser, wish.job, wish.had);
+  let waiting = unfinished.get(key);
+  if (!waiting) {
+    const work = byJob(config, names, wish, began, progress).finally(() => unfinished.delete(key));
+    waiting = { work, progress };
+    unfinished.set(key, waiting);
   }
+  const answer = await within(waiting.work, began + LONGEST_CALL - Date.now());
+  if (!answer) return longer(waiting.progress, wish.job, wish.had);
+  if (unfinished.get(key) === waiting) unfinished.delete(key);
+  return answer;
+}
+
+async function byJob(
+  config: Config,
+  names: readonly string[],
+  wish: Extract<Wish, { do: 'stop' | 'collect' }>,
+  began: number,
+  progress: Progress,
+): Promise<Answer> {
   const ask = (at: string): Ask =>
     wish.do === 'stop'
       ? { ask: 'stop', job: wish.job, at }
@@ -252,13 +285,17 @@ async function other(config: Config, wish: Exclude<Wish, { do: 'run' }>, began: 
   for (const name of names) {
     const far = farMachine(config, name);
     try {
-      const { answer } = await send(far, wish.place, ask(name));
+      progress.machine = name;
+      progress.browser = placeIn({ ...wish.place, machine: name });
+      const { answer, browser } = await send(far, wish.place, ask(name));
       if (answer.neverRan && Date.now() - began > SENT_AGAIN) {
-        const { browser, profile } = wish.place;
-        const at = [name, browser, profile].filter(Boolean).join('/');
-        return says({ about: 'job', is: 'never ran', job: Name.job(at, wish.job) });
+        return says({ about: 'job', is: 'never ran', job: Name.job(progress.browser, wish.job) });
       }
-      if (!answer.unknownJob) return await bringFiles(answer, wish.job, far);
+      if (!answer.unknownJob) {
+        if (browser) progress.browser = `${name}/${browser}`;
+        if (!answer.running) progress.doing = 'fetching files';
+        return await bringFiles(answer, wish.job, far);
+      }
       unknown = answer;
     } catch (error) {
       if (!(error instanceof NotReached || error instanceof Lost)) throw error;
@@ -303,6 +340,6 @@ export async function cancel(id: string): Promise<void> {
 }
 
 export async function close(): Promise<void> {
-  await Promise.allSettled(unfinished.values());
+  await Promise.allSettled([...unfinished.values()].map(({ work }) => work));
   closeLinks();
 }

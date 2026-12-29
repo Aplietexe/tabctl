@@ -1,9 +1,12 @@
 // What takes too long. The connector runs inside the test here, so that a call can begin "49 seconds ago".
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { after, test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Answer } from '../../../src/shared/wire.ts';
-import { afterMark, newMachine } from './connector.ts';
+import { linkTo } from '../../../src/connector/link.ts';
+import type { Answer, FileStep } from '../../../src/shared/wire.ts';
+import { afterMark, newMachine, serveCommand } from './connector.ts';
 import { startStandIn } from './stand-in.ts';
 import type { Options } from './stand-in.ts';
 
@@ -53,6 +56,76 @@ test(
     assert.deepEqual(ran(), [JOB]);
   },
 );
+
+test('the collection deadline includes waiting for the program to answer', { timeout: 20_000 }, async (t) => {
+  const reply = Promise.withResolvers<void>();
+  t.after(() => reply.resolve());
+  const here = await program(t, { collected: () => ({ ok: true, parts: [{ text: 'ready' }] }) });
+  here.onAsk(() => reply.promise);
+  const job = `mac/chrome/job-${JOB}@2`;
+  const waiting = await call({ job }, 49.8);
+  assert.match(waiting.text, /no answer from mac yet.*mac\/chrome\/job-abc234@2/);
+  const rest = call({ job });
+  reply.resolve();
+  assert.equal((await rest).text, 'ready');
+});
+
+test('a slow collection keeps its cursor, and readers share only the file', { timeout: 20_000 }, async (t) => {
+  const far = newMachine('pc');
+  const near = newMachine('here', { pc: serveCommand(far) });
+  process.env['TABCTL_HOME'] = near.home;
+  t.after(() => {
+    process.env['TABCTL_HOME'] = machine.home;
+  });
+  const from = path.join(far.home, 'receipt.txt');
+  writeFileSync(from, 'original');
+  const there = await startStandIn({
+    ...far,
+    collected: ({ had }) => ({ ok: true, parts: [{ text: `after ${had}: ${from}` }], files: [from] }),
+  });
+  t.after(() => there.close());
+  const link = linkTo('pc', serveCommand(far));
+  await link.browsers();
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  const file = link.file.bind(link);
+  let reads = 0;
+  t.mock.method(link, 'file', async (step: FileStep) => {
+    if (step.do === 'read') {
+      reads += 1;
+      await release.promise;
+    }
+    return file(step);
+  });
+
+  const job = `pc/chrome/job-${JOB}@3`;
+  const first = await call({ job }, 49.5);
+  assert.equal(first.isError, false);
+  assert.match(first.text, /files are still on their way.*pc\/chrome\/job-abc234@3/);
+  const again = call({ job });
+  const all = call({ job: `pc/chrome/job-${JOB}` }, 49.5);
+  assert.match((await all).text, /files are still on their way/);
+  assert.equal(reads, 1);
+  release.resolve();
+
+  const folder = path.join(near.home, 'files', JOB);
+  const here = path.join(folder, 'receipt.txt');
+  assert.equal((await again).text, `after 3: ${here}`);
+  assert.equal((await call({ job: `pc/chrome/job-${JOB}` })).text, `after 0: ${here}`);
+  assert.equal(reads, 1);
+  assert.deepEqual(readdirSync(folder), ['receipt.txt']);
+  writeFileSync(here, 'modified');
+  const next = path.join(folder, 'receipt (2).txt');
+  assert.equal((await call({ job })).text, `after 3: ${next}`);
+  assert.equal(readFileSync(here, 'utf8'), 'modified');
+  assert.equal(readFileSync(next, 'utf8'), 'original');
+  assert.equal((await call({ job })).text, `after 3: ${next}`);
+  assert.equal(reads, 2);
+  renameSync(next, path.join(folder, 'moved.txt'));
+  assert.equal((await call({ job })).text, `after 3: ${next}`);
+  assert.equal(readFileSync(next, 'utf8'), 'original');
+  assert.equal(reads, 3);
+});
 
 test('a machine that stayed at another version: tried again for ten seconds, then said, and nothing ran', async (t) => {
   const { asked } = await program(t, { version: '1.0.0' });
