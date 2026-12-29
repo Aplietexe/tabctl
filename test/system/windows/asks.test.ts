@@ -72,6 +72,37 @@ for (const [want, permission] of [
     await page.close();
   });
 
+test('an external script requests permission before its breakpoint is set', LIMIT, async () => {
+  const page = await here.agent.open(secure('form.html'));
+  const tab = here.tabOf(page);
+  // The site can finish loading without waiting for the debugger.
+  const read = `navigator.clipboard.readText().then(() => document.title = 'Read', e => document.title = e.name);
+    document.title = 'Asked'`;
+  await page.route('**/early*', (route) =>
+    route.request().resourceType() === 'script'
+      ? route.fulfill({ contentType: 'text/javascript', body: read })
+      : route.fulfill({ contentType: 'text/html', body: '<script src="/early.js"></script>' }),
+  );
+  await here.inExtension(`(() => {
+    const { sendCommand } = chrome.debugger;
+    const pending = Promise.withResolvers();
+    globalThis.resumeSetup = () => { chrome.debugger.sendCommand = sendCommand; pending.resolve(); };
+    chrome.debugger.sendCommand = async (at, method, params) => {
+      if (at.tabId === ${tab} && method === 'Debugger.setBreakpointOnFunctionCall') await pending.promise;
+      return sendCommand.call(chrome.debugger, at, method, params);
+    };
+  })()`);
+  try {
+    await page.goto(secure('early'));
+    assert.equal(await page.title(), 'Asked');
+    assert.deepEqual(await here.agent.browser.call('earlyPermissions', { tab }), ['clipboard']);
+    assert.deepEqual(here.factsOf(tab), []);
+  } finally {
+    await here.inExtension('resumeSetup()');
+    await page.close();
+  }
+});
+
 test('permission: camera and microphone together', LIMIT, async () => {
   const name = here.name();
   const page = await open(name);

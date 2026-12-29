@@ -6,7 +6,8 @@ import { withoutLogin } from '../login-in-address.ts';
 import type { Known } from './common.ts';
 
 export type WindowFact = { readonly about: 'window'; readonly tab: Name } & (
-  | { readonly is: 'app'; readonly address: string }
+  | { readonly is: 'app'; readonly address: string; readonly possiblePrompt?: true }
+  | { readonly is: 'missed prompt' }
   | { readonly is: 'permission'; readonly permission: Permission }
   | { readonly is: 'possible permission'; readonly permission: EarlyPermission }
   /** `waits`: we could not confirm dismissal. Chrome may still be waiting. */
@@ -83,8 +84,16 @@ export function sayWindow(fact: WindowFact): readonly Draft[] {
   const { tab } = fact;
   switch (fact.is) {
     case 'app':
+      if (fact.possiblePrompt)
+        return [
+          line`A redirect from ${tab} led to ${new Exact(fact.address)}. Chrome may have asked to open an app. Check the result before trying again. If clicks are blocked, use the site's web option in a new tab.`,
+        ];
       return [
         line`The page in ${tab} wants to open an app. That was not done. You can open this address yourself: ${new Exact(fact.address)}`,
+      ];
+    case 'missed prompt':
+      return [
+        line`tabctl lost its connection to ${tab} and may have missed a browser prompt. Check the page and what already happened before repeating an action. If the tab is blocked, use a new tab.`,
       ];
     case 'permission':
       return [

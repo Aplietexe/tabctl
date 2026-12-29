@@ -101,6 +101,7 @@ export class ScriptTabs {
       start(saved, open, Date.now(), run),
     );
     browser.onEvent((event) => {
+      if (event.on === 'cut' && browser.does(event.tab) === 'acts') this.userOf(event.tab)?.disconnected.add(event.tab);
       if (event.on !== 'removed') return;
       shelf.closed(event.tab);
       queue.add(() => this.listeners.closed(event.tab));

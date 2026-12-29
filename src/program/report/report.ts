@@ -70,17 +70,31 @@ export class Report {
     await Promise.all(early);
     await script.allFinished();
     const { unfinished, pageCode } = leftUnderWay(script, end.how);
+    const told = script.facts;
+    const open = remaining();
+    // Chrome also cuts the connection when a tab closes. A known app redirect has its own advice.
+    const gaps: Fact[] = [];
+    for (const id of open) {
+      if (!script.disconnected.has(id)) continue;
+      const tab = names(script).tab(id);
+      if (
+        !told.some(
+          (f) => f.about === 'window' && f.is === 'app' && f.possiblePrompt && f.tab.written() === tab.written(),
+        )
+      )
+        gaps.push({ about: 'window', tab, is: 'missed prompt' });
+    }
     const facts = this.#withoutSecret(script, [
       ...howItEnded(script, end, names(script), pageCode),
       ...unfinished,
-      ...script.facts,
+      ...told,
+      ...gaps,
       ...script.asides.filter(({ error }) => end.how !== 'failed' || error !== end.error).map(asideOf(script)),
       ...inPages,
       ...silent.map((tab): Fact => ({ about: 'tab', is: 'passwords unknown', tab: names(script).tab(tab) })),
     ]);
     if (end.how === 'finished' && end.gave === undefined && !facts.length)
       facts.push({ about: 'job', is: 'returned nothing' });
-    const open = remaining();
     facts.push(await this.#left(script, open));
     const lines: readonly Note[] = write(sayAll(facts), this.#clean(script));
     const kept = hasSecret(script) ? lines.map(unsaved) : lines;

@@ -199,6 +199,7 @@ const each = (x: string): Record<Kind<Fact>, Fact> => {
       question: { kind: 'prompt', says: x, answer: { typed: x } },
     },
     'window: app': { about: 'window', is: 'app', tab, address: `zoommtg:${x}` },
+    'window: missed prompt': { about: 'window', is: 'missed prompt', tab },
     'window: permission': { about: 'window', is: 'permission', tab, permission: 'location' },
     'window: possible permission': { about: 'window', is: 'possible permission', tab, permission: 'clipboard' },
     'window: only a person': { about: 'window', is: 'only a person', tab, asks: 'passkey' },
