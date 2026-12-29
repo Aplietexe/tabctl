@@ -1,4 +1,5 @@
 import type { Download, Page } from 'playwright-core';
+import { Name } from '../../shared/answer.ts';
 import type { TabId } from '../../shared/names.ts';
 import type { Browser } from '../browser.ts';
 import { type KnowsPages, sayer } from '../of-tab.ts';
@@ -40,7 +41,11 @@ export function toolsFor(around: Around): Tools {
     open: async (script, url, { pastWarning }) => {
       const page = await around.make(script);
       try {
-        if (pastWarning) script.setups.note(page, 'past warning', await browser.pastWarning(tabOf(page), url));
+        if (pastWarning) {
+          const tab = tabOf(page);
+          script.setups.note(page, 'past warning', await browser.pastWarning(tab, url));
+          script.tell({ about: 'window', is: 'past warning', tab: Name.tab(script.order.at, tab) });
+        }
         await around.load(script, page, url);
       } catch (error) {
         const tab = browser.tabOf(page);

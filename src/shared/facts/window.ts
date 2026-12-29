@@ -31,6 +31,7 @@ export type WindowFact = { readonly about: 'window'; readonly tab: Name } & (
       /** The page of before is there again. Of a new tab there was none, and it may have a warning too. */
       readonly asBefore: boolean;
     }
+  | { readonly is: 'past warning' }
   | { readonly is: 'asks for a password'; readonly address: string }
   | { readonly is: 'proxy asks for a password'; readonly address: string; readonly proxy: string }
   /**
@@ -73,6 +74,9 @@ const WARNS_OF = {
   'no https': ', because it has no https',
   other: '',
 } as const;
+
+const DIRECT =
+  'pastWarning connects directly from tabctl. Chrome may use a proxy or its own DNS and reach a different server.';
 
 export function sayWindow(fact: WindowFact): readonly Draft[] {
   const { tab } = fact;
@@ -136,12 +140,14 @@ export function sayWindow(fact: WindowFact): readonly Draft[] {
     case 'warning': {
       const now = fact.asBefore ? line`went back to where it was` : line`is blank now`;
       return [
-        line`The browser shows a warning instead of ${new Address(fact.address)}${WARNS_OF[fact.why]}: ${new PageText(fact.error)}. ${tab} ${now}. To go on anyway, for this tab and this server only: open("${new Address(fact.address)}", {pastWarning: true})`,
+        line`The browser shows a warning instead of ${new Address(fact.address)}${WARNS_OF[fact.why]}: ${new PageText(fact.error)}. ${tab} ${now}. To go on anyway, for this tab and host only: open("${new Address(fact.address)}", {pastWarning: true}). ${DIRECT}`,
       ];
     }
+    case 'past warning':
+      return [line`In ${tab}, ${DIRECT}`];
     case 'asks for a password':
       return [
-        line`The server of ${new Address(fact.address)} asks for a name and a password. Nobody gave them, so ${tab} got what the server sends without. To send them, open this address once with both in front of the host, and then without: open(${new Exact(withLogin(fact.address))}). The browser remembers them until it is closed.`,
+        line`The server of ${new Address(fact.address)} asks for a name and a password. tabctl chose Cancel so ${tab} would not wait for a person. This can override another extension's answer. To send them, open this address once with both in front of the host, and then without: open(${new Exact(withLogin(fact.address))}). The browser remembers them until it is closed.`,
       ];
     case 'proxy asks for a password':
       return [

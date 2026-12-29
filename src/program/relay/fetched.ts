@@ -144,7 +144,8 @@ export class Fetched {
       const got = await fetchPast({ ...asked, url }, languages, host.over.signal);
       return await this.#outside.cdp('Fetch.fulfillRequest', { requestId, ...got }, child);
     } catch {
-      return this.#outside.cdp('Fetch.failRequest', { requestId, errorReason: 'ConnectionFailed' }, child);
+      // Even reading the answer can fail. ConnectionFailed would say the request never reached the server.
+      return this.#outside.cdp('Fetch.failRequest', { requestId, errorReason: 'Failed' }, child);
     }
   }
 }
