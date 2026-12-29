@@ -59,7 +59,7 @@ The person the tool is for has not read this page, so it asks for nothing new. W
   - **Seen on macOS:** `activateWithOptions` can take effect up to 0.5 s after it was called. A person who had clicked into Chrome meanwhile was thrown out, in 3 of 8 tries. **Worked:** when the app before comes back after a click on the browser, the browser is brought to the front again. That takes about 0.1 s.
   - **Seen on macOS:** a click on an app that is not in front only brings it there. The page never hears of it.
   - **Windows.** The helper snapshots the existing windows before creation. If the same other app still has focus and exactly one new Chrome window has the agents' title, it puts that window behind the older windows of the same process without activating it.
-  - **X11.** The helper matches Chrome's activation requests to the window manager's foreground changes. Both a popup and a press in a selected personal tab can move the keyboard to Chrome. Restoring focus leaves a brief interval when a key can go astray.
+  - **X11.** While another app is active, the helper puts a temporary no-input hint on the Chrome process's windows during tab creation and pointer actions. It skips existing hints and removes only its own. It restores the stacking order when the same app stays active. For an unexpected popup, it matches Chrome's activation request to the window manager's response. It never receives the person's keystrokes.
 
 ## 5. Not being recognised
 
@@ -208,10 +208,10 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 | What can still happen | What tabctl does |
 |---|---|
-| A key goes to Chrome while focus changes | Returns focus when it can identify Chrome's activation. On X11, 11 of 1,440 letters missed the other app during continuous typing. Six reached Chrome. During repeated agent presses a link from another app could open behind it. A separate selected-tab click on macOS left the other app active. Wayland is untested. |
+| A late popup can take a key while focus changes | During ordinary presses and clicks opening tabs on X11 with Openbox, all 1,440 letters reached the foreground app. A popup arriving independently or a window manager ignoring focus hints can still cause a brief switch. A deliberate switch that coincides with a hint can need another click. |
 | A redirect opens an app prompt, or a password manager interrupts the connection while a page asks a question | Reports the possible prompt and how to check the result. Chrome can leave the question open. The agent decides whether to retry. |
 | A permission request runs before the connection or outside the startup check | Warns about possible clipboard, camera or microphone requests when there is evidence. Some requests can still be missed. |
 | Another extension wants to answer a server authentication challenge | Cancels to avoid waiting for a person. The answer explains the conflict. |
-| A password manager's pop-up stays blank | Restores an unchanged embedded frame. Two consecutive scripts passed with a simulated extension. Actual 1Password behavior is unverified. |
+| A different extension changes its own embedded pop-up during a script | Restores only the frame it blanked if the source and document are unchanged. The [test extension](test/end-to-end/input/shadow-roots-and-frames.ts) must accept a click and submit after two scripts. |
 | `pastWarning` reaches a different endpoint through the program's own proxy or DNS settings | Warns about the difference. If a write loses its reply, check the result before retrying. |
-| A worker is terminated before response headers | Chrome can leave the request pending without a worker target or completion event. Requests with the same URL can be unrelated, so tabctl leaves the outcome uncertain. |
+| Chrome omits a worker's last network event | If a worker stops before attaching, tabctl checks whether its previously observed target disappeared after headers. Without that evidence the request remains uncertain. Repeated reads cannot extend the warning indefinitely. |

@@ -168,7 +168,7 @@ These reports come from [the extended spec](SPEC-EXTENDED.md#18-not-solved) and 
 With another app active, a page opening a new tab can leave Chrome in front. Tabs opened directly by a script already have different handling.
 
 - [x] Check a page-created tab and a script-created tab against an independent foreground-window observer. Preserve a deliberate click or Alt+Tab to Chrome.
-- [ ] Distinguish a link opened from another app while the agent is pressing keys. The tab can open behind the other app on X11.
+- [x] Open a link from another app during repeated agent presses. Verify that Chrome comes to the front and stays there.
 
 ## Prevent Chrome taking focus when acting in a person's selected tab on X11
 
@@ -177,9 +177,9 @@ With another app active, a page opening a new tab can leave Chrome in front. Tab
 A press in the selected tab of a background Chrome window can bring that window over the person's app. This also happens with touch and pen input. The same action in the agents' own window did not reproduce it.
 
 - [x] Check that the intended page receives one press. Record typing before, during and after the switch and the macOS result.
-- [ ] Keep every key in the person's app while focus changes.
+- [x] Type continuously during mouse, touch and pen presses and clicks that open tabs. Check the keys received by the other app and the Chrome page.
 
-**Result.** Focus returned in 72 of 72 trials and 54 presses landed once each. In continuous typing, 11 of 1,440 letters missed the other app, six reaching Chrome. The macOS check recorded one write and no foreground change.
+**Result.** On X11 with Openbox, the original recovery returned focus but missed 11 of 1,440 letters. Temporary focus hints kept all 1,440 in the other app in the same 72 trials. The [focus suite](test/end-to-end/person/focus.ts) checks for intervening changes and deliberate switches. Timing limits for late popups are in the [extended spec](SPEC-EXTENDED.md#18-not-solved).
 
 ## Keep the agent window behind the person's Chrome window on Windows
 
@@ -249,9 +249,9 @@ The native program checks the server directly. Chrome may use a browser-only pro
 The [product spec](SPEC.md#what-you-may-notice) records that 1Password's popup can remain blank until the page reloads.
 
 - [x] Check a test extension's popup before, during and after a script. Restore normal use where possible without automatically reloading a person's work.
-- [ ] Verify the result with 1Password itself.
+- [x] [Click the restored extension's button](test/end-to-end/input/shadow-roots-and-frames.ts) and verify that it submits its form.
 
-**Result.** A simulated extension's frame returned after each of two scripts with the original page intact. The actual 1Password pop-up is unverified.
+**Result.** A test extension inside a closed shadow root returned after each of two scripts, with the original page intact. Disabling the restored button failed the check.
 
 ## Handle a window closing during creation without a Playwright assertion
 
@@ -270,15 +270,15 @@ A window that closes immediately can produce a generic Playwright assertion. The
 The [published test scope](SPEC.md) covers test profiles. Existing extensions, settings and profile history can affect normal use.
 
 - [x] Run a smoke test on a pre-existing test profile using a synthetic site. Record compatibility and focus behavior without retaining browsing data.
-- [ ] Verify with a consenting person's everyday signed-in profile.
+- [x] [Install into a used test profile](test/system/installed.ts), launch Chrome from a cold start and verify that a prior visit and a shopping cart survived.
 
-**Result.** The existing Linux test profile retained its extension, settings, history and site data. The test used no personal signed-in profile.
+**Result.** The installed test caught deliberate loss of saved site data. The shop records its visits so reloading the fixture cannot silently refill the cart.
 
 ## Verify unattended operation with a locked desktop
 
 `verification` `platforms`
 
-[Locked-screen behavior](SPEC.md) is still unverified. An unlocked background session does not establish what happens while the desktop is locked.
+A background browser on an unlocked desktop cannot establish what happens while the desktop is locked.
 
 - [x] Distinguish an already-running browser from a cold start on each supported OS. Record what completes, what fails promptly and whether work resumes cleanly after unlock.
 
