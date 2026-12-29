@@ -15,8 +15,6 @@ const { lib, functions: x } = dlopen('libX11.so.6', {
     return: 'i32',
   },
   XChangeProperty: { arguments: ['ptr', 'u64', 'u64', 'u64', 'i32', 'i32', 'ptr', 'i32'], return: 'i32' },
-  XDeleteProperty: { arguments: ['ptr', 'u64', 'u64'], return: 'i32' },
-  XRaiseWindow: { arguments: ['ptr', 'u64'], return: 'i32' },
   XLowerWindow: { arguments: ['ptr', 'u64'], return: 'i32' },
   XSync: { arguments: ['ptr', 'i32'], return: 'i32' },
   XFree: { arguments: ['ptr'], return: 'i32' },
@@ -110,7 +108,8 @@ x.XSelectInput(display, root, SUBSTRUCTURE | PROPERTY);
 
 let front = property(root, active);
 function watchFocus(win: bigint, on: boolean): void {
-  if (win && win !== root) x.XSelectInput(display, win, on ? FOCUS_CHANGE : 0n);
+  if (win && win !== root)
+    x.XSelectInput(display, win, (on ? FOCUS_CHANGE : 0n) | (property(win, pid) === chrome ? PROPERTY : 0n));
 }
 watchFocus(front, true);
 // The extension can ask for the person's Chrome window before the window manager has shown the popup's.
@@ -147,20 +146,22 @@ function asked(to: bigint, source: bigint, stamp: bigint): void {
   }
   const interrupted = performance.now() < interruptedUntil;
   const acting = !!due || !!current?.acting || at <= settlingUntil || interrupted;
-  if (!from || to === from || property(to, pid) !== chrome || (!interrupted && property(from, pid) === chrome)) return;
+  if (!from || to === from || property(to, pid) !== chrome) return;
+  if (!interrupted && !guarded.has(to) && property(from, pid) === chrome) return;
   const pending = requests.get(to);
   if (pending && !pending.sent && pending.from === from && at - pending.at <= REQUEST_MS) {
     pending.stamp = stamp;
     pending.acting ||= acting;
     return;
   }
-  requests.set(to, { from, stamp, at, sent: false, acting, hinted: guarded.has(to) });
+  requests.set(to, { from, stamp, at, sent: false, acting, hinted: guarded.get(to) ?? false });
 }
 
 function look(now: bigint): void {
   if (!now) return; // Between windows none has the keyboard.
   const at = Date.now();
-  if (front !== now) {
+  const moved = front !== now;
+  if (moved) {
     const back = requests.get(front)?.from;
     // Openbox can focus a new popup before Chrome sends its first activation, then activate it again.
     if (!seen.has(now) && !requests.has(now)) asked(now, APPLICATION, 0n);
@@ -174,7 +175,7 @@ function look(now: bigint): void {
     leaving = false;
   }
   const request = recent(requests.get(front), at);
-  if (!request?.acting || request.sent) return;
+  if (!request?.acting || (request.sent && !moved)) return;
   activate(request.from, request.stamp);
   request.sent = true;
 }
@@ -186,13 +187,11 @@ function activate(win: bigint, stamp: bigint, source = APPLICATION): void {
   x.XFlush(display);
 }
 
-// Openbox accepts the no-input hint for focus, but can still raise the window.
-const noInput = new BigUint64Array(9);
 const INPUT_HINT = 1n;
+const ICON_POSITION_HINT = 16n;
 const OWNER_IN_UNUSED_ICON_X = 5;
-noInput[0] = INPUT_HINT;
-noInput[OWNER_IN_UNUSED_ICON_X] = BigInt(process.argv[3] ?? process.pid);
-const guarded = new Set<bigint>();
+const owner = BigInt(process.argv[3] ?? process.pid);
+const guarded = new Map<bigint, boolean>();
 let prior: bigint[] = [];
 let other = 0n;
 let agents = 0n;
@@ -219,26 +218,34 @@ function guard(): number {
   if (!due) prior = windows;
   due = deadline;
   if (!canWatch) return 0;
-  let protectedAll = true;
-  for (const win of windows) {
-    if (win === other || guarded.has(win) || property(win, pid) !== chrome) continue;
-    if (read(win, hints).length) {
-      protectedAll = false;
-      continue;
-    }
-    if (prior.indexOf(win) < prior.indexOf(other) && property(win, title)) agents = win;
-    guarded.add(win);
-    watch(win, true);
-    x.XChangeProperty(display, win, hints, hints, 32, 0, noInput, noInput.length);
-  }
+  for (const win of windows) if (win !== other) protect(win);
   x.XSync(display, 0);
-  return protectedAll ? Date.now() + Math.ceil(deadline - performance.now()) : 0;
+  return Date.now() + Math.ceil(deadline - performance.now());
 }
 
-function removeHint(win: bigint): void {
+function protect(win: bigint): void {
+  if (!win || guarded.has(win) || property(win, pid) !== chrome) return;
+  if (prior.indexOf(win) < prior.indexOf(other) && property(win, title)) agents = win;
+  x.XSelectInput(display, win, win === front ? PROPERTY | FOCUS_CHANGE : PROPERTY);
+  watch(win, true);
+  guarded.set(win, setInput(win, false));
+}
+
+// KWin and xfwm4 keep input=false after WM_HINTS is deleted. Chrome can change the urgency flag during a press.
+function setInput(win: bigint, accept: boolean): boolean {
   const current = read(win, hints);
-  if (current.length === noInput.length && current.every((v, i) => v === noInput[i]))
-    x.XDeleteProperty(display, win, hints);
+  const flags = current[0] ?? 0n;
+  if (flags & ICON_POSITION_HINT) return false;
+  const tag = current[OWNER_IN_UNUSED_ICON_X];
+  if (accept && tag !== owner) return false;
+  if (!accept && (tag || (flags & INPUT_HINT && !current[1]))) return false;
+  const next = new BigUint64Array(9);
+  next.set(current);
+  next[0] = flags | INPUT_HINT;
+  next[1] = accept ? 1n : 0n;
+  next[OWNER_IN_UNUSED_ICON_X] = accept ? 0n : owner;
+  x.XChangeProperty(display, win, hints, hints, 32, 0, next, next.length);
+  return true;
 }
 
 function restore(reason?: 'settled' | 'raised'): void {
@@ -252,7 +259,7 @@ function restore(reason?: 'settled' | 'raised'): void {
       reason === 'settled' &&
       performance.now() < deadline &&
       after > 0 &&
-      now.slice(0, after).some((id) => requests.get(id)?.acting)
+      now.slice(0, after).some((id) => requests.get(id)?.hinted)
     ) {
       waitingForRaise = true;
       due = deadline;
@@ -265,26 +272,24 @@ function restore(reason?: 'settled' | 'raised'): void {
     if (agents && now.indexOf(agents) > prior.indexOf(agents) && property(agents, pid) === chrome)
       x.XLowerWindow(display, agents);
     const raised = before < 0 || after < 0 ? [] : prior.slice(0, before).filter((id) => now.indexOf(id) > after);
-    for (const win of guarded)
-      if (requests.get(win)?.hinted && (reason !== 'raised' || raised.includes(win))) requests.delete(win);
-    const first = raised.find((id) => id !== agents && guarded.has(id));
-    if (first) {
-      for (const win of prior.slice(prior.indexOf(first) + 1, before + 1))
-        if (win !== agents && now.includes(win)) x.XRaiseWindow(display, win);
-    }
+    for (const win of raised) if (requests.get(win)?.hinted) requests.delete(win);
+    const last = raised.findLast((id) => id !== agents && guarded.has(id));
+    if (last)
+      for (const win of prior.slice(0, prior.indexOf(last) + 1).reverse())
+        if (now.includes(win)) x.XLowerWindow(display, win);
   }
   if (reason !== 'raised') releaseAll();
 }
 
 function release(win: bigint): void {
+  if (guarded.get(win)) setInput(win, true);
   guarded.delete(win);
-  removeHint(win);
   watch(win, false);
 }
 
 function releaseAll(): void {
   if (!due) return;
-  for (const win of guarded) release(win);
+  for (const win of guarded.keys()) release(win);
   x.XSync(display, 0);
   agents = 0n;
   waitingForRaise = false;
@@ -308,16 +313,22 @@ function switchTo(win: bigint, stamp: bigint): void {
   switchingUntil = performance.now() + REPORT_MS;
   chosen = win;
   const chromeMayRedirect = win === agents;
-  if (chromeMayRedirect) releaseAll();
-  else {
-    release(win);
-    x.XSync(display, 0);
+  if (chromeMayRedirect) {
+    releaseAll();
+    if (property(root, active) === other) activate(win, stamp, PAGER);
+    return;
   }
-  if (property(root, active) === other) activate(win, stamp, PAGER);
+  release(win);
+  const previous = other;
+  other = win;
+  prior = [...prior.filter((id) => id !== win), win];
+  activate(win, stamp, PAGER);
+  protect(previous);
+  x.XFlush(display);
 }
 
 if (process.argv[3]) {
-  for (const win of read(root, clients)) if (property(win, pid) === chrome) removeHint(win);
+  for (const win of read(root, clients)) if (property(win, pid) === chrome) setInput(win, true);
   x.XSync(display, 0);
   process.exit(0);
 }
@@ -349,6 +360,9 @@ for (;;) {
       if (waitingForRaise) due = performance.now();
       else restore('raised');
     }
+    if (type[0] === PROPERTY_NOTIFY && event[5] === hints && !guarded.has(event[4]!)) {
+      if (setInput(event[4]!, true) && event[4] === chosen) activate(chosen, 0n, PAGER);
+    }
     if (event[5] !== active) continue;
     // XClientMessageEvent: window, message type, format, then the source and time.
     if (type[0] === CLIENT_MESSAGE) asked(event[4]!, event[7]!, event[8]!);
@@ -369,7 +383,7 @@ for (;;) {
     guardBy = 0;
     continue;
   }
-  const wake = start || due;
+  const wake = start && due ? Math.min(start, due) : start || due;
   if (poll(fds, 2n, wake ? Math.max(1, Math.ceil(wake - performance.now())) : -1) < 0) break;
   if (fds[1] !== 1) {
     const bytes = readSync(0, input);
@@ -393,10 +407,14 @@ for (;;) {
       }
       if (command === 'person') person();
       if (command === 'after') {
+        if (guardBy) {
+          guardBy = 0;
+          writeSync(2, 'before\n');
+        }
         const replied = performance.now();
         deadline = Math.min(deadline, replied + REQUEST_MS);
         due = Math.min(due, replied + SETTLE_MS);
-        interruptedUntil = 0;
+        interruptedUntil = Math.min(interruptedUntil, replied + REQUEST_MS);
       }
     }
   }

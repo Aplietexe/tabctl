@@ -91,28 +91,46 @@ export const focus = set('focus', {
         if (!d) return;
         t.has(await d.inFront(), /Watches/, 'its window is in front');
         await t.witness.browser(`chrome.windows.update(${window}, {left:0,top:0,width:600,height:750}).then(()=>1)`);
+        await t.witness.browser(
+          `chrome.windows.update(${windowId}, {left:650,top:0,width:650,height:750}).then(()=>1)`,
+        );
         using app = await d.otherApp();
-        await t.witness.page(
-          behind,
-          `
-          addEventListener("pointerdown", e => { if (e.target.id !== "count") window.typed = "" });
-          addEventListener("keydown", e => window.typed += e.key)`,
-        );
-        const held = await t.bench.gate.when(
-          { to: 'program', method: 'Input.dispatchMouseEvent', type: 'mouseReleased' },
-          { does: 'hold', times: 1 },
-        );
-        const clicking = t.run(`await page.click('#count'); return 'clicked'`, { tab: `here/chrome:${behind}` });
-        try {
-          await held.caught;
-          await d.click(1050, 500);
-          t.is((await t.witness.page(behind, 'window.typed')) === '', 'the person clicked the exposed page');
-        } finally {
-          held.release();
+        for (const [picked, x, hold] of [
+          [behind, 1050, { to: 'program', type: 'mouseReleased' }],
+          [front, 250, { to: 'extension', type: 'mousePressed' }],
+        ] as const) {
+          await t.witness.page(
+            picked,
+            `
+            addEventListener("pointerdown", e => { if (e.target.id !== "count") window.typed = "" });
+            addEventListener("keydown", e => window.typed += e.key)`,
+          );
+          const held = await t.bench.gate.when(
+            { ...hold, method: 'Input.dispatchMouseEvent' },
+            { does: 'hold', times: 1 },
+          );
+          const clicking = t.run(
+            `await page.hover('#count'); await page.mouse.down(); await page.mouse.up(); return 'clicked'`,
+            { tab: `here/chrome:${behind}` },
+          );
+          try {
+            await held.caught;
+            if (picked === behind)
+              await t.witness.browser(`chrome.windows.update(${windowId}, {drawAttention:true}).then(()=>1)`);
+            await d.click(x, 500);
+            t.is((await t.witness.page(picked, 'window.typed')) === '', 'the person clicked the exposed page');
+          } finally {
+            held.release();
+          }
+          t.has((await clicking).rest, /clicked/, 'the agent finished the click');
+          await d.xdotool('type', 'xyz');
+          t.is(
+            (await t.witness.page(picked, 'window.typed')) === 'xyz',
+            'the clicked window received the keys',
+            d.focus,
+          );
         }
-        t.has((await clicking).rest, /clicked/, 'the agent finished the click');
-        await d.xdotool('type', 'xyz');
-        t.is((await t.witness.page(behind, 'window.typed')) === 'xyz', 'the clicked window received the keys', d.focus);
+        t.is((await t.witness.page(behind, 'out.textContent')) === '4', 'both overlapping clicks arrived');
         t.is(app.typed() === '', 'the other app got none');
       },
     ),
