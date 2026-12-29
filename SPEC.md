@@ -194,7 +194,7 @@ None of these leaves a script waiting for ever. An agent that can control the wh
 - A key you press at one of these moments can go astray:
   - When Chrome creates the agents' window, it takes the focus for about 10 ms, up to 0.1 s on a slow computer.
   - A pop-up in an agent's tab takes the focus for 2–12 ms, and for up to 0.1 s on a slow computer.
-  - On X11, tabctl asks the window manager to keep the keyboard in your app during pointer actions. A pop-up outside that interval can still take a key before focus returns. A switch to Chrome during the action may need a second click. This protection depends on the window manager and does not run on Wayland.
+  - On X11, tabctl asks the window manager to keep the keyboard in your app during pointer actions. A pop-up outside that interval can still take a key before focus returns. An external link opened at the same time as a press or pop-up may open behind your app. This protection depends on the window manager and does not run on Wayland.
 - On Windows, tabctl puts a new agents' window behind your Chrome windows when it can identify it and the same other app still has focus. If several windows appear at once, it leaves their order alone.
 - In a tab of yours, the page's Print button and links to apps stop working from the agent's first action until the script ends. If an extension such as 1Password still shows a blank pop-up afterwards, save your work before reloading. The recovery check used a test extension.
 

@@ -337,6 +337,7 @@ function forward(source: At, method: string, params: object): void {
   const event = tell({
     on: 'cdp',
     tab: source.tabId as TabId,
+    ...(method === 'Page.windowOpen' && { at: Date.now() }),
     ...(source.sessionId ? { session: source.sessionId } : {}),
     method,
     params: params as JsonObject,

@@ -32,8 +32,8 @@ export interface FrontWatch {
   /** On Windows and X11, remember the windows that are already there. Call the returned function when the tab is made. */
   creating?(): Promise<() => void>;
   /** A popup may have taken focus before Chrome reported it. Leave a deliberate switch alone. */
-  giveBack(): void;
-  focused?(by: 'agent' | 'person'): void;
+  giveBack(at?: number): void;
+  focused?(at: number | 'person'): void;
   /** Protect the other app during a pointer action. Release when the action ends. */
   pressing?(): Promise<() => void>;
   stop(): void;

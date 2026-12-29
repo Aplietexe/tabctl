@@ -74,7 +74,8 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
     if (stopped) return () => {};
     if (!before) {
       before = Promise.withResolvers<void>();
-      const timeout = setTimeout(order === 'linux' ? before.resolve : ended, READY_MS).unref();
+      const timeout = order === 'linux' ? setTimeout(before.resolve, 1_000) : setTimeout(ended, READY_MS);
+      timeout.unref();
       void before.promise.then(() => clearTimeout(timeout));
       child.stdin.write('before\n');
     }
@@ -92,14 +93,15 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
       child.stdin.write('after\n');
     };
   };
+  const giveBack = (at = Date.now()) => void child.stdin.write(order === 'linux' ? `back ${at}\n` : 'back\n');
   return {
     ready: ready.promise,
     ...(order && { creating: beforeAction }),
     ...(order === 'linux' && {
       pressing: beforeAction,
-      focused: (by: 'agent' | 'person') => void child.stdin.write(by === 'agent' ? 'back\n' : 'person\n'),
+      focused: (at: number | 'person') => (at === 'person' ? void child.stdin.write('person\n') : giveBack(at)),
     }),
-    giveBack: () => void child.stdin.write('back\n'),
+    giveBack,
     stop: () => void child.stdin.end(),
   };
 }

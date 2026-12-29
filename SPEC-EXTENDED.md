@@ -59,7 +59,7 @@ The person the tool is for has not read this page, so it asks for nothing new. W
   - **Seen on macOS:** `activateWithOptions` can take effect up to 0.5 s after it was called. A person who had clicked into Chrome meanwhile was thrown out, in 3 of 8 tries. **Worked:** when the app before comes back after a click on the browser, the browser is brought to the front again. That takes about 0.1 s.
   - **Seen on macOS:** a click on an app that is not in front only brings it there. The page never hears of it.
   - **Windows.** The helper snapshots the existing windows before creation. If the same other app still has focus and exactly one new Chrome window has the agents' title, it puts that window behind the older windows of the same process without activating it.
-  - **X11.** While another app is active, the helper puts a temporary no-input hint on the Chrome process's windows during tab creation and pointer actions. It skips existing hints and removes only its own. It restores the stacking order when the same app stays active. For an unexpected popup, it matches Chrome's activation request to the window manager's response. It never receives the person's keystrokes.
+  - **X11.** While another app is active, the helper puts a temporary no-input hint on Chrome windows during tab creation and pointer actions. It skips existing hints and removes only its own. It uses XInput 2 to notice a button press on a window with that hint and let the person switch to it. It reads the time, button number and window, and never receives keystrokes. Otherwise it restores the stacking order if the same app stays active. The extension handles switches between Chrome windows. The helper matches popup reports to activation requests that took focus from another app.
 
 ## 5. Not being recognised
 
@@ -208,7 +208,7 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 | What can still happen | What tabctl does |
 |---|---|
-| A late popup can take a key while focus changes | During ordinary presses and clicks opening tabs on X11 with Openbox, all 1,440 letters reached the foreground app. A popup arriving independently or a window manager ignoring focus hints can still cause a brief switch. A deliberate switch that coincides with a hint can need another click. |
+| A late popup can take a key while focus changes | During ordinary presses and clicks opening tabs on X11 with Openbox, all 1,440 letters reached the foreground app. A popup arriving independently or a window manager ignoring focus hints can still cause a brief switch. If you open a link from another app just as the agent opens a popup or presses in Chrome, the link can open behind that app. You may need to switch to Chrome. |
 | A redirect opens an app prompt, or a password manager interrupts the connection while a page asks a question | Reports the possible prompt and how to check the result. Chrome can leave the question open. The agent decides whether to retry. |
 | A permission request runs before the connection or outside the startup check | Warns about possible clipboard, camera or microphone requests when there is evidence. Some requests can still be missed. |
 | Another extension wants to answer a server authentication challenge | Cancels to avoid waiting for a person. The answer explains the conflict. |

@@ -290,10 +290,10 @@ export class Relay implements ConnectOverCDPTransport {
     if (line) void this.#warnings.refused(line, event.url, event.error);
   }
 
-  #heard({ tab, session, method, params }: BrowserEvent & { on: 'cdp' }): void {
+  #heard({ tab, session, method, params, at }: BrowserEvent & { on: 'cdp' }): void {
     // Connecting to a popup can take a second. Its opener tells us before the window takes the keyboard.
     if (method === 'Page.windowOpen' && this.#lines.get(tab)?.use.acts) {
-      this.#front.used()?.giveBack();
+      this.#front.used()?.giveBack(at);
       if (params['userGesture'] === true) this.#report({ on: 'opening', tab });
     }
     // These count also while the tab is still being connected.

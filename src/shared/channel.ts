@@ -88,6 +88,7 @@ export type Answer = { readonly status: number; readonly disposition: string; re
 export type BrowserEvent =
   | {
       readonly on: 'cdp';
+      readonly at?: number;
       readonly tab: TabId;
       readonly session?: string;
       readonly method: string;
@@ -131,7 +132,7 @@ export type BrowserEvent =
    */
   | { readonly on: 'came'; readonly tab: TabId; readonly method: string; readonly url: string; readonly at: number }
   | { readonly on: 'front' }
-  | { readonly on: 'refocused' }
+  | { readonly on: 'refocused'; readonly at: number }
   /** The browser did not show what the tab went to. `answer`: what the server had said before, if it did. */
   | {
       readonly on: 'refused';

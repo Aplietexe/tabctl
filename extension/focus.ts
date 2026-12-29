@@ -25,7 +25,8 @@ async function expectTabFocus(window: number): Promise<void> {
   pendingTabFocus.add(one);
   for (let i = 0; i < 10 && pendingTabFocus.has(one); i++) {
     await new Promise((next) => setTimeout(next, SOON_MS / 10));
-    await windowInFront().catch(() => undefined);
+    if ((await windowInFront().catch(() => undefined)) === window && !isPersonIn(window) && pendingTabFocus.delete(one))
+      void sendBack(window);
   }
   pendingTabFocus.delete(one);
 }
@@ -57,11 +58,12 @@ let returning = 0;
 function giveBack(): void {
   const [window] = persons;
   if (window === undefined) return void findPerson();
-  returning = Date.now() + 600;
+  const at = Date.now();
+  returning = at + 600;
   mayCome(window, 600);
   chrome.windows
     .update(window, { focused: true })
-    .then(() => tell({ on: 'refocused' }))
+    .then(() => tell({ on: 'refocused', at }))
     .catch(() => {});
 }
 
@@ -143,7 +145,7 @@ async function hasFocus(window: number, at: number): Promise<void> {
   if (looking) await looking;
   const byPress = cameByPress(window);
   const ours = isOurDoing(window) || consumeTabFocus(window) || byPress;
-  if (byPress) tell({ on: 'refocused' });
+  if (byPress) tell({ on: 'refocused', at });
   if (isPersonIn(window)) returning = 0;
   else if (ours) return void sendBack(window);
   else {

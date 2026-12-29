@@ -142,9 +142,19 @@ export const focus = set('focus', {
       await d.xdotool('type', 'def');
       t.is((await d.xdotool('getactivewindow')) === app.id, 'the page left the other app in front', d.focus);
       t.is(await happens(() => app.typed() === 'abcdef', SOON_MS), 'all the letters arrived', app.typed());
-      const exposedChrome = [700, 500] as const;
-      await d.click(...exposedChrome);
-      await d.xdotool('type', 'ghi');
+      const held = await t.bench.gate.when(
+        { to: 'program', method: 'Input.dispatchMouseEvent', type: 'mouseReleased' },
+        { does: 'hold', times: 1 },
+      );
+      const clicking = t.run(`await page.click('#field'); return 'done'`, { tab: script.tab });
+      try {
+        await held.caught;
+        await d.click(700, 500);
+        await d.xdotool('type', 'ghi');
+      } finally {
+        held.release();
+      }
+      t.has((await clicking).rest, /done/, 'the agent finished its click');
       t.is((await t.witness.tab(mine))?.active === true, 'the same tab is selected');
       t.has(await d.inFront(), /Watches/, 'the person is in Chrome');
       t.is(await t.heard('key', 3), 'their keys reached Chrome', t.told('key'));

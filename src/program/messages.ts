@@ -39,7 +39,7 @@ const EVENTS: { readonly [K in BrowserEvent['on']]: Readonly<Record<string, Kind
   asksPassword: { tab: 'number', url: 'string', proxy: 'string?' },
   came: { tab: 'number', method: 'string', url: 'string' },
   front: {},
-  refocused: {},
+  refocused: { at: 'number' },
   download: { item: 'object', created: 'boolean' },
 };
 
@@ -48,6 +48,7 @@ const isEvent = (value: Json | undefined): value is BrowserEvent & JsonObject =>
   typeof value['on'] === 'string' &&
   Object.hasOwn(EVENTS, value['on']) &&
   fits(value, EVENTS[value['on'] as BrowserEvent['on']]) &&
+  (value['on'] !== 'cdp' || value['at'] === undefined || typeof value['at'] === 'number') &&
   ['undefined', 'string'].includes(typeof value['session']);
 
 export function toProgram(value: Json): ToProgram | null {
