@@ -8,9 +8,18 @@ export interface Wanted {
   readonly multiple: boolean;
   readonly suggested: string;
 }
-/** Where the copy is: the folders on the way, and in the last of them the files, each in one of its own, by number. */
+interface Bucket {
+  getDirectory(): Promise<FileSystemDirectoryHandle>;
+  setExpires(when: number): Promise<void>;
+}
+interface Buckets {
+  open(name: string, options?: { expires: number }): Promise<Bucket>;
+  keys(): Promise<string[]>;
+}
+
+/** The storage bucket, the folders on the way, then the files, each in a folder of its own, by number. */
 export interface Copied {
-  readonly path: readonly string[];
+  readonly path: readonly [string, ...string[]];
   readonly names: readonly string[];
 }
 export type Change =
@@ -120,14 +129,20 @@ export function standIn(mark: string) {
     /** Null: nobody chose anything, as with Cancel. */
     async give(id: number, copied: Copied | null): Promise<void> {
       const ask = open.get(id);
-      open.delete(id);
-      if (!copied) return ask?.settle.resolve(null);
-      let folder = await navigator.storage.getDirectory();
-      for (const name of copied.path) folder = await folder.getDirectoryHandle(name);
+      if (!ask) return;
+      if (!copied) {
+        open.delete(id);
+        return ask.settle.resolve(null);
+      }
+      const [box, ...path] = copied.path;
+      const buckets = Reflect.get(navigator, 'storageBuckets') as Buckets;
+      let folder = await (await buckets.open(box)).getDirectory();
+      for (const name of path) folder = await folder.getDirectoryHandle(name);
       const files = await Promise.all(
         copied.names.map(async (name, at) => (await folder.getDirectoryHandle(String(at))).getFileHandle(name)),
       );
-      ask?.settle.resolve({ files, folder, save: files[0] }[ask.kind]);
+      open.delete(id);
+      ask.settle.resolve({ files, folder, save: files[0] }[ask.kind]);
     },
   };
 }
@@ -143,13 +158,17 @@ interface Observer {
 }
 
 /** Runs in our own script world of the page, from the first file that is wanted there. The page cannot see it. */
-export async function copies() {
+export async function copies(key: string) {
   const FileSystemObserver = Reflect.get(globalThis, 'FileSystemObserver') as new (
     see: (seen: readonly Seen[]) => void,
   ) => Observer;
   const box = crypto.randomUUID();
-  const root = await navigator.storage.getDirectory();
-  const inBox = await root.getDirectoryHandle(box, { create: true });
+  const buckets = Reflect.get(navigator, 'storageBuckets') as Buckets;
+  // Chrome can be killed without pagehide. Keep the bucket alive while the document runs, allowing for a background
+  // tab whose timers run only once a minute. Expiration belongs to this bucket, even if the site reuses its name.
+  const expires = () => Date.now() + 3 * 60_000;
+  const bucket = await buckets.open(box, { expires: expires() });
+  const inBox = await bucket.getDirectory();
   let count = 0;
 
   /** By path, so that a file that is saved again and again comes out once for each time that somebody looks. */
@@ -168,12 +187,20 @@ export async function copies() {
   const written = new Map<number, Blob>();
   let listener = 0;
 
+  const keep = setInterval(() => void bucket.setExpires(expires()).catch(() => {}), 60_000);
+  const leaving = (): void => void close();
   const close = async (): Promise<void> => {
+    Reflect.deleteProperty(globalThis, key);
+    removeEventListener('pagehide', leaving);
+    clearInterval(keep);
     observer.disconnect();
-    await root.removeEntry(box, { recursive: true }).catch(() => {});
+    // Listing buckets makes Chrome drop expired ones now.
+    await bucket
+      .setExpires(Date.now())
+      .then(() => buckets.keys())
+      .catch(() => {});
   };
-  // The site keeps its storage, and the copies would stay in it.
-  addEventListener('pagehide', () => void close());
+  addEventListener('pagehide', leaving);
 
   async function put(path: readonly string[], name: string, file?: File): Promise<void> {
     let folder = inBox;

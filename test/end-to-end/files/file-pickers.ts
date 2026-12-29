@@ -5,6 +5,7 @@ import { PATIENCE_MS } from '../../harness/patience.ts';
 import path from 'node:path';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
+import { mine } from '../person/persons-tabs.ts';
 
 /** A folder on the browser's machine, which is this one. */
 function folder(t: Test): string {
@@ -24,7 +25,7 @@ const PICK = page(
    ${button('old', "document.getElementById('a-file').click()")}${button('old-folder', "document.getElementById('a-folder').click()")}
    ${button('open', "const [h] = await showOpenFilePicker(); const f = await h.getFile(); tell('got', f.name + ': ' + await f.text())")}
    ${button('edit', "const [h] = await showOpenFilePicker(); const w = await h.createWritable(); await w.write('changed by the page'); await w.close(); tell('got', await (await h.getFile()).text())")}
-   ${button('save', "const h = await showSaveFilePicker({ suggestedName: 'made.txt' }); const w = await h.createWritable(); await w.write('made by ' + K); await w.close(); tell('got', h.name)")}
+   ${button('save', "const h = await showSaveFilePicker({ suggestedName: 'made.txt' }); await h.getFile(); const w = await h.createWritable(); await w.write('made by ' + K); await h.getFile(); await w.close(); tell('got', h.name)")}
    ${button('stream', "const h = await showSaveFilePicker({ suggestedName: 'stream.txt' }); await new Response('streamed by ' + K).body.pipeTo(await h.createWritable()); tell('got', h.name)")}
    ${button('folder', "const d = await showDirectoryPicker({ mode: 'readwrite' }); const names = []; for await (const [n] of d) names.push(n); const s = await d.getDirectoryHandle('sub'); const w = await (await s.getFileHandle('two.txt')).createWritable(); await w.write('changed two'); await w.close(); const v = await (await d.getFileHandle('new.txt', { create: true })).createWritable(); await v.write('new one'); await v.close(); tell('got', names.sort())")}
    ${button('worker', "const [h] = await showOpenFilePicker(); const code = 'onmessage = async (m) => { const a = await m.data.createWritable(); await a.write(\\'from a worker\\'); await a.close(); postMessage(1) }'; const w = new Worker(window.URL.createObjectURL(new Blob([code]))); w.onmessage = () => tell('got', 'worker done'); w.postMessage(h)")}`,
@@ -89,14 +90,22 @@ export const filePickers = set('file-pickers', {
         },
       ),
     ),
-    ...(['save', 'stream'] as const).map((id) =>
-      check(`a page saves a new file in the newer way (${id}): it comes out as a download`, async (t) => {
-        const r = await t.run(
-          `await page.goto(${js(t.page('/pick'))}); const [d] = await Promise.all([page.waitForEvent('download', { timeout: ${PATIENCE_MS} }), page.click('#${id}')]); return [d.suggestedFilename(), await give(d)]`,
-        );
-        const [out] = r.files;
-        t.is(!!out && readFileSync(out, 'utf8').endsWith(`by ${t.k}`), 'what the page wrote', r.text);
-        t.has(r.rest, /made\.txt|stream\.txt/, 'with the name the page gave');
+    ...['person', 'agent'].map((owner) =>
+      check(`two scripts save on the same page in a tab of the ${owner}`, async (t) => {
+        const { tab } =
+          owner === 'person' ? await mine(t, '/pick') : await t.run(`await page.goto(${js(t.page('/pick'))})`);
+        for (const [id, text, file] of [
+          ['save', 'made', 'made.txt'],
+          ['stream', 'streamed', 'stream.txt'],
+        ] as const) {
+          const r = await t.run(
+            `const [d] = await Promise.all([page.waitForEvent('download', { timeout: ${PATIENCE_MS} }), page.click('#${id}')]); return give(d)`,
+            { tab },
+          );
+          const [out] = r.files;
+          t.is(!!out && readFileSync(out, 'utf8') === `${text} by ${t.k}`, 'what the page wrote', r.text);
+          t.is(path.basename(out ?? '') === file, 'with the name the page gave', r.text);
+        }
       }),
     ),
     check('a folder of the newer kind: new and changed files come out, the folder stays as it was', async (t) => {
