@@ -155,5 +155,9 @@ export const windows: System = {
     });
   },
   watchFront: () =>
-    watcher(POWERSHELL(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', helper('front.windows.ps1')]),
+    watcher(
+      POWERSHELL(),
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', helper('front.windows.ps1')],
+      'windows',
+    ),
 };

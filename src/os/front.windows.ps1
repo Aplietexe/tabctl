@@ -3,11 +3,20 @@
 Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility"
 Add-Type @'
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 public class Front {
+  delegate bool Each(IntPtr window, IntPtr more);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint which);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr behind, int x, int y, int width, int height, uint how);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
@@ -105,10 +114,52 @@ public class Front {
     Look();
   }
 
+  // Chrome can put the new window above the person's without ever taking the keyboard from another app.
+  readonly HashSet<IntPtr> before = new HashSet<IntPtr>();
+  IntPtr other;
+  void Before() {
+    other = GetForegroundWindow();
+    before.Clear();
+    if (other != IntPtr.Zero && App(other) != browser)
+      EnumWindows((window, more) => { before.Add(window); return true; }, IntPtr.Zero);
+    Console.Error.WriteLine("before");
+  }
+
+  void After() {
+    if (before.Count == 0 || other != GetForegroundWindow()) return;
+    IntPtr made = IntPtr.Zero, behind = IntPtr.Zero;
+    uint chrome = 0;
+    EnumWindows((window, more) => {
+      if (!IsWindowVisible(window) || IsIconic(window) || GetWindow(window, 4) != IntPtr.Zero) return true;
+      uint process;
+      GetWindowThreadProcessId(window, out process);
+      if (before.Contains(window)) {
+        if (made != IntPtr.Zero && process == chrome) behind = window;
+      } else if (App(window) == browser) {
+        // Never move an old window by its title. If two arrived together we don't know which is ours.
+        if (made != IntPtr.Zero) { made = IntPtr.Zero; return false; }
+        made = window;
+        chrome = process;
+      }
+      return true;
+    }, IntPtr.Zero);
+    if (made == IntPtr.Zero || behind == IntPtr.Zero) return;
+    var title = new StringBuilder(64);
+    GetWindowText(made, title, title.Capacity);
+    if (title.ToString().StartsWith("Agents' window - ", StringComparison.Ordinal) && other == GetForegroundWindow())
+      // No move, resize, activation or change of owner order.
+      SetWindowPos(made, behind, 0, 0, 0, 0, 0x213);
+  }
+
   public static void Watch() {
     Front front = new Front();
     Thread input = new Thread(() => {
-      while (Console.In.ReadLine() != null) lock (front) front.Unwanted();
+      string line;
+      while ((line = Console.In.ReadLine()) != null) lock (front) {
+        if (line == "before") front.Before();
+        else if (line == "after") front.After();
+        else front.Unwanted();
+      }
       Environment.Exit(0);
     });
     input.Start();

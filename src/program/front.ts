@@ -1,4 +1,4 @@
-// On macOS a window opened by a page can bring Chrome to the front. A helper watches while agents use the browser,
+// On macOS and Windows a window opened by a page can bring Chrome to the front. A helper watches while agents use the browser,
 // so it knows which app to put back in front.
 import type { FrontWatch, System } from '../os/system.ts';
 import type { TabId } from '../shared/names.ts';
@@ -39,8 +39,13 @@ export class Front {
 
   async create(): Promise<TabId> {
     const watching = this.used();
-    // The tab can open a window as soon as the agent has it.
-    const [{ tab }] = await Promise.all([this.#channel.ask('create', {}), watching?.ready]);
-    return tab;
+    const after = watching?.creating && (await watching.creating());
+    try {
+      // The tab can open a window as soon as the agent has it.
+      const [{ tab }] = await Promise.all([this.#channel.ask('create', {}), watching?.ready]);
+      return tab;
+    } finally {
+      after?.();
+    }
   }
 }

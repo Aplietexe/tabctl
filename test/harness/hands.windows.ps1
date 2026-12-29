@@ -23,6 +23,7 @@ public class Hands {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint which);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr behind, int x, int y, int width, int height, uint how);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -111,6 +112,15 @@ public class Hands {
     try { return Process.GetProcessById((int)process).ProcessName; } catch (ArgumentException) { return ""; }
   }
   public static string AppInFront() { return App(GetForegroundWindow()); }
+  public static string ChromeWindows() {
+    var order = new List<string>();
+    EnumWindows((window, more) => {
+      if (IsWindowVisible(window) && GetWindow(window, 4) == IntPtr.Zero && App(window) == "chrome")
+        order.Add(window.ToString());
+      return true;
+    }, IntPtr.Zero);
+    return String.Join(" ", order);
+  }
   public static int Windows() {
     int count = 0;
     EnumWindows((window, more) => { if (IsWindowVisible(window)) count++; return true; }, IntPtr.Zero);
@@ -161,6 +171,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       }
       'front' { $answer = [Hands]::Front() }
       'app' { $answer = [Hands]::AppInFront() }
+      'chrome' { $answer = [Hands]::ChromeWindows() }
       'cover' { [Hands]::Cover() }
       'place' { [Hands]::Place($rest[0], $rest[1], $rest[2], $rest[3], $rest[4]) }
       'lock' { $answer = [Hands]::Lock($rest[0]) }

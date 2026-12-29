@@ -56,6 +56,23 @@ test('where no browser comes to the front nothing is asked', async () => {
   assert.deepEqual(happened, ['create']);
 });
 
+test('Windows sees the old windows before Chrome is asked for the tab, and then the new one', async () => {
+  const { channel, happened, watchFront, sees, answers } = played();
+  const watch = watchFront();
+  const creating = async () => {
+    await watch.ready;
+    happened.push('before');
+    return () => void happened.push('after');
+  };
+  const making = new Front(channel, { watchFront: () => ({ ...watch, creating }) }).create();
+  await answers();
+  assert.deepEqual(happened, ['watch']);
+  sees();
+  await answers();
+  await making;
+  assert.deepEqual(happened, ['watch', 'before', 'create', 'after']);
+});
+
 test('a page of an agent opens a tab by itself', async () => {
   const { channel, happened, watchFront, say, settled } = played();
   const front = new Front(channel, { watchFront });
