@@ -103,7 +103,6 @@ const ACTIVATION_MS = 1_000;
 const REPORT_MS = 16;
 // Under load the X11 request and the browser report can arrive several frames apart.
 const REQUEST_MS = 48;
-const MAX_GUARD_MS = 250;
 const REPLY_MS = 50;
 // The window manager still has to process Chrome's activation after the input reply.
 const SETTLE_MS = 5;
@@ -128,7 +127,7 @@ function person(): void {
 
 function recent(request: Request | undefined, at: number): Request | undefined {
   if (!request) return;
-  const limit = request.sent ? REQUEST_MS : request.acting ? ACTIVATION_MS : REPORT_MS;
+  const limit = request.acting && !request.sent ? ACTIVATION_MS : REQUEST_MS;
   return at - request.at <= limit ? request : undefined;
 }
 function asked(to: bigint, source: bigint, stamp: bigint): void {
@@ -206,7 +205,7 @@ function guard(): number {
   leaving = false;
   interruptedUntil = 0;
   waitingForRaise = false;
-  deadline = performance.now() + MAX_GUARD_MS;
+  deadline = performance.now() + ACTIVATION_MS;
   if (due && current !== other) restore();
   other = current;
   if (!other || other === root) return 0;

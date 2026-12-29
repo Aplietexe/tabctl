@@ -6,7 +6,7 @@ import { find } from '../support/browser.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { SOON_MS } from '../../harness/patience.ts';
 import { page } from '../support/site/kit.ts';
-import { happens, sleep, until } from '../support/wait.ts';
+import { happens, until } from '../support/wait.ts';
 
 /** What its page opens itself, the browser shows as the tab in front. */
 const POPUP = `const [q] = await Promise.all([p.waitForEvent('popup'), p.click('#link')]);
@@ -205,8 +205,7 @@ export const focus = set('focus', {
       try {
         await held.caught;
         await d.xdotool('key', 'alt+space', 'key', 'Escape');
-        const pastFirstGuardMs = 300;
-        await Promise.all([sleep(pastFirstGuardMs), d.xdotool('type', 'abc')]);
+        await d.xdotool('type', '--delay', '100', 'abc');
         const result = await t.run(`await page.click('#count'); return 'clicked'`, { tab: `here/chrome:${mine}` });
         t.has(result.rest, /clicked/, 'the second click was made');
       } finally {
