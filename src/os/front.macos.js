@@ -98,6 +98,9 @@ function run() {
   let retryAt = 0;
 
   const isGone = ({ app }) => app.terminated || app.hidden;
+  const isPressing = () => Number($.NSEvent.pressedMouseButtons) !== 0;
+  /** As this look began. Whoever selects something holds the button for long. */
+  let wasPressing = false;
   const isSame = (one, other) => one.processIdentifier === other.processIdentifier;
   const wasAsked = (app, time) => time - (askedAt.get(app.processIdentifier) ?? 0) < DELAY;
   /** `at`: when the person showed it. Nothing if only the extension says so. */
@@ -180,7 +183,7 @@ function run() {
     if (!retryAt) retryAt = time + AGAIN;
     if (time >= retryAt) {
       // The window list can take long enough for the person to have switched in the meantime.
-      if (!isSame(workspace.frontmostApplication, app) || Number($.NSEvent.pressedMouseButtons) !== 0) return;
+      if (!isSame(workspace.frontmostApplication, app) || (isPressing() && !wasPressing)) return;
       const helper = $.NSApplication.sharedApplication;
       helper.setActivationPolicy(1); // accessory, with no Dock icon
       helper.activateIgnoringOtherApps(true);
@@ -211,6 +214,7 @@ function run() {
   const EACH = 20;
   function look() {
     const time = Date.now();
+    wasPressing = isPressing();
     keys(time);
     const app = workspace.frontmostApplication;
     if (app.processIdentifier === me) return void home.app.activateWithOptions(2);
