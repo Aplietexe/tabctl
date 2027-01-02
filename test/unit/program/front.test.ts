@@ -16,6 +16,7 @@ function played() {
     happened.push('watch');
     return {
       ready: seesAlready.promise,
+      ended: new Promise(() => {}),
       giveBack: () => happened.push('give back'),
       stop: () => happened.push('stop'),
     };
@@ -34,7 +35,7 @@ function played() {
       }
     }
   };
-  return { channel, happened, watchFront, sees: seesAlready.resolve, answers, say, settled, toProgram };
+  return { channel, happened, watchFront, sees: seesAlready.resolve, heard, answers, say, settled, toProgram };
 }
 
 test('in Chrome the tab is made at once, but its page can open nothing before somebody watches', async () => {
@@ -70,6 +71,29 @@ test('a window of agents goes under all others, and the size says which one a pa
     'under "the tabs"',
     `under {"on":"agentsWindow","isPopup":true,"width":400,"height":300}`,
   ]);
+});
+
+test('the extension asks whose a window in front is, and the one that watches answers', async () => {
+  const { channel, happened, watchFront, sees, heard, say, settled } = played();
+  const asked: boolean[] = [];
+  const whose = async (byAgents: boolean) => {
+    asked.push(byAgents);
+    return { is: byAgents ? 'back' : 'person', name: 7 } as const;
+  };
+  new Front(channel, { watchFront: () => ({ ...watchFront(), whose }) }).used();
+  await settled();
+  assert.equal(heard.length, 0, 'before it sees anything nobody asks it');
+  sees();
+  say({ event: 1, is: { on: 'inFront', id: 1, byAgents: true } });
+  say({ event: 2, is: { on: 'inFront', id: 2, byAgents: false } });
+  await settled();
+  const given = heard.map((message) => ('op' in message ? [message.op, message.give] : []));
+  assert.deepEqual(given, [
+    ['watched', { is: true }],
+    ['whose', { id: 1, is: 'back', name: 7 }],
+    ['whose', { id: 2, is: 'person', name: 7 }],
+  ]);
+  assert.deepEqual([asked, happened], [[true, false], ['watch']]);
 });
 
 test('a page of an agent opens a tab by itself', async () => {

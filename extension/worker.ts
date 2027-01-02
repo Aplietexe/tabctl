@@ -95,6 +95,14 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
   attach: debug.attach,
   detach: ({ tab }) => none(debug.detach(tab)),
   sync: async () => null,
+  watched: async ({ is }) => {
+    focus.isWatched(is);
+    return null;
+  },
+  whose: async (answer) => {
+    focus.answered(answer);
+    return null;
+  },
   ready: async ({ tab }) => {
     await fullScreen.settled(tab);
     return none(debug.ready(tab));

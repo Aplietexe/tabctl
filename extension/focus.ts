@@ -1,5 +1,6 @@
 // Chrome can focus the agents' window when it opens, when a page opens a popup, or when a script presses in it.
 // Give the focus back in those cases and leave a deliberate switch alone.
+import type { Ops } from '../src/shared/channel.ts';
 import { isAgents } from './debug.ts';
 import { tell } from './port.ts';
 import { agentsWindow, isOurPage, tabInFront, windowInFront } from './windows.ts';
@@ -17,16 +18,6 @@ const OPENING_MS = 3_000;
 const SOON_MS = 500;
 
 export const isPersonIn = (window: number): boolean => window === persons[0];
-
-/** From one window to the next none has the focus for some ms. */
-const BETWEEN_MS = 50;
-/** Since when no window of the browser has it. */
-let none: number | undefined;
-/**
- * The person is in another app. The system's helper gives that the front back, and a window of the browser that is brought to
- * the front would take it again.
- */
-let isOutside = false;
 
 const pendingTabFocus = new Set<{ readonly window: number }>();
 /** While Chrome is paused, the system can focus a popup before Chrome reports it. */
@@ -56,17 +47,64 @@ export function markAgents(window: number, ms = OPENING_MS): void {
   mayCome(window, ms);
   const hadIt = isPersonIn(window);
   persons = persons.filter((other) => other !== window);
-  if (hadIt) void sendBack();
+  if (hadIt)
+    void asksWhose(window, Date.now(), true).then((isKnown) => {
+      if (!isKnown) void sendBack();
+    });
 }
 
 /** After so many ms each. A system that is busy or refuses it says nothing of that. */
 const AGAIN_MS = [100, 200, 400, 800];
 
+// On Windows and macOS a helper sees the person's own clicks, and the other apps. So it knows where they are, and the browser
+// can only guess. All below about times is for when there is no helper, or when it does not answer.
+
+type Answer = Omit<Ops['whose']['give'], 'id'>;
+let hasHelper = false;
+export const isWatched = (is: boolean): void => void (hasHelper = is);
+const questions = new Map<number, (answer: Answer) => void>();
+let asked = 0;
+export const answered = ({ id, ...answer }: Ops['whose']['give']): void => questions.get(id)?.(answer);
+/** A program that is busy with a script answers later. */
+const ANSWER_MS = 500;
+function ask(byAgents: boolean): Promise<Answer | undefined> {
+  const id = ++asked;
+  const answer = new Promise<Answer | undefined>((done) => {
+    questions.set(id, done);
+    setTimeout(done, ANSWER_MS, undefined);
+  });
+  tell({ on: 'inFront', id, byAgents });
+  return answer.finally(() => questions.delete(id));
+}
+/** What the system calls the windows in which the person was. */
+const names = new Map<number, number>();
+
+/**
+ * This window is in front. Is the person there? If not, they get back what they had. `byAgents`: something of an agent can
+ * have brought it there. False if nobody knows.
+ */
+async function asksWhose(window: number, at: number, byAgents: boolean, again = 0): Promise<boolean> {
+  const answer = hasHelper ? await ask(byAgents) : undefined;
+  if (!answer) return false;
+  const isStill = (await windowInFront().catch(() => undefined)) === window;
+  if (answer.is === 'person' && isStill) {
+    names.set(answer.name, window);
+    isIn(window, at);
+  }
+  if (answer.is !== 'back') return true;
+  const theirs = names.get(answer.name) ?? persons[0];
+  if (theirs !== undefined) await chrome.windows.update(theirs, { focused: true }).catch(() => {});
+  const ms = AGAIN_MS[again];
+  if (ms === undefined) return true;
+  await new Promise((next) => setTimeout(next, ms));
+  if ((await windowInFront().catch(() => undefined)) === window) await asksWhose(window, at, byAgents, again + 1);
+  return true;
+}
+
 /** Until when the focus that comes to the window the person was in last is our doing: they can be in another app. */
 let returning = 0;
 function giveBack(): void {
   const [window] = persons;
-  if (isOutside) return;
   if (window === undefined) return void findPerson();
   returning = Date.now() + 600;
   mayCome(window, 600);
@@ -146,20 +184,22 @@ const whenFocused: ((window: number, at: number) => void)[] = [];
 export const onFocus = (listener: (window: number, at: number) => void): void => void whenFocused.push(listener);
 
 async function hasFocus(window: number, at: number): Promise<void> {
-  if (window === NONE) return void (none ??= at);
-  if (none !== undefined && at - none > BETWEEN_MS) isOutside = true;
-  none = undefined;
+  if (window === NONE) return;
+  const byAgents = agents.has(window) || cameByPress(window);
   // At once if possible. A listener that comes after this one would ask the browser something first.
   if (looking) await looking;
+  if (await asksWhose(window, at, byAgents)) return;
   const ours = isOurDoing(window) || consumeTabFocus(window) || cameByPress(window);
   if (isPersonIn(window)) returning = 0;
   else if (ours) return void sendBack(window);
-  else {
+  if (!ours) isIn(window, at);
+}
+/** The person came to this window, or is still there. */
+function isIn(window: number, at: number): void {
+  if (!isPersonIn(window)) {
     persons = [window, ...persons.filter((other) => other !== window)];
     since = at;
   }
-  if (ours) return;
-  isOutside = false;
   tell({ on: 'front' });
 }
 
@@ -191,6 +231,7 @@ export function listen(): void {
   chrome.windows.onRemoved.addListener((window) => {
     for (const known of [agents, comes, empty]) known.delete(window);
     persons = persons.filter((other) => other !== window);
+    for (const [name, its] of names) if (its === window) names.delete(name);
   });
   chrome.windows.onCreated.addListener(({ id }) => {
     if (id !== undefined) empty.add(id);

@@ -39,6 +39,7 @@ const EVENTS: { readonly [K in BrowserEvent['on']]: Readonly<Record<string, Kind
   asksPassword: { tab: 'number', url: 'string', proxy: 'string?' },
   came: { tab: 'number', method: 'string', url: 'string' },
   front: {},
+  inFront: { id: 'number', byAgents: 'boolean' },
   agentsWindow: { isPopup: 'boolean', width: 'number', height: 'number' },
   download: { item: 'object', created: 'boolean' },
 };
@@ -100,6 +101,8 @@ export const RESULTS: { readonly [O in Op]: (value: Json) => Ops[O]['get'] } = {
   close: nothing,
   detach: nothing,
   ready: nothing,
+  watched: nothing,
+  whose: nothing,
   sync: nothing,
   reload: nothing,
 };

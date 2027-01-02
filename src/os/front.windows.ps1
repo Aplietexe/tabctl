@@ -1,4 +1,4 @@
-# Gives the previous window the front back when Chrome came by itself. Ends with its input.
+# Knows where the person is, and gives them the front back when Chrome came by itself. Ends with its input.
 # Named, because PowerShell can take long to find it (`load` in windows.ts).
 Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility"
 Add-Type @'
@@ -11,116 +11,144 @@ using System.Threading;
 
 public class Front {
   delegate bool Each(IntPtr window, IntPtr more);
+  [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
+  [StructLayout(LayoutKind.Sequential)] struct Message { public IntPtr window; public uint what; public IntPtr one, two; public uint time; public Point at; }
+  [StructLayout(LayoutKind.Sequential)] struct Device { public ushort page, usage; public uint how; public IntPtr to; }
   [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
-  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
-  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint which);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int size);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect at);
   [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr how);
-  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint which);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr behind, int x, int y, int width, int height, uint how);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
-  [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out Point at);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point at);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateWindowEx(uint extra, string kind, string name, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr app, IntPtr more);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterRawInputDevices(Device[] devices, uint count, uint size);
+  [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr input, uint what, byte[] data, ref uint size, uint header);
+  [DllImport("user32.dll")] static extern bool PeekMessage(out Message message, IntPtr window, uint from, uint to, uint how);
+  [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref Message message);
+  [DllImport("user32.dll")] static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr handles, uint ms, uint wake, uint how);
 
   const string browser = "chrome";
   /** What Windows calls these. */
-  const uint NEXT = 2, OWNER = 4;
-  static readonly IntPtr BOTTOM = new IntPtr(1);
-  readonly Stopwatch clock = Stopwatch.StartNew();
-  /** The window that the person was in before the browser's, and the one that is in front now. */
-  IntPtr had = IntPtr.Zero, now = IntPtr.Zero;
-  bool isInFront, held, switching;
-  /** The person went to the browser themselves, or was in it from the start. */
-  bool wanted;
-  long came, unwantedUntil, goes = -SOON;
-  /** The browser's window that the person clicked last, and when we gave the front back. */
-  IntPtr goal = IntPtr.Zero;
-  long gave = -LATE;
-  /** So long after a click or a key the window that the person wants can take to come. */
-  const long SOON = 1000;
-  /** So long after we gave the front back Windows can still do it. */
-  const long LATE = 1000;
+  const uint NEXT = 2, OWNER = 4, ROOT_OWNER = 3, INPUT = 0xFF;
+  const int MENU = 0x12, TAB = 9, ESCAPE = 0x1B, LEFT_WIN = 0x5B, RIGHT_WIN = 0x5C;
+  static readonly IntPtr NONE = IntPtr.Zero, BOTTOM = new IntPtr(1);
+  /** The taskbar, the list of windows, the start menu, messages. What is picked there comes to the front after that. */
+  static readonly HashSet<string> SHELL = new HashSet<string> {
+    "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow", "TaskListThumbnailWnd", "MultitaskingViewFrame",
+    "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland", "Windows.UI.Core.CoreWindow", "ForegroundStaging" };
 
-  Front() {
-    Look();
-    wanted = isInFront;
-    // the first call of it is slow
-    SetForegroundWindow(now);
-    EachOfBrowser((window) => known.Add(window));
-  }
+  readonly Stopwatch clock = Stopwatch.StartNew();
+  long Time { get { return clock.ElapsedMilliseconds; } }
+
+  /** The window in front, and the one where the person is: they clicked there, or picked it, or nobody else brought it. */
+  IntPtr now, home;
+  /** Where they were, as long as only the extension has said that they are in `home`. It can find out that an agent was it. */
+  IntPtr before;
+  /** When they clicked in a window. */
+  long clicked = -SOON;
+  /** When they picked something in the shell, or let go of the keys for that. The next window that comes is the one. */
+  long picked = -SOON;
+  bool switching;
+  /** What a click leads to can take so long to come. */
+  const long SOON = 1000;
+  /** A page of an agent is about to open something. Until then whatever comes from the browser by itself goes back at once. */
+  long unwantedUntil;
+  /** This one came to the front because of an agent. Since when, and when we last gave the front back. */
+  IntPtr claimed;
+  long claimedAt, gave = -AGAIN;
+  /** Windows can refuse, or be at something else. */
+  const long AGAIN = 50, TRIES = 3000;
 
   static string App(IntPtr window) {
     uint process;
     GetWindowThreadProcessId(window, out process);
     try { return Process.GetProcessById((int)process).ProcessName; }
     catch (ArgumentException) { return ""; }
+    catch (InvalidOperationException) { return ""; }
   }
-
+  static bool IsBrowser(IntPtr window) { return window != NONE && App(window) == browser; }
+  static bool IsShell(IntPtr window) {
+    var kind = new StringBuilder(64);
+    GetClassName(window, kind, kind.Capacity);
+    return SHELL.Contains(kind.ToString());
+  }
+  static bool IsOpen(IntPtr window) { return IsWindow(window) && IsWindowVisible(window) && !IsIconic(window); }
   static bool IsDown(int key) { return GetAsyncKeyState(key) < 0; }
 
-  /**
-   * The person is on the way to another window: with the Windows key, with Alt and Tab for as long as they hold Alt, or with a
-   * click anywhere but in the one they are in. Alt alone also writes signs such as @ on many keyboards. The window they go
-   * to can be the browser's when it is in front by itself. Only where the button goes down counts: whoever holds it to
-   * select something stays where they are. People hold it for 60 ms and longer. That it was down between two looks is not to
-   * be learned: Windows did not say so.
-   */
-  bool Goes() {
-    bool was = held;
-    held = IsDown(1);
-    switching = IsDown(0x12) && (switching || IsDown(9) || IsDown(0x1B));
-    if (switching || IsDown(0x5B) || IsDown(0x5C)) {
-      goal = IntPtr.Zero;
-      return true;
-    }
+  void IsIn(IntPtr window, bool isSure) {
+    if (window == home && !isSure) return;
+    before = isSure ? NONE : home;
+    home = window;
+    picked = -SOON;
+  }
+
+  /** Where the button goes down counts: whoever holds it to select something stays where they are. */
+  void Clicked() {
     Point at;
-    if (!held || was || !GetCursorPos(out at)) return false;
-    IntPtr clicked = GetAncestor(WindowFromPoint(at), 2);
-    goal = App(clicked) == browser ? clicked : IntPtr.Zero;
-    return clicked != had;
+    if (!GetCursorPos(out at)) return;
+    IntPtr window = GetAncestor(WindowFromPoint(at), ROOT_OWNER);
+    if (window == NONE) return;
+    if (IsShell(window)) { picked = Time; return; }
+    clicked = Time;
+    IsIn(window, true);
+  }
+  /** Alt with Tab, or the Windows key. Alt alone also writes signs such as @ on many keyboards. */
+  void Keys() {
+    bool was = switching;
+    bool isAlt = IsDown(MENU);
+    switching = isAlt && (switching || IsDown(TAB) || IsDown(ESCAPE));
+    if (was && !switching || IsDown(LEFT_WIN) || IsDown(RIGHT_WIN)) picked = Time;
   }
 
   void Look() {
+    Keys();
     IntPtr window = GetForegroundWindow();
     // between two windows there is none for a moment
-    if (window == IntPtr.Zero) return;
-    long time = clock.ElapsedMilliseconds;
-    bool was = isInFront;
-    if (Goes()) goes = time;
-    if (window != now) {
-      string app = App(now = window);
-      isInFront = app == browser;
-      // We gave it back right before they clicked in the browser, and that comes only now.
-      bool isLate = window == had && goal != IntPtr.Zero && gave <= goes && time - gave < LATE;
-      if (isLate) SetForegroundWindow(goal);
-      // There they are. On the way are the taskbar and the list of windows, which are Explorer's.
-      if (!isInFront && !isLate && app != "explorer") goes = -SOON;
+    if (window != NONE && window != now) {
+      now = window;
+      bool isPicked = !switching && Time - picked < SOON;
+      if (window != home && !IsShell(window)) {
+        // Of a window of another app it is not for us to say who brought it. And when theirs goes, Windows picks the next one.
+        if (!IsBrowser(window) || isPicked || !IsOpen(home)) IsIn(window, true);
+        // A link that they clicked in another app comes to the browser too. The extension knows which it is.
+        else if (Time < unwantedUntil && !IsBrowser(home) && Time - clicked > SOON) Claim();
+      }
     }
-    if (isInFront && !was) came = time;
-    wanted = isInFront && (wanted || time - goes < SOON);
-    if (!isInFront) had = window;
-    // It can come several times in a row: our extension puts the person's window back over the agents'.
-    if (was && !isInFront && time < unwantedUntil) unwantedUntil = Math.Max(unwantedUntil, time + 600);
-    if (isInFront && !wanted && had != IntPtr.Zero && time < unwantedUntil) {
-      gave = time;
-      SetForegroundWindow(had);
-    }
+    if (claimed != NONE && now == claimed && now != home && Time - claimedAt < TRIES && Time - gave > AGAIN) GiveBack();
+  }
+  void Claim() {
+    claimed = now;
+    claimedAt = Time;
+    GiveBack();
+  }
+  bool GiveBack() {
+    gave = Time;
+    return SetForegroundWindow(home);
   }
 
-  void Unwanted() {
-    // the person is in the browser
-    if (wanted || isInFront && clock.ElapsedMilliseconds - came > 1000) return;
-    unwantedUntil = clock.ElapsedMilliseconds + 3000;
+  string Whose(bool byAgents) {
     Look();
+    if (!IsBrowser(now)) return "away " + now;
+    // It came by itself after all.
+    if (byAgents && now == home && before != NONE && IsOpen(before)) IsIn(before, true);
+    if (!byAgents && now != home && !agents.Contains(now)) IsIn(now, false);
+    if (now == home) return "person " + now;
+    Claim();
+    // If Windows lets us not, the browser can still do it with its own.
+    return (IsBrowser(home) && GetForegroundWindow() != home ? "back " : "away ") + home;
   }
 
   /**
@@ -128,11 +156,15 @@ public class Front {
    * way back to them.
    */
   readonly HashSet<IntPtr> agents = new HashSet<IntPtr>();
-  /** Those of the browser that were there when agents got their last one. */
+  /** Those of the browser that were there when a page of an agent opened its last one. */
   readonly HashSet<IntPtr> known = new HashSet<IntPtr>();
 
-  static bool IsMain(IntPtr window) {
-    return IsWindowVisible(window) && !IsIconic(window) && GetWindow(window, OWNER) == IntPtr.Zero;
+  static bool IsMain(IntPtr window) { return IsOpen(window) && GetWindow(window, OWNER) == NONE; }
+  static void EachOfBrowser(Action<IntPtr> does) {
+    EnumWindows((window, more) => {
+      if (IsMain(window) && IsBrowser(window)) does(window);
+      return true;
+    }, NONE);
   }
   static string Title(IntPtr window) {
     var title = new StringBuilder(64);
@@ -147,10 +179,8 @@ public class Front {
     return Math.Abs((at.right - at.left) / scale - width) <= 2 && Math.Abs((at.bottom - at.top) / scale - height) <= 2;
   }
 
-  /** The window of the agents' tabs is known by its title. Another one that a page opened is new, and has this size. */
+  /** The window for the tabs of agents is known by its title. Another one that a page opened is new, and has this size. */
   void Under(int width, int height) {
-    // Else Windows gives sizes in points to some programs and not to others.
-    SetThreadDpiAwarenessContext(new IntPtr(-4));
     var fresh = new List<IntPtr>();
     EachOfBrowser((window) => {
       if (Title(window).StartsWith("Agents' window - ", StringComparison.Ordinal)) agents.Add(window);
@@ -160,46 +190,75 @@ public class Front {
     if (fresh.Count == 1) agents.Add(fresh[0]);
     Sink();
   }
-  static void EachOfBrowser(Action<IntPtr> does) {
-    EnumWindows((window, more) => {
-      if (IsMain(window) && App(window) == browser) does(window);
-      return true;
-    }, IntPtr.Zero);
-  }
-  long sank = -AGAIN;
+  long sank = -PAUSE;
   /** Another program can want to be the lowest too. */
-  const long AGAIN = 100;
+  const long PAUSE = 100;
   void Sink() {
-    if (agents.Count == 0 || clock.ElapsedMilliseconds - sank < AGAIN) return;
+    if (agents.Count == 0 || Time - sank < PAUSE) return;
     agents.RemoveWhere((window) => !IsWindow(window));
     foreach (IntPtr window in agents) {
       if (window == GetForegroundWindow() || IsIconic(window)) continue;
-      for (IntPtr under = GetWindow(window, NEXT); under != IntPtr.Zero; under = GetWindow(under, NEXT)) {
+      for (IntPtr under = GetWindow(window, NEXT); under != NONE; under = GetWindow(under, NEXT)) {
         if (!IsMain(under) || agents.Contains(under) || Title(under) == "" || Title(under) == "Program Manager") continue;
         // No move, resize, activation or change of owner order.
         SetWindowPos(window, BOTTOM, 0, 0, 0, 0, 0x213);
-        sank = clock.ElapsedMilliseconds;
+        sank = Time;
         break;
       }
     }
   }
 
+  void Hear(string line) {
+    string[] words = line.Split(' ');
+    if (words[0] == "whose") Console.Error.WriteLine(Whose(words.Length > 1));
+    else if (words[0] == "under") Under(Int32.Parse(words[1]), Int32.Parse(words[2]));
+    else unwantedUntil = Time + 3000;
+  }
+
+  /** Windows tells us of each time that a button of the mouse goes down. It says nothing of keys. */
+  static void HearMouse() {
+    IntPtr to = CreateWindowEx(0, "Static", "", 0, 0, 0, 0, 0, new IntPtr(-3), NONE, NONE, NONE);
+    var mouse = new[] { new Device { page = 1, usage = 2, how = 0x100, to = to } };
+    RegisterRawInputDevices(mouse, 1, (uint)Marshal.SizeOf(typeof(Device)));
+  }
+  static readonly uint HEADER = (uint)(8 + 2 * IntPtr.Size);
+  static readonly byte[] data = new byte[256];
+  /** Any button. A click that only moves the pointer is none. */
+  static bool IsPress(IntPtr input) {
+    uint size = (uint)data.Length;
+    if (GetRawInputData(input, 0x10000003, data, ref size, HEADER) == UInt32.MaxValue) return false;
+    return (BitConverter.ToUInt16(data, (int)HEADER + 4) & 0x15) != 0;
+  }
+
   public static void Watch() {
-    Front front = new Front();
+    // Else Windows gives places and sizes in points to some programs and not to others.
+    SetThreadDpiAwarenessContext(new IntPtr(-4));
+    HearMouse();
+    var front = new Front();
+    front.now = front.home = GetForegroundWindow();
+    EachOfBrowser((window) => front.known.Add(window));
+    // the first call of it is slow
+    SetForegroundWindow(front.now);
     Thread input = new Thread(() => {
+      SetThreadDpiAwarenessContext(new IntPtr(-4));
       string line;
-      while ((line = Console.In.ReadLine()) != null) lock (front) {
-        string[] words = line.Split(' ');
-        if (words[0] == "under") front.Under(Int32.Parse(words[1]), Int32.Parse(words[2]));
-        else front.Unwanted();
-      }
+      while ((line = Console.In.ReadLine()) != null) lock (front) front.Hear(line);
       Environment.Exit(0);
     });
     input.Start();
     Console.Error.WriteLine("ready");
     // It has next to nothing to do, but must not be late.
     Thread.CurrentThread.Priority = ThreadPriority.Highest;
-    for (;; Thread.Sleep(15)) lock (front) { front.Look(); front.Sink(); }
+    for (;; MsgWaitForMultipleObjectsEx(0, NONE, 15, 0x4FF, 4)) lock (front) {
+      Message message;
+      // A click comes before what it leads to.
+      while (PeekMessage(out message, NONE, 0, 0, 1)) {
+        if (message.what == INPUT && IsPress(message.one)) front.Clicked();
+        DispatchMessage(ref message);
+      }
+      front.Look();
+      front.Sink();
+    }
   }
 }
 '@

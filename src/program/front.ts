@@ -1,5 +1,5 @@
-// A window opened by a page can bring Chrome to the front. A helper watches while agents use the browser,
-// so it knows which app to put back in front.
+// A window opened by a page can bring Chrome to the front. A helper watches while agents use the browser. It sees the
+// person's own clicks and the other apps, so it knows where they are, and the extension asks it.
 import type { FrontWatch, System } from '../os/system.ts';
 import type { TabId } from '../shared/names.ts';
 import type { Channel } from './channel.ts';
@@ -18,6 +18,7 @@ export class Front {
     channel.onEvent((event) => {
       // Only of pages that agents use. By now the browser may be in front already.
       if (event.on === 'popup') this.used()?.giveBack();
+      if (event.on === 'inFront') void this.#answers(event);
       if (event.on === 'agentsWindow') this.used()?.putsUnder?.(event.isPopup ? event : undefined);
     });
     void channel.closed.then(() => this.#stop());
@@ -29,7 +30,20 @@ export class Front {
     clearTimeout(this.#rest);
     this.#rest = setTimeout(() => this.#stop(), REST_MS);
     this.#rest.unref();
-    return (this.#watching ??= this.#watch());
+    return (this.#watching ??= this.#starts(this.#watch()));
+  }
+
+  #starts(watching: FrontWatch): FrontWatch {
+    const tells = (is: boolean) => this.#channel.ask('watched', { is }).catch(() => {});
+    if (watching.whose) {
+      void watching.ready.then(() => tells(true));
+      void watching.ended.then(() => tells(false));
+    }
+    return watching;
+  }
+  async #answers({ id, byAgents }: { readonly id: number; readonly byAgents: boolean }): Promise<void> {
+    const answer = await this.#watching?.whose?.(byAgents);
+    if (answer) await this.#channel.ask('whose', { id, ...answer }).catch(() => {});
   }
 
   #stop(): void {

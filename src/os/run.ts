@@ -37,25 +37,43 @@ export const helper = (name: string): string => fileURLToPath(new URL(name, impo
 /** On a Windows inside a VM it takes a second to start. */
 const READY_MS = 15_000;
 
+type Whose = Awaited<ReturnType<NonNullable<FrontWatch['whose']>>>;
 export function watcher(program: string, args: readonly string[], order?: 'windows'): FrontWatch {
   const child = spawn(program, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
-  // Without it, the front is not given back. That is no reason to stop.
-  child.on('error', () => {});
-  child.stdin.on('error', () => {});
   child.unref();
-  const { promise: ready, resolve } = Promise.withResolvers<void>();
-  setTimeout(resolve, READY_MS).unref();
+  const [ready, ended] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  setTimeout(ready.resolve, READY_MS).unref();
+  /** It answers one after the other. */
+  const questions: ((answer: Whose) => void)[] = [];
   createInterface({ input: child.stderr }).on('line', (line) => {
-    if (line === 'ready') resolve();
+    if (line === 'ready') ready.resolve();
+    const [, is, name] = /^(person|back|away) (\d+)$/.exec(line) ?? [];
+    if (is) questions.shift()?.({ is: is as 'person' | 'back' | 'away', name: Number(name) });
   });
-  child.once('error', () => resolve());
-  child.once('close', () => resolve());
+  // Without it, the front is not given back. That is no reason to stop.
+  const ends = (): void => {
+    ready.resolve();
+    ended.resolve();
+    for (const answers of questions.splice(0)) answers(undefined);
+  };
+  child.on('error', ends);
+  child.stdin.on('error', ends);
+  child.once('close', ends);
+  const says = (line: string): void => void child.stdin.write(`${line}\n`);
   return {
-    ready,
+    ready: ready.promise,
+    ended: ended.promise,
+    whose: (byAgents) => {
+      if (!child.stdin.writable) return Promise.resolve(undefined);
+      return new Promise((answers) => {
+        questions.push(answers);
+        says(byAgents ? 'whose agents' : 'whose');
+      });
+    },
     ...(order === 'windows' && {
-      putsUnder: ({ width, height } = { width: 0, height: 0 }) => void child.stdin.write(`under ${width} ${height}\n`),
+      putsUnder: ({ width, height } = { width: 0, height: 0 }) => says(`under ${width} ${height}`),
     }),
-    giveBack: () => void child.stdin.write('back\n'),
+    giveBack: () => says('back'),
     stop: () => void child.stdin.end(),
   };
 }

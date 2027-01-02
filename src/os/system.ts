@@ -1,4 +1,5 @@
 // What differs between Linux, Windows and macOS. One file for each.
+import type { Where } from '../shared/channel.ts';
 import { linux } from './linux.ts';
 import { macos } from './macos.ts';
 import { windows } from './windows.ts';
@@ -29,6 +30,13 @@ export interface Process {
 export interface FrontWatch {
   /** Before that it sees nothing. Never late by more than 15 s, whatever happens to it. */
   readonly ready: Promise<void>;
+  /** It was stopped, or something happened to it. */
+  readonly ended: Promise<void>;
+  /**
+   * A window of the browser is in front. Is the person there? If not, and they are in another app, that gets the front back.
+   * `byAgents`: something of an agent can have brought the window there. `name`: what the system calls the window in question.
+   */
+  whose?(byAgents: boolean): Promise<{ readonly is: Where; readonly name: number } | undefined>;
   /**
    * The window for the tabs of agents has opened or came up, or one of this size that a page of theirs opened. From then on it
    * lies under all others, unless it is in front.
