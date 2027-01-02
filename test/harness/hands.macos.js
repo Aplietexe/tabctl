@@ -46,11 +46,13 @@ const CODES = Object.fromEntries(
     Backspace: 51,
     Escape: 53,
     Shift: 56,
+    Command: 55,
     F9: 101,
     '!': 18,
   }),
 );
 const SHIFT = 0x20000;
+const COMMAND = 0x100000;
 const HID = 0;
 const pause = (ms) => $.NSThread.sleepForTimeInterval(ms / 1000);
 /** With the keys that are held. Else macOS takes them from what it knows by now, and Shift can still be among them. */
@@ -118,6 +120,13 @@ const does = {
       if (Number(ms)) pause(Number(ms));
     }
   },
+  switches() {
+    post($.CGEventCreateKeyboardEvent(null, CODES.Command, true), COMMAND);
+    post($.CGEventCreateKeyboardEvent(null, CODES.Tab, true), COMMAND);
+    post($.CGEventCreateKeyboardEvent(null, CODES.Tab, false), COMMAND);
+    pause(80);
+    post($.CGEventCreateKeyboardEvent(null, CODES.Command, false));
+  },
   front() {
     // Asked once: it can be another one a moment later.
     const app = inFront();
@@ -140,6 +149,16 @@ const does = {
 const output = $.NSFileHandle.fileHandleWithStandardOutput;
 function sayLine(text) {
   output.writeData($(`${text}\n`).dataUsingEncoding($.NSUTF8StringEncoding));
+}
+
+/** Says each time that another window comes to the front, until it is ended. */
+function follow() {
+  let before;
+  for (;;) {
+    const now = does.front();
+    if (now !== before) sayLine(JSON.stringify({ at: Date.now(), window: now }));
+    before = now;
+  }
 }
 
 /** Says each time that another app comes to the front, until it is ended. */
@@ -169,6 +188,10 @@ function run() {
         if (what === 'watch') {
           sayLine('ok');
           watch();
+        }
+        if (what === 'follow') {
+          sayLine('ok');
+          follow();
         }
         sayLine(does[what](...args) ?? 'ok');
       } catch (error) {

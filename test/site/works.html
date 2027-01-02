@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Works</title>
+<script src="say.js"></script>
+<button id="count">0</button>
+<button id="tab">Tab</button>
+<button id="later">Later</button>
+<button id="window">Window</button>
+<button id="again">Again</button>
+<script>
+  // A page of an agent, and what it opens: this one again. The place of a small window is in the address.
+  const at = (id) => document.getElementById(id);
+  const open = (more) => (last = window.open(location.href, '', more));
+  let last;
+  at('count').onclick = () => (at('count').textContent = Number(at('count').textContent) + 1);
+  at('tab').onclick = () => open('');
+  at('later').onclick = () => setTimeout(() => open(''), 80);
+  at('window').onclick = () => open(new URLSearchParams(location.search).get('place'));
+  at('again').onclick = () => setTimeout(() => last?.focus(), 80);
+  addEventListener('keydown', ({ key }) => say('key', key));
+  say('ready');
+</script>

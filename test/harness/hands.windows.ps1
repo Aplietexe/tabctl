@@ -82,6 +82,14 @@ public class Hands {
     if (shift) SendKey(0xA0, false);
   }
 
+  public static void Switch() {
+    SendKey(0x12, true);
+    SendKey(9, true);
+    SendKey(9, false);
+    Thread.Sleep(80);
+    SendKey(0x12, false);
+  }
+
   public static string Front() { return GetForegroundWindow().ToString(); }
   public static void Cover() {
     IntPtr window = GetForegroundWindow();
@@ -137,6 +145,19 @@ public class Hands {
     return before;
   }
 
+  /** Says each time that another window comes to the front, until it is ended. By the clock that Node has too. */
+  public static void Follow() {
+    string before = null;
+    for (;; Thread.Sleep(1)) {
+      string now = Front();
+      // between two windows there is none for a moment
+      if (now == "0" || now == before) continue;
+      long at = (DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / TimeSpan.TicksPerMillisecond;
+      Console.Out.WriteLine("{\"at\":" + at + ",\"window\":\"" + (before = now) + "\"}");
+      Console.Out.Flush();
+    }
+  }
+
   /** Says each time that another app comes to the front, until it is ended. */
   public static void Watch() {
     Stopwatch clock = Stopwatch.StartNew();
@@ -169,6 +190,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         $ms, $keys = $rest
         foreach ($key in $keys) { [Hands]::Press($key); if ([int]$ms) { [Threading.Thread]::Sleep([int]$ms) } }
       }
+      'switches' { [Hands]::Switch() }
       'front' { $answer = [Hands]::Front() }
       'app' { $answer = [Hands]::AppInFront() }
       'chrome' { $answer = [Hands]::ChromeWindows() }
@@ -177,6 +199,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'lock' { $answer = [Hands]::Lock($rest[0]) }
       'windows' { $answer = [Hands]::Windows() }
       'watch' { [Console]::Out.WriteLine('ok'); [Hands]::Watch() }
+      'follow' { [Console]::Out.WriteLine('ok'); [Hands]::Follow() }
       default { $answer = "failed: it does not know $what" }
     }
   } catch { $answer = "failed: $($_.Exception.Message -replace '\s+', ' ')" }

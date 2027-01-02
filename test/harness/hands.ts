@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { until } from './outside.ts';
 import { note } from './record.ts';
+import type { Front } from './whereabouts.ts';
 
 export interface Hands {
   /** In points of the screen, which pages count in too. */
@@ -18,8 +19,12 @@ export interface Hands {
   press(...keys: readonly string[]): Promise<void>;
   /** 40 keys a second. */
   type(text: string): Promise<void>;
+  /** To the one before, with Alt and Tab, or Command and Tab. */
+  switches(): Promise<void>;
   /** The window that has the keyboard. On macOS it can be behind that of another app. */
   front(): Promise<string>;
+  /** Writes down each window that comes to the front, as `front` says it, and when, until it is stopped. */
+  follow(): Promise<{ readonly fronts: readonly Front[]; stop(): void }>;
   /** The window in front fills the screen and stays above all others, whatever opens. */
   cover(): Promise<void>;
   /**
@@ -86,7 +91,9 @@ export function handsOnLinux(env: Readonly<Record<string, string>>): Hands {
     },
     windows: async () =>
       (await run('xwininfo', '-root', '-tree')).split('\n').filter((line) => /^\s+0x/.test(line)).length,
+    switches: () => x('keydown', 'alt', 'key', 'Tab', 'keyup', 'alt'),
     appsInFront: () => Promise.reject(Error('Every browser has a screen of its own here, with no other app.')),
+    follow: () => Promise.reject(Error('Here nobody asks for it.')),
   };
 }
 
@@ -146,7 +153,18 @@ export function handsOfHelper(): { readonly hands: Hands; stop(): void } {
       wheel: (way) => does('wheel', way),
       press: (...keys) => does('keys', 0, ...keys.map(key)),
       type: (text) => does('keys', KEY_MS, ...Array.from(text, key)),
+      switches: () => does('switches'),
       front: () => helper.ask('front'),
+      async follow() {
+        const watcher = new Helper();
+        await watcher.ask('follow');
+        return {
+          get fronts() {
+            return watcher.more.map((line) => JSON.parse(line) as Front);
+          },
+          stop: watcher.stop,
+        };
+      },
       cover: () => does('cover'),
       windows: async () => Number(await helper.ask('windows')),
       async appsInFront(work) {
@@ -184,9 +202,14 @@ export async function comesToFront(start: () => Promise<void>): Promise<void> {
   }
 }
 
-/** Puts an app of the person in front of the browser. `place`: that of its window, and its size. */
-export async function openAnotherApp(): Promise<{
-  place(): Promise<readonly [number, number, number, number]>;
+/** From the left, from the top, how wide, how high. */
+type Place = readonly [number, number, number, number];
+/**
+ * Puts an app of the person in front of the browser. `place`: that of its window, and its size. macOS lets nobody choose
+ * it.
+ */
+export async function openAnotherApp(place: Place = [200, 50, 700, 500]): Promise<{
+  place(): Promise<Place>;
   /** On Windows, Chrome's windows from front to back, without giving any of them the keyboard. */
   readonly chromeWindows?: () => Promise<readonly string[]>;
   close(): Promise<void>;
@@ -209,7 +232,6 @@ export async function openAnotherApp(): Promise<{
   const before = await helper.ask('lock', 0);
   const app = spawn('notepad.exe', { stdio: 'ignore' });
   await new Promise((done, fail) => app.once('spawn', () => done(null)).once('error', fail));
-  const place = [200, 50, 700, 500] as const;
   await helper.ask('place', app.pid ?? 0, ...place);
   return {
     place: async () => place,
