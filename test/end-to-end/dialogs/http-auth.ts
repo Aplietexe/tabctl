@@ -265,6 +265,33 @@ export const httpAuth = set('http-auth', {
       { alone: true },
     ),
     check(
+      'after a restart the browser loads a tab before any script does: it does not wait for ever',
+      async (t) => {
+        const password = t.vault.fresh('a password that the browser forgets while it is closed');
+        right.set(t.k, password);
+        const url = t.page('/private');
+        const left = await t.run(
+          `await page.goto(${js(withLogin(url, password))}); await page.goto(${js(url)}); return page.innerText('h1')`,
+        );
+        t.has(left.rest, /Welcome in/, 'inside');
+        await t.bench.browser.end();
+        const asked = t.site.hits.length;
+        await t.bench.startBrowser();
+        const isAsked = (): boolean => t.site.hits.slice(asked).some(({ k, path }) => k === t.k && path === '/private');
+        await until('the browser to load it by itself', isAsked);
+        const agent = await t.agent();
+        const code = `return page.innerText('body')`;
+        const first = await agent.ask({ code, tab: left.tab });
+        const now = [...first.told.matchAll(/here\/chrome:\d+/g)]
+          .map(([name]) => name)
+          .find((name) => name !== left.tab);
+        const then = await agent.ask({ code, tab: now ?? left.tab });
+        t.has(then.rest, /Who are you\?/, 'what the server says is there to read');
+        t.is(count(`${first.told}\n${then.told}`, ASKS) === 1, 'the agent is told, once', [first.told, then.told]);
+      },
+      { alone: true, within: 90_000 },
+    ),
+    check(
       'after a restart of the browser a tab asks again, and the agent is told',
       async (t) => {
         const password = t.vault.fresh('a password that the browser forgets');
