@@ -9,8 +9,11 @@ import { LIMIT, oneWorld } from './start.ts';
 const skip = process.platform === 'linux' && 'No desktop of Linux tells every program which app is in front.';
 const here = skip ? undefined : oneWorld('observe.html?page=hand');
 
-/** So long the browser may be over the app of the person each time. A Windows inside a VM is several times slower. */
-const SHORT_MS = process.platform === 'win32' ? 1_500 : 500;
+/**
+ * So long the browser may be over the app of the person each time. A Windows inside a VM is several times slower. The Macs of
+ * GitHub differ: the same code took no more than 461 ms on one, and 805 ms on another.
+ */
+const SHORT_MS = process.platform === 'win32' ? 1_500 : 1_000;
 
 /** On macOS it comes after the app. The calculator can show one window and then another as it starts. */
 const withoutNumber = (front: string): string => front.replace(/ \d+$/, '');
