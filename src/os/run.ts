@@ -39,45 +39,22 @@ const READY_MS = 15_000;
 
 export function watcher(program: string, args: readonly string[], order?: 'windows'): FrontWatch {
   const child = spawn(program, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+  // Without it, the front is not given back. That is no reason to stop.
+  child.on('error', () => {});
+  child.stdin.on('error', () => {});
   child.unref();
-  const ready = Promise.withResolvers<void>();
-  setTimeout(ready.resolve, READY_MS).unref();
-  let before: PromiseWithResolvers<void> | undefined;
-  let stopped = false;
+  const { promise: ready, resolve } = Promise.withResolvers<void>();
+  setTimeout(resolve, READY_MS).unref();
   createInterface({ input: child.stderr }).on('line', (line) => {
-    if (line === 'ready') ready.resolve();
-    if (line === 'before') before?.resolve();
+    if (line === 'ready') resolve();
   });
-  // A lost or late helper must neither move a window from an old list nor hold up every tab that follows.
-  const ended = () => {
-    stopped = true;
-    ready.resolve();
-    before?.resolve();
-    before = undefined;
-  };
-  child.on('error', ended);
-  child.stdin.on('error', ended);
-  child.once('close', ended);
-  // Concurrent requests make one window. Only the first reply needs to put it behind the person's.
-  const creating = async () => {
-    if (stopped) return () => {};
-    if (!before) {
-      before = Promise.withResolvers<void>();
-      const timeout = setTimeout(ended, READY_MS).unref();
-      void before.promise.then(() => clearTimeout(timeout));
-      child.stdin.write('before\n');
-    }
-    const ours = before;
-    await ours.promise;
-    return () => {
-      if (before !== ours) return;
-      before = undefined;
-      child.stdin.write('after\n');
-    };
-  };
+  child.once('error', () => resolve());
+  child.once('close', () => resolve());
   return {
-    ready: ready.promise,
-    ...(order === 'windows' && { creating }),
+    ready,
+    ...(order === 'windows' && {
+      putsUnder: ({ width, height } = { width: 0, height: 0 }) => void child.stdin.write(`under ${width} ${height}\n`),
+    }),
     giveBack: () => void child.stdin.write('back\n'),
     stop: () => void child.stdin.end(),
   };

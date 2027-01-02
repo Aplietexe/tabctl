@@ -18,6 +18,7 @@ export class Front {
     channel.onEvent((event) => {
       // Only of pages that agents use. By now the browser may be in front already.
       if (event.on === 'popup') this.used()?.giveBack();
+      if (event.on === 'agentsWindow') this.used()?.putsUnder?.(event.isPopup ? event : undefined);
     });
     void channel.closed.then(() => this.#stop());
   }
@@ -39,13 +40,8 @@ export class Front {
 
   async create(): Promise<TabId> {
     const watching = this.used();
-    const after = watching?.creating && (await watching.creating());
-    try {
-      // The tab can open a window as soon as the agent has it.
-      const [{ tab }] = await Promise.all([this.#channel.ask('create', {}), watching?.ready]);
-      return tab;
-    } finally {
-      after?.();
-    }
+    // The tab can open a window as soon as the agent has it.
+    const [{ tab }] = await Promise.all([this.#channel.ask('create', {}), watching?.ready]);
+    return tab;
   }
 }

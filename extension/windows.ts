@@ -1,5 +1,7 @@
-import { isUsed, seemInFront } from './debug.ts';
+import { isAgents, isUsed, seemInFront } from './debug.ts';
 import { isPersonIn, markAgents } from './focus.ts';
+import { tell } from './port.ts';
+import { isMac } from './sizes.ts';
 
 const OUR_PAGE = chrome.runtime.getURL('agents.html');
 
@@ -43,6 +45,18 @@ export function showOnce(tab: number): Promise<void> {
   return done;
 }
 
+/**
+ * Chrome puts each new window right under the one in front, and one that gets a tab over all others. So a window of agents
+ * would lie over the person's other windows and apps. On Windows the helper puts it under all of them. On a Mac nobody can, so
+ * it is minimised, and its pages notice nothing of that. On Windows they would: their window is at -32000 then.
+ */
+async function putsAway(window: number, isPopup = false): Promise<void> {
+  const { state, width = 0, height = 0 } = await chrome.windows.get(window);
+  if (isPersonIn(window)) return;
+  if (!(await isMac())) tell({ on: 'agentsWindow', isPopup, width, height });
+  else if (state !== 'minimized') await chrome.windows.update(window, { state: 'minimized' });
+}
+
 let making: Promise<number> | null = null;
 let empty: number | undefined;
 
@@ -64,6 +78,8 @@ async function open(): Promise<number> {
     await chrome.windows.get(id);
     await new Promise((next) => setTimeout(next, 20));
   }
+  // No waiting: macOS takes its time to show it.
+  void putsAway(id).catch(() => {});
   return id;
 }
 
@@ -114,6 +130,7 @@ export async function keepOursInFront(tab: number): Promise<void> {
   // No waiting: a question that is open stops the reply.
   void seemInFront(tab).catch(() => {});
   await chrome.tabs.update(ours.id, { active: true });
+  await putsAway(windowId);
 }
 
 /** The tab that was in front before this one goes back there. */
@@ -135,6 +152,7 @@ export async function keepsApart(tab: number, opener: number): Promise<void> {
   // The person can have pressed where they see the page.
   const canBeTheirs = isBeside ? before === opener : isPersonIn(from.windowId);
   // A window of its own had no tab before.
+  if (before === undefined && isAgents(opener)) return putsAway(windowId, true);
   if (before === undefined || canBeTheirs) return;
   if (active) await putsBack(tab, before);
   if (!isBeside && ours !== undefined) await chrome.tabs.move(tab, { windowId: ours, index: -1 });

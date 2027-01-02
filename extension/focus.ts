@@ -18,6 +18,16 @@ const SOON_MS = 500;
 
 export const isPersonIn = (window: number): boolean => window === persons[0];
 
+/** From one window to the next none has the focus for some ms. */
+const BETWEEN_MS = 50;
+/** Since when no window of the browser has it. */
+let none: number | undefined;
+/**
+ * The person is in another app. The system's helper gives that the front back, and a window of the browser that is brought to
+ * the front would take it again.
+ */
+let isOutside = false;
+
 const pendingTabFocus = new Set<{ readonly window: number }>();
 /** While Chrome is paused, the system can focus a popup before Chrome reports it. */
 async function expectTabFocus(window: number): Promise<void> {
@@ -56,6 +66,7 @@ const AGAIN_MS = [100, 200, 400, 800];
 let returning = 0;
 function giveBack(): void {
   const [window] = persons;
+  if (isOutside) return;
   if (window === undefined) return void findPerson();
   returning = Date.now() + 600;
   mayCome(window, 600);
@@ -135,7 +146,9 @@ const whenFocused: ((window: number, at: number) => void)[] = [];
 export const onFocus = (listener: (window: number, at: number) => void): void => void whenFocused.push(listener);
 
 async function hasFocus(window: number, at: number): Promise<void> {
-  if (window === NONE) return;
+  if (window === NONE) return void (none ??= at);
+  if (none !== undefined && at - none > BETWEEN_MS) isOutside = true;
+  none = undefined;
   // At once if possible. A listener that comes after this one would ask the browser something first.
   if (looking) await looking;
   const ours = isOurDoing(window) || consumeTabFocus(window) || cameByPress(window);
@@ -145,7 +158,9 @@ async function hasFocus(window: number, at: number): Promise<void> {
     persons = [window, ...persons.filter((other) => other !== window)];
     since = at;
   }
-  if (!ours) tell({ on: 'front' });
+  if (ours) return;
+  isOutside = false;
+  tell({ on: 'front' });
 }
 
 /**

@@ -31,7 +31,7 @@ interface Desk {
   /** The address of a page for an agent. It puts small windows where they are over nothing. */
   readonly works: string;
   readonly nameOf: (window: string) => string;
-  close(): Promise<void>;
+  readonly close: () => Promise<void>;
 }
 
 /** Two windows of Chrome and another app, next to each other. The person has been in each, and is in the one on the right. */
@@ -45,9 +45,10 @@ async function desk(): Promise<Desk> {
   const low = Math.floor(height * 0.6);
   const browsers = await hands.front();
   const app = await openAnotherApp([Math.floor(width / 3), 0, Math.floor(width / 3), low]);
-  const isApps = (now: string): boolean =>
-    now !== browsers && now !== '0' && !now.includes('behind') && !now.includes('google.Chrome');
-  await until('the other app is in front', async () => isApps(await hands.front()));
+  const apps = await until('the other app is in front', async () => {
+    const now = await hands.front();
+    return now !== browsers && now !== '0' && !now.includes('behind') && !now.includes('google.Chrome') && now;
+  });
   const [from, top, wide, high] = await app.place();
 
   // On both sides of it, or both on the side with more room: a window of Chrome is at least 500 wide.
@@ -82,13 +83,15 @@ async function desk(): Promise<Desk> {
     app: clicks(from + Math.floor(wide / 2), top + high - 40),
     right: clicks(right[0]! + 280, low - 60),
   };
-  const windows = { left: '', app: '', right: '' };
+  const windows = { left: '', app: apps, right: '' };
   for (const place of ['left', 'app', 'right'] as const) {
     const known = Object.values(windows);
     await goes[place]();
+    // The system takes its time to go there.
+    await sleep(500);
     windows[place] = await until(`they are in the ${place}`, async () => {
       const now = await hands.front();
-      return now !== '0' && !now.includes('behind') && !known.includes(now) && isApps(now) === (place === 'app') && now;
+      return now !== '0' && !now.includes('behind') && (place === 'app' ? now === apps : !known.includes(now)) && now;
     });
   }
   await app.isBusy();
@@ -97,7 +100,12 @@ async function desk(): Promise<Desk> {
     windows,
     works: site.url(`works.html?page=own&place=left%3D20,top%3D${low + 20},width%3D300,height%3D200`),
     nameOf: (window) => Object.entries(windows).find(([, its]) => its === window)?.[0] ?? `another one, ${window}`,
-    close: () => app.close(),
+    close: async () => {
+      await app.close();
+      const isLeft = `tabs.some(({ url }) => url.includes('page=left'))`;
+      await here.inExtension(`chrome.windows.getAll({ populate: true }).then((all) =>
+        Promise.all(all.filter(({ tabs }) => !${isLeft}).map(({ id }) => chrome.windows.remove(id)))).then(() => 0)`);
+    },
   };
 }
 

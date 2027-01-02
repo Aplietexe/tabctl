@@ -131,6 +131,11 @@ export type BrowserEvent =
    */
   | { readonly on: 'came'; readonly tab: TabId; readonly method: string; readonly url: string; readonly at: number }
   | { readonly on: 'front' }
+  /**
+   * The one for the tabs of agents has opened or came up, or one that a page of theirs opened (`isPopup`), and this is its
+   * size. The person is not in it, so it belongs under all others.
+   */
+  | { readonly on: 'agentsWindow'; readonly isPopup: boolean; readonly width: number; readonly height: number }
   /** The browser did not show what the tab went to. `answer`: what the server had said before, if it did. */
   | {
       readonly on: 'refused';

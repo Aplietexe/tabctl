@@ -56,21 +56,20 @@ test('where no browser comes to the front nothing is asked', async () => {
   assert.deepEqual(happened, ['create']);
 });
 
-test('Windows sees the old windows before Chrome is asked for the tab, and then the new one', async () => {
-  const { channel, happened, watchFront, sees, answers } = played();
-  const watch = watchFront();
-  const creating = async () => {
-    await watch.ready;
-    happened.push('before');
-    return () => void happened.push('after');
-  };
-  const making = new Front(channel, { watchFront: () => ({ ...watch, creating }) }).create();
-  await answers();
-  assert.deepEqual(happened, ['watch']);
-  sees();
-  await answers();
-  await making;
-  assert.deepEqual(happened, ['watch', 'before', 'create', 'after']);
+test('a window of agents goes under all others, and the size says which one a page opened', async () => {
+  const { channel, happened, watchFront, say, settled } = played();
+  const putsUnder = (popup?: object): void => void happened.push(`under ${JSON.stringify(popup ?? 'the tabs')}`);
+  const front = new Front(channel, { watchFront: () => ({ ...watchFront(), putsUnder }) });
+  front.used();
+  const size = { width: 400, height: 300 };
+  say({ event: 1, is: { on: 'agentsWindow', isPopup: false, ...size } });
+  say({ event: 2, is: { on: 'agentsWindow', isPopup: true, ...size } });
+  await settled();
+  assert.deepEqual(happened, [
+    'watch',
+    'under "the tabs"',
+    `under {"on":"agentsWindow","isPopup":true,"width":400,"height":300}`,
+  ]);
 });
 
 test('a page of an agent opens a tab by itself', async () => {

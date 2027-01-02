@@ -101,6 +101,21 @@ test('a window that opens for agents is sent back, and again as long as nothing 
   assert.deepEqual([brought, here], [[LEFT, LEFT], 0]);
 });
 
+test('while the person is in another app no window of theirs is brought to the front', async () => {
+  await comes(NONE);
+  await pass(100);
+  focus.markAgents(AGENTS);
+  await comes(AGENTS);
+  await pass(2_000);
+  assert.deepEqual(brought, [], 'the helper of the system gives that app the front back');
+  await comes(LEFT);
+  await pass(5_000);
+  await comes(NONE);
+  focus.markAgents(AGENTS);
+  await comes(AGENTS);
+  assert.deepEqual(brought, [LEFT], 'between two windows none has the focus for a moment');
+});
+
 test("the window that opens with our own page in it is the agents' before it gets the focus", async () => {
   happens('windows.onCreated', { id: AGENTS + 1 });
   happens('tabs.onCreated', {

@@ -29,8 +29,11 @@ export interface Process {
 export interface FrontWatch {
   /** Before that it sees nothing. Never late by more than 15 s, whatever happens to it. */
   readonly ready: Promise<void>;
-  /** On Windows, remember the windows that are already there. Call the returned function when the tab is made. */
-  creating?(): Promise<() => void>;
+  /**
+   * The window for the tabs of agents has opened or came up, or one of this size that a page of theirs opened. From then on it
+   * lies under all others, unless it is in front.
+   */
+  putsUnder?(popup?: { readonly width: number; readonly height: number }): void;
   /**
    * Nobody wants the browser that comes to the front within 3 seconds, or that came less than a second ago. If the person
    * goes somewhere else meanwhile, they stay there.
