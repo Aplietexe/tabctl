@@ -120,6 +120,22 @@ public class Hands {
     try { return Process.GetProcessById((int)process).ProcessName; } catch (ArgumentException) { return ""; }
   }
   public static string AppInFront() { return App(GetForegroundWindow()); }
+  static readonly List<IntPtr> hidden = new List<IntPtr>();
+  /** Windows of anything else, such as what runs the tests. The person would come there with Alt and Tab. */
+  public static void Alone(string others) {
+    EnumWindows((window, more) => {
+      bool isMain = IsWindowVisible(window) && GetWindow(window, 4) == IntPtr.Zero;
+      if (isMain && App(window) != "chrome" && App(window) != "explorer" && others.IndexOf(App(window), StringComparison.OrdinalIgnoreCase) < 0)
+        hidden.Add(window);
+      return true;
+    }, IntPtr.Zero);
+    foreach (IntPtr window in hidden) ShowWindow(window, 0);
+  }
+  public static void Back() {
+    // as they were, and none of them to the front
+    foreach (IntPtr window in hidden) ShowWindow(window, 8);
+    hidden.Clear();
+  }
   public static string ChromeWindows() {
     var order = new List<string>();
     EnumWindows((window, more) => {
@@ -195,6 +211,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'app' { $answer = [Hands]::AppInFront() }
       'chrome' { $answer = [Hands]::ChromeWindows() }
       'cover' { [Hands]::Cover() }
+      'alone' { [Hands]::Alone($rest[0]) }
+      'back' { [Hands]::Back() }
       'place' { [Hands]::Place($rest[0], $rest[1], $rest[2], $rest[3], $rest[4]) }
       'lock' { $answer = [Hands]::Lock($rest[0]) }
       'windows' { $answer = [Hands]::Windows() }

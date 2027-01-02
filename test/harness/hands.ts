@@ -236,6 +236,7 @@ export async function openAnotherApp(place: Place = [200, 50, 700, 500]): Promis
   // Windows keeps programs from coming to the front for 200 s after the last key. Later they can, and here at once.
   const helper = new Helper();
   const before = await helper.ask('lock', 0);
+  await helper.ask('alone', 'notepad');
   const app = spawn('notepad.exe', { stdio: 'ignore' });
   await new Promise((done, fail) => app.once('spawn', () => done(null)).once('error', fail));
   await helper.ask('place', app.pid ?? 0, ...place);
@@ -247,6 +248,7 @@ export async function openAnotherApp(place: Place = [200, 50, 700, 500]): Promis
     },
     close: async () => {
       app.kill();
+      await helper.ask('back');
       await helper.ask('lock', before);
       helper.stop();
     },

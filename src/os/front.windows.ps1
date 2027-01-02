@@ -65,7 +65,9 @@ public class Front {
   long clicked = -SOON;
   /** When they picked something in the shell, or let go of the keys for that. The next window that comes is the one. */
   long picked = -SOON;
+  /** They hold the keys for that, and since when. */
   bool switching;
+  long switchedAt;
   /** What a click leads to can take so long to come. */
   const long SOON = 1000;
   /** A page of an agent is about to open something. Until then whatever comes from the browser by itself goes back at once. */
@@ -137,6 +139,13 @@ public class Front {
     if (!IsBrowser(window)) return false;
     return !(agents.Contains(window) ? lowAt : seenAt).TryGetValue(window, out at) || Time - at < AIM;
   }
+  /** When each window of agents came up last without the person. */
+  readonly Dictionary<IntPtr, long> roseAt = new Dictionary<IntPtr, long>();
+  /** It had come up so shortly before they began to switch, or even after that, that they cannot have meant it. */
+  bool IsSurprise(IntPtr window) {
+    long at;
+    return agents.Contains(window) && roseAt.TryGetValue(window, out at) && at > switchedAt - AIM;
+  }
   long listed;
   void List() {
     if (Time - listed < AIM / 3) return;
@@ -156,6 +165,7 @@ public class Front {
     bool was = switching;
     bool isAlt = IsDown(MENU);
     switching = isAlt && (switching || IsDown(TAB) || IsDown(ESCAPE));
+    if (switching && !was) switchedAt = Time;
     if (was && !switching || IsDown(LEFT_WIN) || IsDown(RIGHT_WIN)) picked = Time;
   }
 
@@ -170,11 +180,11 @@ public class Front {
       // If that one comes again, it is asked anew whose doing that was.
       if (now != claimed) claimed = NONE;
       cameAt = window == given && Time - gave < SOON ? gave : Time;
-      bool isPicked = !switching && Time - picked < SOON;
+      bool isPicked = !switching && Time - picked < SOON && !IsSurprise(window);
       if (window != home && !IsShell(window)) {
         // Of a window of another app it is not for us to say who brought it. And when theirs goes, Windows picks the next one.
         if (isPicked || !IsOpen(home) || !IsBrowser(window) && !isNext) IsIn(window, true);
-        else if (!IsBrowser(window)) Claim();
+        else if (!IsBrowser(window) || IsSurprise(window) && Time - picked < SOON) Claim();
         // They went somewhere just now, and a window of agents is there instead. The browser does not always tell of that.
         else if (agents.Contains(window) && Time - sureAt < SOON) Claim();
         // A link that they clicked in another app comes to the browser too. The extension knows which it is. And a page can ask
@@ -185,6 +195,7 @@ public class Front {
     if (claimed != NONE && now == claimed && now != home && Time - claimedAt < TRIES && Time - gave > AGAIN) GiveBack();
   }
   bool Claim() {
+    roseAt[now] = Time;
     claimed = now;
     claimedAt = Time;
     return GiveBack();
@@ -280,7 +291,10 @@ public class Front {
     foreach (IntPtr window in agents) {
       if (window == GetForegroundWindow() || IsIconic(window)) continue;
       // No move, resize, activation or change of owner order.
-      if (!IsLowest(window)) SetWindowPos(window, BOTTOM, 0, 0, 0, 0, 0x213);
+      if (!IsLowest(window)) {
+        if (window != home) roseAt[window] = Time;
+        SetWindowPos(window, BOTTOM, 0, 0, 0, 0, 0x213);
+      }
       if (IsLowest(window)) lowAt[window] = Time;
       else refused = Time;
     }
