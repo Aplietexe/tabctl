@@ -81,7 +81,9 @@ for (const framed of [false, true])
 
 async function inFront(path: string): Promise<Page> {
   const page = await here.agent.open(here.site.url(path));
-  await here.inExtension(`chrome.tabs.update(${here.tabOf(page)}, { active: true }).then(() => 0)`);
+  // The person has pulled the agents' window out from behind their own. Chrome fills no screen from one that nobody sees.
+  await here.inExtension(`chrome.tabs.update(${here.tabOf(page)}, { active: true }).then(({ windowId }) =>
+    chrome.windows.update(windowId, { left: 600, top: 100 })).then(() => 0)`);
   // Whoever goes to a tab themselves does not press anything in it sooner.
   await sleep(500 * SLOWER);
   return page;

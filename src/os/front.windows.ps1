@@ -160,6 +160,8 @@ public class Front {
     // between two windows there is none for a moment
     if (window != NONE && window != now) {
       now = window;
+      // If that one comes again, it is asked anew whose doing that was.
+      if (now != claimed) claimed = NONE;
       cameAt = window == given && Time - gave < SOON ? gave : Time;
       bool isPicked = !switching && Time - picked < SOON;
       if (window != home && !IsShell(window)) {
