@@ -18,8 +18,8 @@ const OPENING_MS = 3_000;
 const SOON_MS = 500;
 
 export const isPersonIn = (window: number): boolean => window === persons[0];
-/** The last one in which they were, also while they are in another app. */
-export const personsWindow = (): number | undefined => persons[0];
+/** The last one of theirs in which they were, also while they are in another app or in one of the agents'. */
+export const personsWindow = (): number | undefined => persons.find((window) => !agents.has(window));
 
 const pendingTabFocus = new Set<{ readonly window: number }>();
 /** While Chrome is paused, the system can focus a popup before Chrome reports it. */
@@ -69,6 +69,8 @@ export function answered({ id, ...answer }: Ops['whose']['give']): void {
   if (id === 0) void brings(answer.name);
   else questions.get(id)?.(answer);
 }
+/** So long the system can take to show a window. */
+const COMES_MS = 30;
 /** A program that is busy with a script answers later. */
 const ANSWER_MS = 500;
 function ask(kind: Kind, window: number): Promise<Answer | undefined> {
@@ -84,7 +86,7 @@ function ask(kind: Kind, window: number): Promise<Answer | undefined> {
 /** What the system calls each window that was in front. */
 const names = new Map<number, number>();
 async function brings(name: number): Promise<void> {
-  const theirs = names.get(name) ?? persons[0];
+  const theirs = names.get(name) ?? personsWindow();
   if (theirs !== undefined) await chrome.windows.update(theirs, { focused: true }).catch(() => {});
 }
 const kindOf = (window: number): Kind => (agents.has(window) ? 'agents' : cameByPress(window) ? 'pressed' : 'persons');
@@ -94,7 +96,13 @@ async function asksWhose(window: number, at: number, kind: Kind, again = 0): Pro
   const answer = await ask(kind, window);
   if (!answer) return false;
   const isStill = (await windowInFront().catch(() => undefined)) === window;
-  if (isStill && !names.has(answer.top)) names.set(answer.top, window);
+  // The system can show it later than the browser says so. Until then it answers about the one before.
+  if (isStill && (names.get(answer.top) ?? window) !== window) {
+    if (again === AGAIN_MS.length) return true;
+    await new Promise((next) => setTimeout(next, COMES_MS));
+    return asksWhose(window, at, kindOf(window), again + 1);
+  }
+  if (isStill) names.set(answer.top, window);
   // It can have become known meanwhile that an agent opened it.
   if (isStill && kind !== 'agents' && agents.has(window)) return asksWhose(window, at, 'agents', again);
   if (answer.is === 'person' && isStill) isIn(window, at);
@@ -194,7 +202,11 @@ async function hasFocus(window: number, at: number): Promise<void> {
   const kind = kindOf(window);
   // At once if possible. A listener that comes after this one would ask the browser something first.
   if (looking) await looking;
-  if (hasHelper && (await asksWhose(window, at, kind))) return;
+  if (hasHelper) {
+    if (await asksWhose(window, at, kind)) return;
+    // Nobody answered, and that took a while.
+    if ((await windowInFront().catch(() => undefined)) !== window) return;
+  }
   const ours = isOurDoing(window) || consumeTabFocus(window) || cameByPress(window);
   if (isPersonIn(window)) returning = 0;
   else if (ours) return void sendBack(window);

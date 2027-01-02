@@ -141,6 +141,17 @@ test('where a helper sees the clicks of the person, it says whether they are in 
     focus.answered({ id: 5, is: 'person', name: 40, top: 40 });
     await settle();
     assert.deepEqual([last(), here], [{ on: 'inFront', id: 6, kind: 'agents', name: 40 }, 2], 'nobody knew yet whose');
+    happens('windows.onRemoved', POPUP);
+
+    await comes(POPUP + 1);
+    focus.answered({ id: 7, is: 'person', name: 20, top: 20 });
+    await settle();
+    await pass(50);
+    const again = { on: 'inFront', id: 8, kind: 'persons', name: 0 };
+    assert.deepEqual([last(), here], [again, 2], 'that was about another one');
+    focus.answered({ id: 8, is: 'person', name: 50, top: 50 });
+    await settle();
+    assert.equal(here, 3);
 
     focus.answered({ id: 0, is: 'back', name: 20, top: 0 });
     await settle();
@@ -148,10 +159,10 @@ test('where a helper sees the clicks of the person, it says whether they are in 
 
     await comes(LEFT);
     await pass(600);
-    assert.equal(here, 3, 'without an answer the browser says it as well as it can');
+    assert.equal(here, 4, 'without an answer the browser says it as well as it can');
   } finally {
     focus.isWatched(false);
-    for (const window of [RIGHT, AGENTS, POPUP]) happens('windows.onRemoved', window);
+    for (const window of [RIGHT, AGENTS, POPUP + 1]) happens('windows.onRemoved', window);
   }
 });
 
