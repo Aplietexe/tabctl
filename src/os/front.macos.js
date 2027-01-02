@@ -175,23 +175,25 @@ function run() {
     const time = Date.now();
     if (!isBrowser(now)) return 'away';
     const its = ordinary().filter(({ kCGWindowOwnerPID: owner }) => owner === now.processIdentifier);
-    const top = its[0]?.kCGWindowNumber;
     const window = its.find((one) => placeOf(one) === place)?.kCGWindowNumber;
     if (window === undefined) return 'away';
+    const orderOf = (name) => its.findIndex(({ kCGWindowNumber: other }) => other === name);
+    // A question of the browser, such as the one before it prints, is a window over both.
+    const isOverTheirs = orderOf(home.window) < 0 || orderOf(window) < orderOf(home.window);
     const isThere = () => isBrowser(home.app) && (home.window === undefined || home.window === window);
     if (kind === 'agents') agents.set(window, time);
     // It came by itself after all.
     if (kind !== 'persons' && isThere() && before && !isGone(before)) [home, before] = [before, null];
     // What they did after it came counts more.
     const isLater = isBrowser(home.app) ? time - clicked > SOON / 5 : cameAt > clicked;
-    if (kind === 'persons' && !isThere() && window === top && !isReturning && isLater) isIn(now, window, false);
+    if (kind === 'persons' && !isThere() && isOverTheirs && !isReturning && isLater) isIn(now, window, false);
     if (isThere()) {
       home.window = window;
       return 'person';
     }
     if (isBrowser(home.app)) {
       const theirs = its.find(({ kCGWindowNumber: name }) => name === home.window);
-      return window === top && theirs ? `back ${placeOf(theirs)}` : 'away';
+      return isOverTheirs && theirs ? `back ${placeOf(theirs)}` : 'away';
     }
     // Their window of the browser belongs over that of the agents, and then their app over both.
     const isOver = kind === 'agents';

@@ -24,6 +24,7 @@ public class Hands {
   [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint which);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr behind, int x, int y, int width, int height, uint how);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -90,7 +91,8 @@ public class Hands {
     SendKey(0x12, false);
   }
 
-  public static string Front() { return GetForegroundWindow().ToString(); }
+  /** What an app opens over its own window, such as a question, is that window. */
+  public static string Front() { return GetAncestor(GetForegroundWindow(), 3).ToString(); }
   public static void Cover() {
     IntPtr window = GetForegroundWindow();
     ShowWindow(window, 3);
