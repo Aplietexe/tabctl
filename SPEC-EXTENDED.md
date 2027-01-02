@@ -53,16 +53,12 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 ## 4. Keeping the person's app in front
 
-- On macOS, Windows and X11 a helper watches which app is in front while agents work. If a popup brings Chrome over that app, the helper gives the focus back. A click or keyboard switch by the person takes priority.
+- On macOS and Windows a helper watches which app is in front while agents work. If a popup brings Chrome over that app, the helper gives the focus back. A click or keyboard switch by the person takes priority.
   - **Seen:** the system's own message about a change of focus never arrived in `osascript`. The helper checks the front window itself.
   - **Seen on Windows:** the browser's own window can be in front by itself for a moment, and a click on it is no click beside the window in front: the person was taken out again, in about 1 of 12 runs. Whoever held the button to select something in their app while the browser came up counted as going there, and the browser stayed over their app each time. So only the moment counts in which the button goes down. Alt alone does not count, because AltGr is Alt and Ctrl, and writes `@` on many keyboards. Command alone does not either.
   - **Seen on macOS:** `activateWithOptions` can take effect up to 0.5 s after it was called. A person who had clicked into Chrome meanwhile was thrown out, in 3 of 8 tries. **Worked:** when the app before comes back after a click on the browser, the browser is brought to the front again. That takes about 0.1 s.
   - **Seen on macOS:** a click on an app that is not in front only brings it there. The page never hears of it.
   - **Windows.** The helper snapshots the existing windows before creation. If the same other app still has focus and exactly one new Chrome window has the agents' title, it puts that window behind the older windows of the same process without activating it.
-  - **X11.** During a press, the helper asks the background window of the pressed tab to decline keyboard focus. It matches up to 40 bytes of the title against windows of that Chrome process. Equal prefixes can match several windows. During creation or without a match, it protects all background windows of that process. A press delayed more than a second can still cause a brief switch.
-    - A switch to another window protects the one the person left against an unfinished press. While a press or activation is pending, the helper reads the time, button number and window of XInput 2 presses on relevant Chrome windows. It never receives keystrokes.
-    - The helper preserves Chrome’s other hints and explicitly restores input on windows it marked. If the helper dies, the program starts a cleanup process. If both die, the next helper can clear marks left by a dead process for the same browser.
-    - A keyboard grab releases all the windows. Menus and shortcuts look like Alt+Tab, so the next agent press can wait up to a second for a switch. If the same app stays active, the helper restores the stacking order when Chrome raises a window. For popups it matches native activation requests to the times Chrome reports.
 
 ## 5. Not being recognised
 
@@ -211,7 +207,7 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 | What can still happen | What tabctl does |
 |---|---|
-| A brief window change can redirect a click or key | In the [original typing check](issues.md#prevent-chrome-taking-focus-when-acting-in-a-persons-selected-tab-on-x11) on Openbox, all 1,440 letters reached the foreground app. A popup arriving independently or a window manager ignoring focus hints can still cause a brief switch. An external link opened during a press or popup can open behind the active app. Openbox can already have skipped Chrome when it tells the helper about Alt+Tab. Keep Alt down and cycle with Tab to reach Chrome. A click can land on a window between its rise and the helper restoring the stacking order. |
+| A page opens a tab or window while the person is in another app | Chrome is in front for a moment, and a key pressed then can go astray. The helper gives the app the front back ([SPEC.md](SPEC.md#what-you-may-notice)). |
 | A redirect opens an app prompt, or a password manager interrupts the connection while a page asks a question | Reports the possible prompt and how to check the result. Chrome can leave the question open. The agent decides whether to retry. |
 | A permission request runs before the connection or outside the startup check | Warns about possible clipboard, camera or microphone requests when there is evidence. Some requests can still be missed. |
 | Another extension wants to answer a server authentication challenge | Cancels to avoid waiting for a person. The answer explains the conflict. |

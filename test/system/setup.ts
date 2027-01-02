@@ -67,11 +67,11 @@ async function thereAndBack(): Promise<void> {
     /^Claude Code: got the tool/m,
     /^Codex: got the tool "browser" in place of another one that was also called tabctl\./m,
     /^Antigravity: got the tool/m,
-    /^1\. In Chrome, in each profile that agents should use \(Me, Work\):$/m,
-    /choose \/home\/ana\/\.tabctl\/extension\./,
+    /^tabctl does not support Chrome on Linux\. Set tabctl up on a machine with Windows or macOS/m,
+    /^The person has nothing to do\.$/m,
   ])
     assert.match(text, words);
-  assert.doesNotMatch(text, /macOS|undefined|Error/);
+  assert.doesNotMatch(text, /undefined|Error/);
   assert.doesNotMatch(text, /^2\. In /m);
 
   const installed = await filesOf(ana);

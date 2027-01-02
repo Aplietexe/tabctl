@@ -2,9 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { FINISH } from '../core/rollout.ts';
 import { system } from '../os/system.ts';
-import { isWsl } from '../os/wsl.ts';
 import { machineName, readConfig, writeConfig } from '../shared/config.ts';
-import type { Config } from '../shared/config.ts';
 import { command, inHome } from '../shared/home.ts';
 import { VERSION } from '../shared/version.ts';
 import { installed, register, withoutExtension } from './browsers.ts';
@@ -14,7 +12,7 @@ import { sameExtension } from '../shared/extension-files.ts';
 import { prepare, RELEASE, takeOver } from './install.ts';
 import { whyNotStarted } from './launchers.ts';
 import { saveLoginKey } from './login-key.ts';
-import { fromWindows, introduce, parseMachine, reach, windowsAround } from './meet.ts';
+import { fromWindows, introduce, parseMachine, reach, windowsAround, withStart } from './meet.ts';
 import { forPerson } from './person.ts';
 import { hold, programs, replaceAll } from './step.ts';
 
@@ -32,7 +30,9 @@ export async function setup(options: Options): Promise<{ readonly text: string; 
   await prepare();
   const notBack = await useThisVersion();
   const hasChrome = await installed();
+  // Also on Linux, where nobody is offered it: the checks use Chrome there (AGENTS.md).
   if (hasChrome) await register();
+  const isOffered = hasChrome && system.kind !== 'linux';
   const notStarted = await whyNotStarted();
   const harnesses = await addTool();
   const vaults = options.loginKey ? await saveLoginKey() : undefined;
@@ -42,12 +42,12 @@ export async function setup(options: Options): Promise<{ readonly text: string; 
   const met = await Promise.all(given.filter(([other]) => other !== name).map(([other, way]) => reach(other, way)));
   const around = await windowsAround();
   const reached = [...(around ? [around] : []), ...met].filter(({ why }) => !why);
-  const config: Config = {
+  const config = withStart({
     ...before,
     name,
     machines: { ...before.machines, ...Object.fromEntries(reached.map((one) => [one.name, one.command])) },
     ...(around && !around.why && { start: around.name }),
-  };
+  });
   await writeConfig(config);
   const wayHere = given.find(([other]) => other === name)?.[1];
   const strangers =
@@ -67,11 +67,11 @@ export async function setup(options: Options): Promise<{ readonly text: string; 
     ...reached.map((one) => `${one.name}: connected.`),
     ...missing.map((one) => `${one.name}: not connected. ${one.why}`),
     ...strangers.map((one) => `${one.at} cannot reach ${one.name} by itself. ${one.why}`),
-    ...(hasChrome || isWsl() ? [] : ['Chrome is not installed here. Agents can use Chrome on other machines.']),
+    ...withoutChrome(isOffered, Object.keys(config.machines)),
     '',
     forPerson({
       kind: system.kind,
-      missing: hasChrome ? await withoutExtension() : undefined,
+      missing: isOffered ? await withoutExtension() : undefined,
       extension: inHome('extension'),
       hasLogins: await stat(inHome('login.json')).then(
         () => true,
@@ -82,6 +82,16 @@ export async function setup(options: Options): Promise<{ readonly text: string; 
   ];
   const ok = !notBack && notStarted === undefined && !missing.length && !harnesses.some(({ is }) => is === 'refused');
   return { text: lines.join('\n'), ok };
+}
+
+function withoutChrome(isOffered: boolean, machines: readonly string[]): readonly string[] {
+  if (isOffered) return [];
+  const why = system.kind === 'linux' ? 'tabctl does not support Chrome on Linux.' : 'Chrome is not installed here.';
+  return [
+    machines.length > 0
+      ? `${why} Agents here use it on ${machines.join(', ')}.`
+      : `${why} Set tabctl up on a machine with Windows or macOS, and name it here: tabctl setup --machine pc="ssh pc"`,
+  ];
 }
 
 /** Running scripts end first, as in an update. Says which browser did not follow. */

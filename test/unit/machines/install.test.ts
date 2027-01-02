@@ -67,9 +67,9 @@ test('the person is asked for what is still missing, and for nothing else', () =
   const left = { extension: '/x/extension', hasLogins: true, command: 'tabctl' };
   assert.equal(forPerson({ ...left, kind: 'linux', missing: undefined }), 'The person has nothing to do.');
 
-  const one = forPerson({ ...left, kind: 'linux', missing: ['Me'] });
+  const one = forPerson({ ...left, kind: 'windows', missing: ['Me'] });
   assert.match(one, /1\. In Chrome:\n.*chrome:\/\/extensions/);
-  assert.doesNotMatch(one, /Downloads/);
+  assert.doesNotMatch(one, /Downloads|hidden/);
   const many = forPerson({ ...left, kind: 'macos', missing: ['Me', 'Work'] });
   assert.match(many, /1\. In Chrome, in each profile that agents should use \(Me, Work\):\n.*chrome:\/\/extensions/);
   assert.match(many, /Downloads/);

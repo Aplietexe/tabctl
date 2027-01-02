@@ -10,7 +10,7 @@ If Chrome already dismissed a question, the agent gets the outcome and whatever 
 
 ## Install
 
-It runs on Linux, Windows and macOS. Do this on each machine, or let an agent do it:
+It uses Chrome on Windows 11 and macOS. Agents can also run on Linux, inside WSL too, and use Chrome on one of those machines. Do this on each machine, or let an agent do it:
 
 1. Get the newest release and unpack it. On Windows write `curl.exe` instead of `curl`.
 
@@ -25,11 +25,13 @@ It runs on Linux, Windows and macOS. Do this on each machine, or let an agent do
    cd tabctl-*/ && ./tabctl setup
    ```
 
-3. It ends with what only you can do: load the extension once in each Chrome profile you want agents to use. The folder that you unpacked can go after that.
+3. On Windows and macOS it ends with what only you can do: load the extension once in each Chrome profile you want agents to use. The folder that you unpacked can go after that.
 
 `setup` puts everything into `~/.tabctl`, brings its own Node, and adds the tool to the harnesses it finds. From then on the command is `~/.tabctl/bin/tabctl`. `setup` is safe to repeat, also to repair something.
 
 **Several machines.** They reach each other over the SSH that you have. On each one, name the others: `~/.tabctl/bin/tabctl setup --machine pc="ssh pc" --machine mac="ssh mac"`.
+
+**Inside WSL** it connects itself to tabctl on Windows, so set that up first.
 
 **On Windows** you need no administrator rights.
 
@@ -50,7 +52,7 @@ It runs on Linux, Windows and macOS. Do this on each machine, or let an agent do
 
 ## Change it
 
-[ARCHITECTURE.md](ARCHITECTURE.md) says how it is built, [AGENTS.md](AGENTS.md) how to run the checks, and [test/end-to-end](test/end-to-end/README.md) how the whole product is tested. A tag such as `v1.2.3` makes a release if every check passes on all three systems.
+[ARCHITECTURE.md](ARCHITECTURE.md) says how it is built, [assumptions.md](assumptions.md) what it takes for granted, [AGENTS.md](AGENTS.md) how to run the checks, and [test/end-to-end](test/end-to-end/README.md) how the whole product is tested. A tag such as `v1.2.3` makes a release if every check passes on all three systems.
 
 ## License
 

@@ -84,12 +84,22 @@ await checks.part('It is installed from an archive, and removed again, in every 
         `${one.name}: ${harness} gets the tool`,
         setup.text,
       );
-    extension = /and choose (.*?)\.(?: The folder is hidden.*)?$/m.exec(setup.text)?.[1] ?? '';
+    // On Linux nobody is asked to load it. The checks still do.
+    extension = display
+      ? path.join(home, 'extension')
+      : (/and choose (.*?)\.(?: The folder is hidden.*)?$/m.exec(setup.text)?.[1] ?? '');
     is(
       existsSync(path.join(extension, 'manifest.json')),
       `${one.name}: it names the folder of the extension`,
       setup.text,
     );
+    if (display)
+      is(
+        /^tabctl does not support Chrome on Linux\. Set tabctl up on/m.test(setup.text) &&
+          !setup.text.includes('chrome://extensions'),
+        `${one.name}: it offers no Chrome on Linux`,
+        setup.text,
+      );
     rmSync(folder, { recursive: true, force: true });
     const again = await one.does(`${installedCommand(home, one)} setup`, homedir());
     is(again.code === 0 && /^Codex: has the tool/m.test(again.text), `${one.name}: a second time`, again.text);

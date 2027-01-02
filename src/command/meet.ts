@@ -1,6 +1,7 @@
 // The other machines: finding the command that starts tabctl there, and telling them about each other. Each machine tries
 // the way it was told, because a name that works on one can be unknown on the next.
 import { Link, linkTo } from '../connector/link.ts';
+import { system } from '../os/system.ts';
 import { aroundWsl, serveAround } from '../os/wsl.ts';
 import { machineName, readConfig, writeConfig } from '../shared/config.ts';
 import type { Config } from '../shared/config.ts';
@@ -51,6 +52,12 @@ async function tryOut(name: string, command: Command): Promise<string> {
   }
 }
 
+/** Agents on Linux start on another machine, because tabctl does not support Chrome there. */
+export function withStart(config: Config): Config {
+  const [first] = Object.keys(config.machines);
+  return system.kind !== 'linux' || config.start || !first ? config : { ...config, start: first };
+}
+
 export async function meet(machines: Commands): Promise<readonly Met[]> {
   const config = await readConfig();
   const others = Object.entries(machines).filter(([name]) => name !== config.name);
@@ -65,7 +72,7 @@ export async function meet(machines: Commands): Promise<readonly Met[]> {
   const added = met.filter(({ why }) => !why).map(({ name, command }) => [name, command] as const);
   if (added.length) {
     const now = await readConfig();
-    await writeConfig({ ...now, machines: { ...now.machines, ...Object.fromEntries(added) } });
+    await writeConfig(withStart({ ...now, machines: { ...now.machines, ...Object.fromEntries(added) } }));
   }
   return met;
 }

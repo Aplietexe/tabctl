@@ -9,12 +9,8 @@ export interface Left {
   readonly command: string;
 }
 
-/** The folder starts with a dot, so the windows for choosing one do not show it. */
-const HIDDEN: Readonly<Record<System['kind'], string>> = {
-  linux: ' The folder is hidden: press Ctrl+L in the window that opens and paste it.',
-  macos: ' The folder is hidden: press Command+Shift+G in the window that opens and paste it.',
-  windows: '',
-};
+/** The folder starts with a dot, so on a Mac the window for choosing one does not show it. */
+const HIDDEN = ' The folder is hidden: press Command+Shift+G in the window that opens and paste it.';
 
 export function forPerson({ kind, missing, extension, hasLogins, command }: Left): string {
   const all = missing ? ['Only the person can do this, once:'] : ['The person has nothing to do.'];
@@ -23,7 +19,7 @@ export function forPerson({ kind, missing, extension, hasLogins, command }: Left
     all.push(
       `1. In Chrome${where}:`,
       '   - Open chrome://extensions and switch on "Developer mode". It has to stay on.',
-      `   - Click "Load unpacked" and choose ${extension}.${HIDDEN[kind]}`,
+      `   - Click "Load unpacked" and choose ${extension}.${kind === 'macos' ? HIDDEN : ''}`,
       '   - Only if agents should also use private windows: click "Details" at tabctl and allow them there.',
     );
     if (kind === 'macos') all.push('   - When macOS asks about the folder Downloads, click "Allow".');

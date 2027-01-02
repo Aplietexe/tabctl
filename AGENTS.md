@@ -1,6 +1,7 @@
 # Working on tabctl
 
-[ARCHITECTURE.md](ARCHITECTURE.md) says how it is built and which rules hold. If there is an `AGENTS.local.md`, read it before you run anything.
+[ARCHITECTURE.md](ARCHITECTURE.md) says how it is built and which rules hold. [assumptions.md](assumptions.md) says what we take for
+granted. Read it before you look for faults or fix one. If there is an `AGENTS.local.md`, read it before you run anything.
 
 ## Checks
 
@@ -16,8 +17,8 @@ npm run system chrome                                           # everything tha
 
 - `test/unit` needs no browser. `test/system` starts one for a single part: the extension, files, logins, windows, updates.
   `test/end-to-end` uses the whole product as an agent does ([README](test/end-to-end/README.md)).
-- On Linux each browser gets a screen of its own. That needs the packages `xvfb xdotool wmctrl x11-utils openbox faketime
-  poppler-utils libnss3-tools`.
+- tabctl supports Chrome on Windows and macOS only. On Linux the checks are fast, because each browser gets a screen of its
+  own. That needs the packages `xvfb xdotool wmctrl x11-utils openbox faketime poppler-utils libnss3-tools`.
 - Some programs in `test/system`, such as `installed.ts` and `updates.ts`, make users or take the usual folders of whoever
   runs them. They start only with `TABCTL_THROWAWAY=1`, on a machine that is thrown away.
 - One check, and how to make a rare failure happen. All that need a browser take these, and `check.yml` has them as inputs:
@@ -33,6 +34,8 @@ npm run system chrome                                           # everything tha
 - When a check fails, `test-results/` has what happened, with times: messages, sites, windows, waits of the test, a busy
   computer. On GitHub it is an artifact of the job. Read it before you run anything again.
 - A limit in a test only ends what is hopeless (`test/harness/patience.ts`). Use `SOON_MS` where being fast is the promise.
+- If each round adds more work or turns up the same kind of problem, stop patching and reconsider the assumptions or the design.
+  That holds for problems from tests as well as from reviews.
 - Run the checks your change needs. Have one owner run the complete set on the combined revision. Keep required independent
   evidence and rerun failed checks after fixing the cause.
 

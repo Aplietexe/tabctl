@@ -161,25 +161,11 @@ Neon H10 step 29 and H03 step 28. The first shell copy of a file outside the wor
 
 These reports come from [the extended spec](SPEC-EXTENDED.md#18-not-solved) and [the product spec](SPEC.md#what-you-may-notice). They describe earlier observations and gaps in coverage.
 
-## Keep page-created tabs from taking focus on Linux X11
+## Keep Chrome from taking focus on Linux
 
-`bug` `focus` `linux`
+`wontfix` `focus` `linux`
 
-With another app active, a page opening a new tab can leave Chrome in front. Tabs opened directly by a script already have different handling.
-
-- [x] Check a page-created tab and a script-created tab against an independent foreground-window observer. Preserve a deliberate click or Alt+Tab to Chrome.
-- [x] Open a link from another app during repeated agent presses. Verify that Chrome comes to the front and stays there.
-
-## Prevent Chrome taking focus when acting in a person's selected tab on X11
-
-`bug` `focus` `linux`
-
-A press in the selected tab of a background Chrome window can bring that window over the person's app. This also happens with touch and pen input. The same action in the agents' own window did not reproduce it.
-
-- [x] Check that the intended page receives one press. Record typing before, during and after the switch and the macOS result.
-- [x] Type continuously during mouse, touch and pen presses and clicks that open tabs. Check the keys received by the other app and the Chrome page.
-
-**Result.** On X11 with Openbox, the original recovery returned focus but missed 11 of 1,440 letters. Temporary focus hints kept all 1,440 in the other app in the same 72 trials. The [focus suite](test/end-to-end/person/focus.ts) checks for intervening changes and deliberate switches. Timing limits for late popups are in the [extended spec](SPEC-EXTENDED.md#18-not-solved).
+On a Linux desktop Chrome can come over the person's app when an agent clicks in the selected tab of one of their windows, or when a page opens a tab. tabctl does not support Chrome on Linux ([assumptions](assumptions.md)). The attempt to solve it on X11 is on the branch `x11-focus`.
 
 ## Keep the agent window behind the person's Chrome window on Windows
 

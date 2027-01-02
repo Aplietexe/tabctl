@@ -4,7 +4,9 @@
 
 **The rule behind every choice:** agents are trusted, web pages are not. Nothing asks you for permission, nothing blocks agents, and nothing reports to you what they did. The tool shows agents what is going on and lets them act; what to do about it is their decision. The only things it keeps from them are passwords and what they mark as secret themselves.
 
-**Test coverage.** We use Chrome test profiles on Linux, Windows and macOS. The [installation check](test/system/installed.ts) on Linux preserves pre-install history and site data across a cold start. In separate locked-session checks, Linux X11 with i3lock completed a form and Windows Server 2025 clicked a button and captured a screenshot. Running and cold-started browsers on both systems continued after unlock. On macOS 27.2.1 the test harness used a mock keychain. Both starts submitted a form, and the cold-start tab continued after unlock. See [remaining limits](SPEC-EXTENDED.md#18-not-solved).
+**Where it runs:** Chrome on Windows 11 and macOS. Agents can also run on Linux, inside WSL too, and use Chrome on another machine. What we take for granted is in [assumptions.md](assumptions.md).
+
+**How it is checked:** with Chrome test profiles on Windows and macOS, and on Linux, where many browsers run at once. With a locked screen, a running browser and one that was closed went on working on Windows Server 2025 and, started by the checks with a stand-in for the keychain, on macOS 27.2.1. See the [remaining limits](SPEC-EXTENDED.md#18-not-solved).
 
 ## What you do
 
@@ -145,7 +147,7 @@ These limits do not depend on how fast the machine or the network is:
 - Seeing a new page takes one call.
 
 **Choosing a machine and profile**
-- Without `on` or `tab`, the agent starts in Chrome on its own machine. Inside WSL it starts in Chrome on Windows.
+- Without `on` or `tab`, the agent starts in Chrome on its own machine. On Linux it starts on the first machine it was connected to, and inside WSL on Windows.
 - A new tab starts in the profile you used last unless the agent names a profile. If several profiles could own a named tab, the agent gets their full names and the script does not run.
 - If the browser is closed, tabctl opens it. If the machine is off, the agent is told which others are available.
 
@@ -195,7 +197,6 @@ None of these leaves a script waiting for ever. An agent that can control the wh
 - A key you press at one of these moments can go astray:
   - When Chrome creates the agents' window, it takes the focus for about 10 ms, up to 0.1 s on a slow computer.
   - A pop-up in an agent's tab takes the focus for 2–12 ms, and for up to 0.1 s on a slow computer.
-  - On X11, tabctl asks the window manager to keep the keyboard in your app during pointer actions. If several windows have the same title, a switch to one of them may need a retry. If Alt+Tab skips Chrome during a click, keep Alt down and press Tab until you see Chrome. A briefly raised window can still receive a click meant for the app underneath. An external link opened at the same time as a press or pop-up may open behind your app. A later pop-up can still take a key before focus returns. This protection depends on the window manager and does not run on Wayland.
 - On Windows, tabctl puts a new agents' window behind your Chrome windows when it can identify it and the same other app still has focus. If several windows appear at once, it leaves their order alone.
 - In a tab of yours, the page's Print button and links to apps stop working from the agent's first action until the script ends. If an extension such as 1Password still shows a blank pop-up afterwards, save your work before reloading. The recovery check used a test extension.
 
@@ -203,7 +204,7 @@ None of these leaves a script waiting for ever. An agent that can control the wh
 
 | Part | Job |
 |---|---|
-| Extension | Connects Chrome tabs to the program on Linux, Windows and macOS |
+| Extension | Connects Chrome tabs to the program |
 | Program | Runs the scripts. The browser starts it and it ends with the browser |
 | Connector (MCP) | Gives each harness the tool. A small fixed piece that loads the current version for each call. Reaches other machines over your existing SSH |
 | `tabctl` command | `setup` installs everything on a machine, or repairs what is broken there, and adds the tool and its allow rule to the three harnesses. It starts tabctl once and says so if that fails. `setup --remove` undoes that, and puts back a tool of yours that was also called tabctl. `update` updates all machines |
