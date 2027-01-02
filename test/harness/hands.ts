@@ -212,6 +212,11 @@ export async function openAnotherApp(place: Place = [200, 50, 700, 500]): Promis
   place(): Promise<Place>;
   /** On Windows, Chrome's windows from front to back, without giving any of them the keyboard. */
   readonly chromeWindows?: () => Promise<readonly string[]>;
+  /**
+   * From now on Windows keeps other programs from coming to the front while the person is busy in one, as it always does. Until
+   * then they can, as when nobody has touched anything for 200 s.
+   */
+  isBusy(): Promise<void>;
   close(): Promise<void>;
 }> {
   if (process.platform === 'darwin') {
@@ -224,6 +229,7 @@ export async function openAnotherApp(place: Place = [200, 50, 700, 500]): Promis
         helper.stop();
         return [x, y, width, height];
       },
+      isBusy: async () => {},
       close: async () => void execFileSync('/usr/bin/pkill', ['-x', 'Calculator']),
     };
   }
@@ -236,6 +242,7 @@ export async function openAnotherApp(place: Place = [200, 50, 700, 500]): Promis
   return {
     place: async () => place,
     chromeWindows: async () => (await helper.ask('chrome')).split(' '),
+    isBusy: async () => void (await helper.ask('lock', before)),
     close: async () => {
       app.kill();
       await helper.ask('lock', before);

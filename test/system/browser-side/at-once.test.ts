@@ -38,6 +38,11 @@ test(
     const app = await openAnotherApp([column, 0, column, low]);
     try {
       const [left, top, wide, high] = await app.place();
+
+      const clicks = async (x: number, y: number): Promise<void> => {
+        await hands.move(x, y);
+        await hands.click();
+      };
       const puts = (window: string, from: number, to: number): Promise<unknown> =>
         here.inExtension(`${window}.then(({ id }) => chrome.windows.update(id, { state: 'normal', focused: true }).then(() =>
         chrome.windows.update(id, { left: ${from}, top: 0, width: ${to - from}, height: ${low} })))`);
@@ -52,12 +57,9 @@ test(
       const own = await agent.open(
         site.url(`works.html?page=own&place=left%3D20,top%3D${low + 20},width%3D300,height%3D200`),
       );
+      // Of an app that is not in front macOS tells no page where the mouse is.
+      await clicks(Math.floor(left / 2), Math.floor(low / 2));
       const spots = [await cornerOfFront(here, 'left'), await cornerOfFront(here, 'right')];
-
-      const clicks = async (x: number, y: number): Promise<void> => {
-        await hands.move(x, y);
-        await hands.click();
-      };
       // Beside the field, and never twice in the same place: that can be a double click.
       let count = 0;
       const inPage = (at: number) => (): Promise<void> =>
@@ -109,6 +111,8 @@ test(
         }),
       ];
 
+      await app.isBusy();
+
       const following = await hands.follow();
       const acts: (Act & { readonly typedAt: number })[] = [];
       while (Date.now() < end) {
@@ -128,7 +132,9 @@ test(
       await Promise.all(agents);
       const { fronts } = following;
       following.stop();
-      for (const { at, window } of fronts) note('front', window, at);
+      const nameOf = (window: string): string =>
+        Object.entries(windows).find(([, its]) => its === window)?.[0] ?? `another one, ${window}`;
+      for (const { at, window } of fronts) note('front', nameOf(window), at);
 
       const stays = acts.map((act) => stayOf(fronts, act, { soon: SOON_MS, short: SHORT_MS }));
       const away = stays.flatMap((stay) => stay.away.map(({ ms }) => ms));
