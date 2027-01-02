@@ -57,7 +57,9 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 - On macOS and Windows a helper knows where the person is while agents work, and the extension asks it about each window of Chrome that comes to the front. Three rules decide, and nothing else:
   - **The last sign of the person counts.** That is a real click, or an app or window picked with the keyboard, the taskbar or the Dock. What comes because tabctl asked for it counts from when it did.
   - **A window of an agent that came without such a sign goes.** The person gets back the window or the app that they were in.
-  - **Nobody aims at what has been there for less than 0.3 s.** A click on it was for what it came over.
+  - **Nobody aims at what has been there for less than 0.3 s.** A click on it was for what it came over, and a switch with the keyboard that ends in it was not for it.
+  - The two name windows differently, and Chrome tells of a window a little late. So a question says where the window is and how large, and nobody remembers which is which. **Did not work:** to learn the names from which window was in front. Once wrong, each later question about that window came to nothing.
+  - When a window of an agent closes, the system picks the next one. That says nothing of the person either.
   - Of the mouse the helper hears when a button goes down, and nothing of keys but whether Alt, Tab, Escape, Command or the Windows key is down.
   - **Seen:** the system's own message about a change of focus never arrived in `osascript`. The helper checks the front window itself.
   - **Seen on Windows:** Alt alone is no switch, because AltGr is Alt and Ctrl, and writes `@` on many keyboards. Whoever holds the button to select something stays where they are, so only the moment counts in which it goes down.
