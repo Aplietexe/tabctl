@@ -104,6 +104,7 @@ export async function runFiles(folder: string): Promise<void> {
       const took = `${Math.round((Date.now() - began) / 1000)} s`;
       // Only what failed is worth reading.
       if (failed.length) console.log(said);
+      else for (const line of said.split('\n').filter((text) => text.startsWith('at once:'))) console.log(line);
       for (const one of failed) {
         const why = inspect(one.why);
         console.log(`  ${one.name}\n    ${why.replaceAll('\n', '\n    ')}`);
