@@ -17,6 +17,8 @@ let inFront: number | undefined;
 let behind: readonly number[] = [];
 /** The window with our own page in it. */
 let ours: number | undefined;
+/** In the Dock or the taskbar. */
+let minimized: number | undefined;
 /** It answers nothing. */
 let isStill = false;
 
@@ -37,7 +39,10 @@ function answer(name: string, [first]: readonly unknown[]): unknown {
     const all = [...behind, ...(inFront === undefined ? [] : [inFront])];
     return Promise.resolve(all.map((id) => ({ id, focused: id === inFront, ...placeOf(id) })));
   }
-  if (name === 'windows.get') return Promise.resolve({ id: first, ...placeOf(Number(first)) });
+  if (name === 'windows.get') {
+    const state = first === minimized ? 'minimized' : 'normal';
+    return Promise.resolve({ id: first, state, ...placeOf(Number(first)) });
+  }
   if (name === 'tabs.query') return Promise.resolve(ours === undefined ? [] : [{ windowId: ours }]);
   return Promise.resolve(undefined);
 }
@@ -153,6 +158,12 @@ test('where a helper sees the clicks of the person, it says whether they are in 
     focus.answered({ id: 0, is: 'back', at: placeOf(LEFT) });
     await settle();
     assert.deepEqual(brought, [LEFT, RIGHT, LEFT], 'also when it had not asked');
+
+    minimized = RIGHT;
+    focus.answered({ id: 0, is: 'back', at: null });
+    await settle();
+    assert.deepEqual(brought, [LEFT, RIGHT, LEFT], 'one that they have put away stays there');
+    minimized = undefined;
 
     inFront = POPUP;
     focus.answered({ id: 0, is: 'away', at: null });

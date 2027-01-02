@@ -123,6 +123,9 @@ async function desk(): Promise<Desk> {
       const now = await hands.front();
       return now !== '0' && !now.includes('behind') && (place === 'app' ? now === apps : !known.includes(now)) && now;
     });
+    // On a Mac the first click only brings it there. The keys would go to the address bar, and its list is a window too.
+    await goes[place]();
+    await sleep(500);
   }
   await app.isBusy();
   return {

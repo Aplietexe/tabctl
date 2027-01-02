@@ -74,8 +74,13 @@ function run() {
   /** When they picked something in the Dock or a menu, or let go of Command. The next window that comes is the one. */
   let picked = 0;
   let isSwitching = false;
-  /** When they began to choose that. */
-  let aimedAt = 0;
+  /** A menu of the browser also has the windows that are under others. */
+  let isOfMenu = false;
+  /**
+   * The window of the browser that they were in last. Who picks an app means that one, whatever has come over it since. Agents'
+   * windows come and go while nobody looks.
+   */
+  let lastIn = home.window;
   /** A page of an agent is about to open something. Until then whatever comes from the browser goes back at once. */
   let unwantedUntil = 0;
   /** What is in front came because of an agent, or of us. Until the person shows that they are there, they are in `home`. */
@@ -105,8 +110,9 @@ function run() {
   const wasAsked = (app, time) => time - (askedAt.get(app.processIdentifier) ?? 0) < DELAY;
   /** `at`: when the person showed it. Nothing if only the extension says so. */
   function isIn(app, window, at) {
-    before = at ? null : home;
+    before = at ? null : { ...home, lastIn };
     home = { app, window };
+    if (isBrowser(app) && window !== undefined) lastIn = window;
     if (at) sureAt = at;
     [picked, returnsUntil, retryAt, isOurs] = [0, 0, 0, false];
   }
@@ -115,17 +121,15 @@ function run() {
     isOurs = true;
     [returnsFrom, returnsUntil] = [time + ms, time + TRIES];
   }
-  /** In the Dock, or in a menu of the browser, which also has the windows that are under others. */
   function picks(time, isInMenu) {
-    [picked, aimedAt] = [time, isInMenu ? Infinity : time];
+    [picked, isOfMenu] = [time, isInMenu];
   }
   /** Command with Tab. */
   function keys(time) {
     const isHeld = ($.CGEventSourceFlagsState(OF_THE_PERSON) & COMMAND) !== 0;
     const was = isSwitching;
     isSwitching = isHeld && (isSwitching || $.CGEventSourceKeyState(OF_THE_PERSON, TAB));
-    if (isSwitching && !was) aimedAt = time;
-    if (was && !isSwitching) picked = time;
+    if (was && !isSwitching) picks(time, false);
   }
   function click(place) {
     const time = Date.now();
@@ -244,19 +248,19 @@ function run() {
     const window = its.find((one) => placeOf(one) === place)?.kCGWindowNumber;
     const isAgents = kind === 'agents';
     if (isAgents && window !== undefined) agents.add(window);
-    // It had come up so shortly before they began to choose, or even after that, that they cannot have meant it.
-    const isSurprise = isAgents && cameUp(window, time) > aimedAt - AIM;
-    const isThere = () => isBrowser(home.app) && (home.window === undefined ? !isSurprise : home.window === window);
+    const isMeant = !isAgents || window === lastIn;
+    const isThere = () => isBrowser(home.app) && (home.window === undefined ? isMeant : home.window === window);
     // It came by itself after all.
-    if (kind !== 'persons' && isThere() && before && !isGone(before)) [home, before] = [before, null];
-    if (isBrowser(home.app) && time - picked < SOON && !isSurprise) isIn(now, window, time);
+    if (kind !== 'persons' && isThere() && before && !isGone(before))
+      [home, lastIn, before] = [before, before.lastIn, null];
+    if (isBrowser(home.app) && time - picked < SOON && (isMeant || isOfMenu)) isIn(now, window, time);
     if (kind === 'persons' && !isThere() && !isOurs) {
       // The browser tells of it a little later.
       const at = isBrowser(home.app) ? (window === askedFor && wasAsked(now, time) ? 0 : time - LATE) : cameAt;
       if (at > sureAt) isIn(now, window);
     }
     if (isThere()) {
-      if (window !== undefined) home.window = window;
+      if (window !== undefined) lastIn = home.window = window;
       return 'person';
     }
     if (isBrowser(home.app)) {

@@ -101,7 +101,10 @@ async function brings(at: Place | null): Promise<void> {
     return isNear(left, at.left) && isNear(top, at.top) && isNear(width, at.width) && isNear(height, at.height);
   };
   const theirs = all.find((one) => isIt(one) && one.id !== undefined && !agents.has(one.id))?.id ?? personsWindow();
-  if (theirs !== undefined) await chrome.windows.update(theirs, { focused: true }).catch(() => {});
+  if (theirs === undefined) return;
+  // It would come out of the Dock.
+  const { state } = (await chrome.windows.get(theirs).catch(() => undefined)) ?? {};
+  if (state !== 'minimized') await chrome.windows.update(theirs, { focused: true }).catch(() => {});
 }
 const kindOf = (window: number): Kind => (agents.has(window) ? 'agents' : cameByPress(window) ? 'pressed' : 'persons');
 
