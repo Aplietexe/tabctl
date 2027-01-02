@@ -207,7 +207,7 @@ public class Front {
     // It lets only the program that gave the last input put another one in front. This moves the mouse by nothing.
     if (!IsBrowser(home)) SendInput(1, new[] { new Input { mouse = new Mouse { how = 1 } } }, Marshal.SizeOf(typeof(Input)));
     bool isDone = SetForegroundWindow(home);
-    if (!isDone && IsBrowser(home)) Console.Error.WriteLine("bring");
+    if (!isDone && IsBrowser(home)) Console.Error.WriteLine("bring" + PlaceOf(home));
     return isDone;
   }
 
@@ -252,6 +252,15 @@ public class Front {
     var title = new StringBuilder(64);
     GetWindowText(window, title, title.Capacity);
     return title.ToString();
+  }
+  /** In points. Nothing if it is gone. */
+  static string PlaceOf(IntPtr window) {
+    Rect at;
+    if (!GetWindowRect(window, out at)) return "";
+    double scale = GetDpiForWindow(window) / 96.0;
+    string place = "";
+    foreach (int side in new[] { at.left, at.top, at.right - at.left, at.bottom - at.top }) place += " " + Math.Round(side / scale);
+    return place;
   }
   /** As the browser counts: in points, which are larger on a screen with more of them. */
   static bool Fits(IntPtr window, int width, int height) {

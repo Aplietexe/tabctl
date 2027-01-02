@@ -88,7 +88,13 @@ function ask(kind: Kind, at: Place): Promise<Answer | undefined> {
 }
 async function brings(at: Place | null): Promise<void> {
   const all = at ? await chrome.windows.getAll().catch(() => []) : [];
-  const isIt = (one: chrome.windows.Window): boolean => JSON.stringify(placeOf(one)) === JSON.stringify(at);
+  // Points can be rounded in two ways.
+  const isNear = (one: number, other: number): boolean => Math.abs(one - other) <= 2;
+  const isIt = (one: chrome.windows.Window): boolean => {
+    const { left, top, width, height } = placeOf(one);
+    if (!at) return false;
+    return isNear(left, at.left) && isNear(top, at.top) && isNear(width, at.width) && isNear(height, at.height);
+  };
   const theirs = all.find((one) => isIt(one) && one.id !== undefined && !agents.has(one.id))?.id ?? personsWindow();
   if (theirs !== undefined) await chrome.windows.update(theirs, { focused: true }).catch(() => {});
 }
