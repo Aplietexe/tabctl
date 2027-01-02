@@ -217,7 +217,7 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 | What can still happen | What tabctl does |
 |---|---|
-| A page opens a tab or window while the person is at the computer | It is in front for a moment: on Windows mostly 20 ms, and 0.2 s at most in most runs. A key pressed then can go astray ([SPEC.md](SPEC.md#what-you-may-notice)). On the Macs of GitHub, which are 75 % busy with this alone, it was mostly 0.15 s and now and then over 1 s. |
+| A page opens a tab or window while the person is at the computer | It is in front for a moment, on Windows mostly 15 ms. A key pressed then can go astray ([SPEC.md](SPEC.md#what-you-may-notice)). In the [check at random](test/system/browser-side/at-once.test.ts), in which agents open something about every half second, 2 of 1,070 clicks and switches on Windows ended in a window of an agent and had to be made again. Before the helper decided it was 4 in 10. On the Macs of GitHub it is 1 to 10 of 50, but those are 70 to 80 % busy with this alone, and nobody has tried it on another Mac. |
 | A redirect opens an app prompt, or a password manager interrupts the connection while a page asks a question | Reports the possible prompt and how to check the result. Chrome can leave the question open. The agent decides whether to retry. |
 | A permission request runs before the connection or outside the startup check | Warns about possible clipboard, camera or microphone requests when there is evidence. Some requests can still be missed. |
 | Another extension wants to answer a server authentication challenge | Cancels to avoid waiting for a person. The answer explains the conflict. |
