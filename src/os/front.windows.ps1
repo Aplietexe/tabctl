@@ -30,6 +30,9 @@ public class Front {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  [StructLayout(LayoutKind.Sequential)] struct Mouse { public int x, y; public uint data, how, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)] struct Input { public uint type; public Mouse mouse; }
+  [DllImport("user32.dll")] static extern uint SendInput(uint count, Input[] inputs, int size);
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out Point at);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point at);
@@ -70,6 +73,8 @@ public class Front {
   /** This one came to the front because of an agent. Since when, and when we last gave the front back. */
   IntPtr claimed;
   long claimedAt, gave = -AGAIN;
+  /** When the one in front came, and when the person last showed where they are. What is newer counts. */
+  long cameAt, sureAt;
   /** Windows can refuse, or be at something else. */
   const long AGAIN = 50, TRIES = 3000;
 
@@ -98,6 +103,7 @@ public class Front {
     before = isSure ? NONE : home;
     home = window;
     picked = -SOON;
+    if (isSure) sureAt = Time;
   }
 
   /** Where the button goes down counts: whoever holds it to select something stays where they are. */
@@ -108,21 +114,30 @@ public class Front {
     if (window == NONE) return;
     if (IsShell(window)) { picked = Time; return; }
     clicked = Time;
-    long low;
-    bool isNew = agents.Contains(window) && window != home && lowAt.TryGetValue(window, out low) && Time - low < AIM;
-    IsIn(isNew ? Meant(window, at) : window, true);
+    IsIn(window != home && IsNew(window) ? Meant(window, at) : window, true);
   }
   /**
-   * Nobody aims at what has been there for less. So a click on a window of agents that has just come up was for what it came
-   * over. Without that, it was for the part of it that shows.
+   * Nobody aims at what has been there for less. So a click on a window of the browser that has just come up was for what it
+   * came over. Without that, it was for the part of it that shows.
    */
   const long AIM = 300;
-  /** When each window of agents was last seen under all others. */
-  readonly Dictionary<IntPtr, long> lowAt = new Dictionary<IntPtr, long>();
+  /** When each window of agents was last seen under all others, and when each other one of the browser was seen first. */
+  readonly Dictionary<IntPtr, long> lowAt = new Dictionary<IntPtr, long>(), seenAt = new Dictionary<IntPtr, long>();
+  bool IsNew(IntPtr window) {
+    long at;
+    if (!IsBrowser(window)) return false;
+    return !(agents.Contains(window) ? lowAt : seenAt).TryGetValue(window, out at) || Time - at < AIM;
+  }
+  long listed;
+  void List() {
+    if (Time - listed < AIM / 3) return;
+    listed = Time;
+    EachOfBrowser((window) => { if (!seenAt.ContainsKey(window)) seenAt[window] = Time; });
+  }
   IntPtr Meant(IntPtr window, Point at) {
     for (IntPtr under = GetWindow(window, NEXT); under != NONE; under = GetWindow(under, NEXT)) {
       Rect its;
-      if (!IsOther(under) || !GetWindowRect(under, out its)) continue;
+      if (!IsOther(under) || IsNew(under) || !GetWindowRect(under, out its)) continue;
       if (at.x >= its.left && at.x < its.right && at.y >= its.top && at.y < its.bottom) return under;
     }
     return window;
@@ -141,12 +156,13 @@ public class Front {
     // between two windows there is none for a moment
     if (window != NONE && window != now) {
       now = window;
+      cameAt = Time;
       bool isPicked = !switching && Time - picked < SOON;
       if (window != home && !IsShell(window)) {
         // Of a window of another app it is not for us to say who brought it. And when theirs goes, Windows picks the next one.
         if (!IsBrowser(window) || isPicked || !IsOpen(home)) IsIn(window, true);
         // A link that they clicked in another app comes to the browser too. The extension knows which it is.
-        else if (Time < unwantedUntil && !IsBrowser(home) && Time - clicked > SOON) Claim();
+        else if (agents.Contains(window) || Time < unwantedUntil && !IsBrowser(home) && Time - clicked > SOON) Claim();
       }
     }
     if (claimed != NONE && now == claimed && now != home && Time - claimedAt < TRIES && Time - gave > AGAIN) GiveBack();
@@ -156,9 +172,14 @@ public class Front {
     claimedAt = Time;
     return GiveBack();
   }
+  /** If Windows lets us not, the browser can still do it with its own. */
   bool GiveBack() {
     gave = Time;
-    return SetForegroundWindow(home);
+    // It lets only the program that gave the last input put another one in front. This moves the mouse by nothing.
+    if (!IsBrowser(home)) SendInput(1, new[] { new Input { mouse = new Mouse { how = 1 } } }, Marshal.SizeOf(typeof(Input)));
+    bool isDone = SetForegroundWindow(home);
+    if (!isDone && IsBrowser(home)) Console.Error.WriteLine("bring " + home + " 0");
+    return isDone;
   }
 
   /** `name`: the window in question, if the extension knows it. Another one can be in front by now. */
@@ -169,12 +190,11 @@ public class Front {
     IntPtr window = name == NONE ? now : name;
     // It came by itself after all.
     if (kind != "persons" && window == home && before != NONE && IsOpen(before)) IsIn(before, true);
-    if (kind == "persons" && window != home && window == now && !agents.Contains(window)) IsIn(window, false);
+    if (kind == "persons" && window != home && window == now && !agents.Contains(window) && cameAt > sureAt) IsIn(window, false);
     if (window == home) return "person " + home + top;
     if (now != window) return "away 0" + top;
-    bool isDone = Claim();
-    // If Windows lets us not, the browser can still do it with its own.
-    return (isDone || !IsBrowser(home) ? "away " : "back ") + home + top;
+    Claim();
+    return "away 0" + top;
   }
 
   /**
@@ -268,7 +288,7 @@ public class Front {
     HearMouse();
     var front = new Front();
     front.now = front.home = GetForegroundWindow();
-    EachOfBrowser((window) => front.known.Add(window));
+    EachOfBrowser((window) => { front.known.Add(window); front.seenAt[window] = -AIM; });
     // the first call of it is slow
     SetForegroundWindow(front.now);
     var lines = new ConcurrentQueue<string>();
@@ -293,6 +313,7 @@ public class Front {
       front.Look();
       while (lines.TryDequeue(out line)) front.Hear(line);
       front.Sink();
+      front.List();
     }
   }
 }

@@ -23,6 +23,8 @@ test('a window of somebody else for a moment is no fault, and for longer it is',
   assert.deepEqual([moment.wrong, moment.away], [undefined, [{ window: 'popup', at: 2_000, ms: 100 }]]);
   const long = stayOf(fronts([0, 'page'], [2_000, 'popup'], [2_101, 'page']), clicks, LIMITS);
   assert.equal(long.wrong, 'popup was in front for 101 ms');
+  const both = fronts([0, 'page'], [2_000, 'popup'], [2_060, 'another'], [2_120, 'page']);
+  assert.equal(stayOf(both, clicks, LIMITS).wrong, 'popup was in front for 120 ms', 'two of them are one time away');
 });
 
 test('whoever never gets there, gets there late or is taken away again is wronged', () => {

@@ -33,7 +33,17 @@ function run() {
    * over. Without that, it was for the part of it that shows.
    */
   const AIM = 300;
-  const isNew = ({ kCGWindowNumber: name }, time) => name !== home.window && time - (agents.get(name) ?? 0) < AIM;
+  /** When each window of the browser was seen first. */
+  const seen = new Map();
+  let listed = 0;
+  function list(time) {
+    if (time - listed < AIM) return;
+    listed = time;
+    for (const { kCGWindowNumber: name, kCGWindowOwnerName: owner } of ordinary())
+      if (owner === 'Google Chrome' && !seen.has(name)) seen.set(name, time);
+  }
+  const isNew = ({ kCGWindowNumber: name, kCGWindowOwnerName: owner }, time) =>
+    owner === 'Google Chrome' && name !== home.window && time - (agents.get(name) ?? seen.get(name) ?? time) < AIM;
   /** What the person clicked. The Dock and what covers the whole screen without being seen do not count. */
   function underMouse(time) {
     const { x, y } = $.CGEventGetLocation($.CGEventCreate(null));
@@ -42,7 +52,8 @@ function run() {
       return counts && alpha > 0 && x >= at.X && x < at.X + at.Width && y >= at.Y && y < at.Y + at.Height;
     });
     const [first] = all;
-    return (first && isNew(first, time) && all.find(({ kCGWindowNumber: name }) => !agents.has(name))) || first;
+    if (!first || !isNew(first, time)) return first;
+    return all.find((one) => !agents.has(one.kCGWindowNumber) && !isNew(one, time)) ?? first;
   }
 
   let now = workspace.frontmostApplication;
@@ -66,6 +77,10 @@ function run() {
    */
   let [returnsFrom, returnsUntil] = [0, 0];
   const WAITS = 300;
+  /** Until it has it. What comes to the front of the browser meanwhile is our doing. */
+  let isReturning = false;
+  /** When the app in front came. */
+  let cameAt = 0;
   let looked = 0;
   let retryAt = 0;
 
@@ -73,7 +88,7 @@ function run() {
   function isIn(app, window, isSure) {
     before = isSure ? null : home;
     home = { app, window };
-    [picked, returnsUntil, retryAt] = [0, 0, 0];
+    [picked, returnsUntil, retryAt, isReturning] = [0, 0, 0, false];
   }
   /** macOS says how long ago the last click was, so none is missed. */
   function seesHands(time) {
@@ -110,7 +125,7 @@ function run() {
     if (now.processIdentifier !== app.processIdentifier) return void app.activateWithOptions(2);
     if (time - looked < 100) return;
     looked = time;
-    if (!isCovered(app)) return void ([retryAt, returnsUntil] = [0, 0]);
+    if (!isCovered(app)) return void ([retryAt, returnsUntil, isReturning] = [0, 0, false]);
     // macOS can report success for seconds without raising an app that already has the keyboard. Give it
     // a fresh activation through this windowless helper only if the ordinary handoff has not worked.
     if (!retryAt) retryAt = time + 250;
@@ -132,7 +147,8 @@ function run() {
     const app = workspace.frontmostApplication;
     if (app.processIdentifier === me) return void home.app.activateWithOptions(2);
     if (app.processIdentifier !== now.processIdentifier) {
-      now = app;
+      [now, cameAt] = [app, time];
+      if (app.processIdentifier === home.app.processIdentifier) isReturning = false;
       const isPicked = !isSwitching && time - picked < SOON;
       if (app.processIdentifier !== home.app.processIdentifier && !isDock(app)) {
         // Of another app it is not for us to say who brought it. And when theirs goes, macOS picks the next one.
@@ -142,8 +158,10 @@ function run() {
       }
     }
     if (time >= returnsFrom && time < returnsUntil && !isBrowser(home.app)) givesBack(time);
+    list(time);
   }
   function returns(time, ms) {
+    isReturning = true;
     [returnsFrom, returnsUntil] = [time + ms, time + TRIES];
   }
 
@@ -158,8 +176,9 @@ function run() {
     if (kind === 'agents' && (name || !isThere())) agents.set(window, time);
     // It came by itself after all.
     if (kind !== 'persons' && isThere() && before && !isGone(before)) isIn(before.app, before.window, true);
-    const isReturning = !isBrowser(home.app) && time < returnsUntil;
-    if (kind === 'persons' && !isThere() && window === top && !agents.has(window) && !isReturning)
+    // What they did after it came counts more.
+    const isLater = isBrowser(home.app) ? time - clicked > SOON / 5 : cameAt > clicked;
+    if (kind === 'persons' && !isThere() && window === top && !agents.has(window) && !isReturning && isLater)
       isIn(now, window, false);
     if (isThere()) {
       home.window = window;
@@ -167,9 +186,10 @@ function run() {
     }
     if (isBrowser(home.app)) return window === top ? `back ${home.window} ${top}` : `away 0 ${top}`;
     // Their window of the browser belongs over that of the agents, and then their app over both.
-    returns(time, kind === 'agents' ? WAITS : 0);
+    const isOver = kind === 'agents';
+    if (isOver || isReturning || kind === 'pressed') returns(time, isOver ? WAITS : 0);
     look();
-    return kind === 'agents' ? `back 0 ${top}` : `away 0 ${top}`;
+    return isOver ? `back 0 ${top}` : `away 0 ${top}`;
   }
 
   const input = $.NSFileHandle.fileHandleWithStandardInput;

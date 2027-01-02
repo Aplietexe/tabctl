@@ -35,22 +35,36 @@ export interface Limits {
 export function stayOf(fronts: readonly Front[], { what, at, to, until }: Act, { soon, short }: Limits): Stay {
   const before = fronts.findLast((one) => one.at <= at);
   const during = [...(before ? [{ ...before, at }] : []), ...fronts.filter((one) => one.at > at && one.at < until)];
-  const spans = during.map((one, i) => ({ ...one, ms: (during[i + 1]?.at ?? until) - one.at }));
+  const spans: { window: string; isTheirs: boolean; at: number; ms: number }[] = [];
+  for (const [i, { window, at: from }] of during.entries()) {
+    const ms = (during[i + 1]?.at ?? until) - from;
+    const isTheirs = to.includes(window);
+    const last = spans.at(-1);
+    // One window of somebody else after the other is one time away.
+    if (last && !isTheirs && !last.isTheirs) last.ms += ms;
+    else spans.push({ window, isTheirs, at: from, ms });
+  }
+  const end = spans.at(-1);
   // The next thing can come in the very moment in which another window is in front.
-  const end = spans.length > 1 && spans.at(-1)!.ms <= short ? -2 : -1;
-  const last = (to.includes(spans.at(-1)?.window ?? '') ? spans.at(-1) : spans.at(end))?.window;
-  const home = last !== undefined && to.includes(last) ? last : undefined;
-  const first = spans.findIndex(({ window }) => (home === undefined ? to.includes(window) : window === home));
+  const last = end && !end.isTheirs && end.ms <= short && spans.length > 1 ? spans.at(-2) : end;
+  const home = last?.isTheirs ? last.window : undefined;
+  const first = spans.findIndex(({ window, isTheirs }) => (home === undefined ? isTheirs : window === home));
   const came = first < 0 ? until - at : spans[first]!.at - at;
   const away = first < 0 ? [] : spans.slice(first).filter(({ window }) => window !== home);
   const long = away.find(({ ms }) => ms > short);
   const wrong =
     first < 0
-      ? `never got there: ${last} is in front`
+      ? `never got there: ${end?.window} is in front`
       : home === undefined
-        ? `was taken to ${last}`
+        ? `was taken to ${last?.window}`
         : came > soon
           ? `got there after ${came} ms`
           : long && `${long.window} was in front for ${long.ms} ms`;
-  return { what, home, came, away, ...(wrong && { wrong }) };
+  return {
+    what,
+    home,
+    came,
+    away: away.map(({ window, at: from, ms }) => ({ window, at: from, ms })),
+    ...(wrong && { wrong }),
+  };
 }
