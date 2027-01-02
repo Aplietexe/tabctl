@@ -3,7 +3,7 @@
 import { check, js, set, type Test } from '../support/checks.ts';
 import { SOON_MS } from '../../harness/patience.ts';
 import { page } from '../support/site/kit.ts';
-import { until } from '../support/wait.ts';
+import { happens, until } from '../support/wait.ts';
 
 /** What its page opens itself, the browser shows as the tab in front. */
 const POPUP = `const [q] = await Promise.all([p.waitForEvent('popup'), p.click('#link')]);
@@ -21,8 +21,13 @@ export const focus = set('focus', {
     '/opens': (hit) =>
       page(
         'Opens',
-        `<input id="field" aria-label="Field"><a id="link" target="_blank" href="/plain?k=${hit.k}">Another tab</a>`,
+        `<input id="field" aria-label="Field"><a id="link" target="_blank" href="/plain?k=${hit.k}">Another tab</a>
+         <button id="window" onclick="window.open('/opens?k=${hit.k}', '', 'width=450,height=300')">Window</button>`,
       ),
+    '/asks-first': page(
+      'Asks first',
+      `<input id="field" aria-label="Field"><script>addEventListener('beforeunload', (e) => e.preventDefault())</script>`,
+    ),
     '/watches': page(
       'Watches',
       // Chrome's bar "is being debugged" comes into a new tab a moment later and makes its page a little lower.
@@ -67,6 +72,39 @@ export const focus = set('focus', {
         'the agents’ tabs are in a window of their own',
         windows,
       );
+    }),
+    check('what a pop-up of an agent opens goes into the agents’ window', async (t) => {
+      const mine = await t.bench.person(t.page('/watches'));
+      const r = await t.run(`await page.goto(${js(t.page('/opens'))});
+        const [small] = await Promise.all([page.waitForEvent('popup'), page.click('#window')]);
+        const [opened] = await Promise.all([small.waitForEvent('popup'), small.click('#link')]);
+        await opened.click('#count'); return 'worked'`);
+      t.has(r.rest, /worked/, 'the work was done');
+      await staysInFront(t, mine);
+      const home = (await t.witness.tab(mine))?.windowId;
+      const all = await Promise.all(r.tabs.map((x) => t.witness.tab(x)));
+      t.is(
+        all.length === 3 && all.every((x) => x && x.windowId !== home),
+        'no tab of it is in the person’s window',
+        all,
+      );
+    }),
+    check('an agent works in a tab of the person that is behind: the one in front stays there', async (t) => {
+      const mine = await t.bench.person(t.page('/watches'));
+      const windowId = (await t.witness.tab(mine))!.windowId;
+      const behind = (path: string) => t.witness.open(t.page(path), { active: false, windowId });
+      const opens = await t.run(
+        `const [p] = await Promise.all([page.waitForEvent('popup'), page.click('#link')]); await p.click('#count'); return 'worked'`,
+        { tab: `here/chrome:${await behind('/opens')}` },
+      );
+      t.has(opens.rest, /worked/, 'its page opened a tab');
+      await staysInFront(t, mine);
+      const asks = await t.run(
+        `page.on('dialog', (one) => one.accept()); await page.fill('#field', 'x'); await page.click('#field'); await page.goto(${js(t.page('/plain'))}); return 'left it'`,
+        { tab: `here/chrome:${await behind('/asks-first')}` },
+      );
+      t.has(asks.rest, /left it/, 'another one asked whether it may be left');
+      await staysInFront(t, mine);
     }),
     check(
       'an agent clicks in a tab that is in front in another window of the person’s: the front comes back at once',
@@ -141,6 +179,12 @@ export const behindAMaximisedWindow = set('behind-a-maximised-window', {
     }),
   ],
 });
+
+/** What comes in front of it goes again at once. */
+async function staysInFront(t: Test, mine: number): Promise<void> {
+  const isBack = await happens(async () => (await t.witness.tab(mine))?.active === true, SOON_MS);
+  t.is(isBack, 'the person’s tab is in front', await t.witness.tabs());
+}
 
 async function maximise(t: Test): Promise<void> {
   const window = (await t.witness.tab(t.bench.persons[0]?.id ?? 0))?.windowId;

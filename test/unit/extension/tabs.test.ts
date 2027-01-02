@@ -6,6 +6,8 @@ const tabs: (NewTab & { id: number; status: string; autoDiscardable: boolean })[
 const opened: { url: string; focused: boolean }[] = [];
 const removed: number[] = [];
 let listing: Promise<void> = Promise.resolve();
+/** The person closes the window as soon as it is there. */
+let isClosedAtOnce = false;
 const marker = 'chrome-extension://tabctl/agents.html';
 
 function add(tab: NewTab) {
@@ -21,7 +23,11 @@ Object.assign(globalThis, {
     windows: {
       create: async (window: { url: string; focused: boolean }) => {
         const id = opened.push(window);
-        add({ windowId: id, url: window.url, active: true });
+        if (!isClosedAtOnce) add({ windowId: id, url: window.url, active: true });
+        return { id };
+      },
+      get: async (id: number) => {
+        if (!tabs.some((tab) => tab.windowId === id)) throw new Error(`No window with id: ${id}.`);
         return { id };
       },
       remove: async (id: number) => void removed.push(id),
@@ -60,6 +66,14 @@ test('two simultaneous scripts get separate blank tabs in one background window'
     const { windowId, url, active, autoDiscardable } = tabs[tab - 1]!;
     assert.deepEqual([windowId, url, active, autoDiscardable], [1, 'about:blank', false, false]);
   }
+});
+
+test('a window that the person closes while it opens keeps no script waiting, and the next one gets a new window', async () => {
+  isClosedAtOnce = true;
+  await assert.rejects(agent.create(), /No window with id/);
+  isClosedAtOnce = false;
+  assert.deepEqual(await agent.create(), { tab: 2 });
+  assert.equal(opened.length, 2);
 });
 
 test('an old list of tabs cannot close the window of a new script', async () => {

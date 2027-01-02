@@ -112,7 +112,7 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
   },
 };
 
-debug.listen((tab) => void windows.keepOursInFront(tab).catch(() => {}));
+debug.listen((tab, opener) => void windows.keepsApart(tab, opener).catch(() => {}));
 frames.listen();
 tabs.listen();
 windows.listen();
