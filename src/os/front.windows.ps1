@@ -118,7 +118,12 @@ public class Front {
     if (window == NONE) return;
     if (IsShell(window)) { picked = Time; return; }
     clicked = Time;
-    IsIn(window != home && IsNew(window) ? Meant(window, at) : window, true);
+    IntPtr meant = window != home && IsNew(window) ? Meant(window, at) : window;
+    IsIn(meant, true);
+    // The click went to the other one, and that comes to the front now.
+    if (meant == window) return;
+    claimed = window;
+    claimedAt = Time;
   }
   /**
    * Nobody aims at what has been there for less. So a click on a window of the browser that has just come up was for what it
@@ -159,6 +164,8 @@ public class Front {
     IntPtr window = GetForegroundWindow();
     // between two windows there is none for a moment
     if (window != NONE && window != now) {
+      // When one of agents goes, Windows picks the next one. That says nothing of the person.
+      bool isNext = now != home && (now == claimed || agents.Contains(now));
       now = window;
       // If that one comes again, it is asked anew whose doing that was.
       if (now != claimed) claimed = NONE;
@@ -166,7 +173,8 @@ public class Front {
       bool isPicked = !switching && Time - picked < SOON;
       if (window != home && !IsShell(window)) {
         // Of a window of another app it is not for us to say who brought it. And when theirs goes, Windows picks the next one.
-        if (!IsBrowser(window) || isPicked || !IsOpen(home)) IsIn(window, true);
+        if (isPicked || !IsOpen(home) || !IsBrowser(window) && !isNext) IsIn(window, true);
+        else if (!IsBrowser(window)) Claim();
         // They went somewhere just now, and a window of agents is there instead. The browser does not always tell of that.
         else if (agents.Contains(window) && Time - sureAt < SOON) Claim();
         // A link that they clicked in another app comes to the browser too. The extension knows which it is. And a page can ask
