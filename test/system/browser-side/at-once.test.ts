@@ -1,6 +1,7 @@
 // The person uses their windows and another app while agents work, and goes wherever they like by clicking there. What
 // agents open covers none of it, and takes the person nowhere. The system says which window is in front.
 import assert from 'node:assert/strict';
+import { cpus } from 'node:os';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
@@ -20,7 +21,26 @@ const FOR_MS = 60_000;
 /** A window that a page opens can be in front for so long (front.test.ts). */
 const SHORT_MS = process.platform === 'win32' ? 1_500 : 500;
 const LETTERS = 'abc';
+/**
+ * Agents wait for so long at most between two things they do. The Macs of GitHub have three processors, and without a pause
+ * nothing is left of them for the browser and the person. Then this measures the computer.
+ */
+const PAUSE_MS = process.platform === 'darwin' ? 2_000 : 300;
 const one = <T>(all: readonly T[]): T => all[Math.floor(Math.random() * all.length)]!;
+
+/** How busy all processors were since then, in %. */
+function processors(): () => number {
+  const count = (): { idle: number; all: number } => {
+    const times = cpus().flatMap((one) => Object.entries(one.times));
+    const sum = (of: typeof times): number => of.reduce((total, [, ms]) => total + ms, 0);
+    return { idle: sum(times.filter(([kind]) => kind === 'idle')), all: sum(times) };
+  };
+  const before = count();
+  return () => {
+    const now = count();
+    return Math.round(100 * (1 - (now.idle - before.idle) / (now.all - before.all)));
+  };
+}
 
 type Place = 'left' | 'app' | 'right';
 interface Desk {
@@ -163,7 +183,7 @@ test(
       const again = async (work: () => Promise<unknown>): Promise<void> => {
         while (Date.now() < end) {
           await work();
-          await sleep(Math.random() * 300);
+          await sleep(Math.random() * PAUSE_MS);
         }
       };
       const agents = [
@@ -181,6 +201,8 @@ test(
           if (Math.random() < 0.3) await inFront.evaluate("void setTimeout(() => confirm('x'), 50)");
         }),
       ];
+
+      const spent = processors();
 
       const following = await hands.follow();
       const acts: (Act & { readonly typedAt: number })[] = [];
@@ -208,7 +230,7 @@ test(
       const slowest = Math.max(...stays.map(({ came }) => came));
       const middle = away[Math.floor(away.length / 2)];
       console.log(
-        `at once: ${acts.length} acts, ${wrong.length} wrong, the slowest took ${slowest} ms, ${away.length} times away for up to ${away[0]} ms and mostly ${middle} ms, ${strays} letters went astray`,
+        `at once: ${acts.length} acts, ${wrong.length} wrong, the slowest took ${slowest} ms, ${away.length} times away for up to ${away[0]} ms and mostly ${middle} ms, ${strays} letters went astray, the computer was ${spent()} % busy`,
       );
       assert.ok(acts.length > 20, 'the person did enough');
       assert.deepEqual(wrong, []);
