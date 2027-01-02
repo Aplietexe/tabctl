@@ -165,8 +165,11 @@ public class Front {
       if (window != home && !IsShell(window)) {
         // Of a window of another app it is not for us to say who brought it. And when theirs goes, Windows picks the next one.
         if (!IsBrowser(window) || isPicked || !IsOpen(home)) IsIn(window, true);
-        // A link that they clicked in another app comes to the browser too. The extension knows which it is.
-        else if (agents.Contains(window) || Time < unwantedUntil && !IsBrowser(home) && Time - clicked > SOON) Claim();
+        // They went somewhere just now, and a window of agents is there instead. The browser does not always tell of that.
+        else if (agents.Contains(window) && Time - sureAt < SOON) Claim();
+        // A link that they clicked in another app comes to the browser too. The extension knows which it is. And a page can ask
+        // something in its new window, which the browser takes back if that loses the front too soon.
+        else if (Time < unwantedUntil && !IsBrowser(home) && Time - clicked > SOON) Claim();
       }
     }
     if (claimed != NONE && now == claimed && now != home && Time - claimedAt < TRIES && Time - gave > AGAIN) GiveBack();

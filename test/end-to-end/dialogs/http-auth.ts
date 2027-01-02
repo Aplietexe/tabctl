@@ -1,13 +1,13 @@
 // Servers and proxies that ask for a name and a password in a window of the browser. A password for them is in no
 // answer, error or file, and the server still gets it whole.
 import http from 'node:http';
-import { PATIENCE_MS } from '../../harness/patience.ts';
+import { PATIENCE_MS, SOON_MS } from '../../harness/patience.ts';
 import type { Socket } from 'node:net';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { FILLER, page } from '../support/site/kit.ts';
 import { reply, type Hit } from '../support/site/server.ts';
 import { filesWith } from '../support/system.ts';
-import { until } from '../support/wait.ts';
+import { happens, until } from '../support/wait.ts';
 
 const ASKS = /asks for a name and a password/g;
 const count = (text: string, what: RegExp) => [...text.matchAll(what)].length;
@@ -278,7 +278,12 @@ export const httpAuth = set('http-auth', {
         const asked = t.site.hits.length;
         await t.bench.startBrowser();
         const isAsked = (): boolean => t.site.hits.slice(asked).some(({ k, path }) => k === t.k && path === '/private');
-        await until('the browser to load it by itself', isAsked);
+        // Some computers are too slow for that, and then Chrome leaves tabs behind for later. So another extension does it.
+        if (!(await happens(isAsked, SOON_MS))) {
+          const its = (await t.witness.tabs()).find((tab) => tab.url === url);
+          await t.witness.browser(`chrome.tabs.reload(${its?.id}).then(() => 1)`);
+        }
+        await until('the browser to load it', isAsked);
         const agent = await t.agent();
         const code = `return page.innerText('body')`;
         const first = await agent.ask({ code, tab: left.tab });

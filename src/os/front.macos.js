@@ -61,7 +61,7 @@ function run() {
    * Where the person is: they clicked there, or picked it, or nobody else brought it. Of the browser also the window, as far
    * as it is known.
    */
-  let home = { app: now, window: undefined };
+  let home = { app: now, window: isBrowser(now) ? topOf(now) : undefined };
   /** Where they were, as long as only the extension has said that they are in `home`. An agent can have been it after all. */
   let before = null;
   let clicked = 0;

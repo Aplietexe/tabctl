@@ -37,7 +37,7 @@ One owner for each thing that can change. Others ask it.
 | Passwords and marked secrets, `store` of each tab | The program, memory only | An update, handed over through memory. Their names are on disk, so that a loss can be told |
 | Which addresses tabs marked secret have shown | `program/secret-pages.ts` | Everything, as hashes in `tabs/<profile>.secret.json`: the browser's history outlives the tab, and does not say whose it was |
 | Which window is the agents' | The extension | Its marker page identifies the window across restarts |
-| Which windows the person was in, and whether a change of focus is their doing | `extension/focus.ts` | Nothing: read again when the extension starts |
+| Where the person is, and whether a window came to the front because of them | The helper of the system on Windows and macOS ([front.windows.ps1](src/os/front.windows.ps1), [front.macos.js](src/os/front.macos.js)). The extension asks it about each window of Chrome that gets the focus (`asksWhose` in `extension/focus.ts`), and guesses from times only without an answer | Nothing: read again when the helper starts |
 | Which version is installed | The file `current` | Everything |
 | Which code of the extension the browsers load | `extension/manifest.json` | Everything |
 
@@ -198,7 +198,7 @@ What versions agree on for good, because one starts the other: `prepare` and `ta
 | The extension attaches to a popup as it opens. The program checks Chrome's log and any dialog close event. | Chrome sometimes dismisses a question before sending its text. A missing message must stay distinct from an empty one. |
 | Permission checks start while the page loads. The agent gets a separate warning for a possible early request. | Pausing the first script can prevent a frame in another tab from ever loading. Adding a report-only permission policy makes Chrome send extra reports to the page. |
 | Input waits for the page to draw | Chrome can acknowledge an early click even though the page received nothing |
-| A helper keeps track of the app in front while agents work on macOS and Windows | A Chrome popup can take the focus before anyone learns that it opened |
+| A helper says where the person is, and goes by their own clicks and switches | Chrome tells of a window in front, and not why. An agent's press and the person's click in the same window look the same there, and times could not tell them apart. What an agent does never passes the system's mouse and keyboard, so what does is the person. The newest sign of them counts |
 | The box of a window that asked something too early is closed, and that is told | The page and the one that opened it stood still for ever |
 | No time limit on commands that run code | Pages working for more than 15 s failed |
 | Files cross in the connection that is already open, with their hash | No second login for each file, works for any way to reach a machine, and "complete" is checked |
@@ -228,6 +228,7 @@ The question is not whether the tests pass but **which broken product would stil
 | Page text is not ours | A line break that JavaScript does not split at | The gate has the program's own list of lines. Nothing else may carry the mark |
 | Survives | Works after a clean end, not after a power cut | Ended with `kill -9`, files cut short, connections cut by the gate at every message in turn. Disks made of files, copied at the moment of the cut: what was not made safe is missing |
 | Leaves the person alone | The test types more slowly than people do | Real key presses from the system, counted by the page they belong to |
+| The person stays where they went | Each test repeats one case. Nobody clicks just when a page opens something, or looks whether a window is covered | `test/system/browser-side/at-once.test.ts` on Windows and macOS: a person clicks, types and switches at random while agents work. The system says what is in front. The judge (`test/harness/whereabouts.ts`) knows only what the person did |
 | Works installed | Tests run from the source folder | `setup` on a machine that has never seen it, then a new session of each harness |
 
 - **The gate** sits between browser and program in tests, as the program the browser starts. It can hold, drop or cut a message and keeps the log. The product has no code for it.

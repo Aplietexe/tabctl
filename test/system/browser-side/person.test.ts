@@ -239,7 +239,8 @@ test(
     const [agents, persons] = (await here.inExtension(
       `chrome.tabs.get(${String(tab)}).then(async ({ windowId }) => {
         const persons = (await chrome.windows.getAll({ windowTypes: ['normal'] })).find(({ id }) => id !== windowId).id;
-        await chrome.windows.update(windowId, { state: 'normal', left: 100, top: 100, width: 700, height: 450 });
+        // It lies under all others, and the computer can have some of its own.
+        await chrome.windows.update(windowId, { state: 'normal', left: 100, top: 100, width: 1300, height: 800 });
         await chrome.windows.update(persons, { state: 'maximized', focused: true });
         // On macOS a window that was maximized comes to the front when it no longer is, and that takes a while.
         for (let quiet = 0; quiet < 10; quiet++) {

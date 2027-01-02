@@ -54,12 +54,18 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 ## 4. Keeping the person's app in front
 
-- On macOS and Windows a helper watches which app is in front while agents work. If a popup brings Chrome over that app, the helper gives the focus back. A click or keyboard switch by the person takes priority.
+- On macOS and Windows a helper knows where the person is while agents work, and the extension asks it about each window of Chrome that comes to the front. Three rules decide, and nothing else:
+  - **The last sign of the person counts.** That is a real click, or an app or window picked with the keyboard, the taskbar or the Dock. What comes because tabctl asked for it counts from when it did.
+  - **A window of an agent that came without such a sign goes.** The person gets back the window or the app that they were in.
+  - **Nobody aims at what has been there for less than 0.3 s.** A click on it was for what it came over.
+  - Of the mouse the helper hears when a button goes down, and nothing of keys but whether Alt, Tab, Escape, Command or the Windows key is down.
   - **Seen:** the system's own message about a change of focus never arrived in `osascript`. The helper checks the front window itself.
-  - **Seen on Windows:** the browser's own window can be in front by itself for a moment, and a click on it is no click beside the window in front: the person was taken out again, in about 1 of 12 runs. Whoever held the button to select something in their app while the browser came up counted as going there, and the browser stayed over their app each time. So only the moment counts in which the button goes down. Alt alone does not count, because AltGr is Alt and Ctrl, and writes `@` on many keyboards. Command alone does not either.
-  - **Seen on macOS:** `activateWithOptions` can take effect up to 0.5 s after it was called. A person who had clicked into Chrome meanwhile was thrown out, in 3 of 8 tries. **Worked:** when the app before comes back after a click on the browser, the browser is brought to the front again. That takes about 0.1 s.
+  - **Seen on Windows:** Alt alone is no switch, because AltGr is Alt and Ctrl, and writes `@` on many keyboards. Whoever holds the button to select something stays where they are, so only the moment counts in which it goes down.
+  - **Seen on macOS:** `activateWithOptions` can take effect up to 0.5 s after it was called, and macOS can say for seconds that an app is in front without showing it over the others.
   - **Seen on macOS:** a click on an app that is not in front only brings it there. The page never hears of it.
-  - **Windows.** The helper snapshots the existing windows before creation. If the same other app still has focus and exactly one new Chrome window has the agents' title, it puts that window behind the older windows of the same process without activating it.
+  - **Seen on both:** Chrome puts a new window right under the one in front, over all others, and one that gets a tab over all. So a click on another window of the person's could land in the agents'.
+  - **Windows. Worked:** the helper puts windows of agents under all others as soon as they are not in front. It knows the one for their tabs by its title, and one that a page opened as the new one with the size that the extension says. Windows lets another app come to the front only for the program that gave the last input, so before that the helper moves the mouse by nothing.
+  - **Mac. Worked:** the agents' window goes to the place of the person's window and is no larger. That one comes back over it, and nothing of it shows. Pages of agents then have the size that the person's own have. **Did not work:** Chrome's AppleScript for the order of its windows needs a permission. Minimised, pages notice nothing, but Chrome stands still for up to 0.7 s each time.
 
 ## 5. Not being recognised
 
@@ -209,7 +215,7 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 | What can still happen | What tabctl does |
 |---|---|
-| A page opens a tab or window while the person is in another app | Chrome is in front for a moment, and a key pressed then can go astray. The helper gives the app the front back ([SPEC.md](SPEC.md#what-you-may-notice)). |
+| A page opens a tab or window while the person is at the computer | It is in front for a moment: on Windows mostly 20 ms, and 0.2 s at most in most runs. A key pressed then can go astray ([SPEC.md](SPEC.md#what-you-may-notice)). On the Macs of GitHub, which are 75 % busy with this alone, it was mostly 0.15 s and now and then over 1 s. |
 | A redirect opens an app prompt, or a password manager interrupts the connection while a page asks a question | Reports the possible prompt and how to check the result. Chrome can leave the question open. The agent decides whether to retry. |
 | A permission request runs before the connection or outside the startup check | Warns about possible clipboard, camera or microphone requests when there is evidence. Some requests can still be missed. |
 | Another extension wants to answer a server authentication challenge | Cancels to avoid waiting for a person. The answer explains the conflict. |
