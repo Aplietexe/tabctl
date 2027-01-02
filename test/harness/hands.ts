@@ -242,7 +242,9 @@ export async function openAnotherApp(place: Place = [200, 50, 700, 500]): Promis
   return {
     place: async () => place,
     chromeWindows: async () => (await helper.ask('chrome')).split(' '),
-    isBusy: async () => void (await helper.ask('lock', before)),
+    isBusy: async () => {
+      await helper.ask('lock', before);
+    },
     close: async () => {
       app.kill();
       await helper.ask('lock', before);
