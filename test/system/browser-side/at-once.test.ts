@@ -46,19 +46,34 @@ test(
       const puts = (window: string, from: number, to: number): Promise<unknown> =>
         here.inExtension(`${window}.then(({ id }) => chrome.windows.update(id, { state: 'normal', focused: true }).then(() =>
         chrome.windows.update(id, { left: ${from}, top: 0, width: ${to - from}, height: ${low} })))`);
-      await puts("chrome.windows.getAll({ windowTypes: ['normal'] }).then(([first]) => first)", 0, left);
+      // On both sides of it, or both on the side with more room: a window of Chrome is at least 500 wide.
+      const [before, after] = [left, width - left - wide];
+      const more = before > after ? [0, before] : [left + wide, width];
+      const middle = Math.floor((more[0]! + more[1]!) / 2);
+      const beside = Math.min(before, after) >= 500;
+      const sides = beside
+        ? [
+            [0, before],
+            [left + wide, width],
+          ]
+        : [
+            [more[0]!, middle],
+            [middle, more[1]!],
+          ];
+      const right = `chrome.windows.create({ url: ${JSON.stringify(site.url('observe.html?page=right'))} })`;
       await puts(
-        `chrome.windows.create({ url: ${JSON.stringify(site.url('observe.html?page=right'))} })`,
-        left + wide,
-        width,
+        "chrome.windows.getAll({ windowTypes: ['normal'] }).then(([first]) => first)",
+        sides[0]![0]!,
+        sides[0]![1]!,
       );
+      await puts(right, sides[1]![0]!, sides[1]![1]!);
       await until('the page on the right is there', () => seen(site, 'right').some(({ type }) => type === 'ready'));
       // With the first one Chrome shows its bar, and every page is lower from then on.
       const own = await agent.open(
         site.url(`works.html?page=own&place=left%3D20,top%3D${low + 20},width%3D300,height%3D200`),
       );
       // Of an app that is not in front macOS tells no page where the mouse is.
-      await clicks(Math.floor(left / 2), Math.floor(low / 2));
+      await clicks(Math.floor((sides[0]![0]! + sides[0]![1]!) / 2), Math.floor(low / 2));
       const spots = [await cornerOfFront(here, 'left'), await cornerOfFront(here, 'right')];
       // Beside the field, and never twice in the same place: that can be a double click.
       let count = 0;
