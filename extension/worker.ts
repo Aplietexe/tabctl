@@ -5,6 +5,7 @@ import * as debug from './debug.ts';
 import * as downloads from './downloads.ts';
 import * as focus from './focus.ts';
 import * as frames from './frames.ts';
+import * as front from './front.ts';
 import * as fullScreen from './full-screen.ts';
 import * as port from './port.ts';
 import * as requests from './requests.ts';
@@ -88,25 +89,37 @@ const none = (work: Promise<unknown>): Promise<null> => work.then(() => null);
 
 const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']> } = {
   hello,
-  begin: ({ same }) => none(same ? windows.markAgain().catch(() => {}) : windows.remember()),
+  begin: ({ same, isFrontKept }) => {
+    front.start(isFrontKept);
+    return none(same ? windows.markAgain().catch(() => {}) : windows.remember());
+  },
   tabs: tabs.all,
   create: tabs.create,
   close: ({ tab }) => none(chrome.tabs.remove(tab)),
-  attach: debug.attach,
+  attach: async (give) => {
+    const target = await debug.attach(give);
+    await front.allTold();
+    return target;
+  },
   detach: ({ tab }) => none(debug.detach(tab)),
-  sync: async () => null,
-  ready: async ({ tab, windowTitle }) => {
+  sync: () => none(front.allTold()),
+  ready: async ({ tab }) => {
     await fullScreen.settled(tab);
     await debug.ready(tab);
-    if (!windowTitle) return null;
-    const current = await chrome.tabs.get(tab);
-    const shown = current.active ? current : (await chrome.tabs.query({ windowId: current.windowId, active: true }))[0];
-    return shown?.title?.slice(0, 40) || null;
+    await front.checks(tab);
+    return null;
   },
+  persons: async ({ seen }) => {
+    focus.isTold(seen);
+    // The titles of others can have changed since they were told.
+    await front.looks();
+    return null;
+  },
+  reasons: ({ window }) => front.reasons(window),
   cdp: async (give) => {
-    const send = () => debug.command(give);
-    const reply = await focus.pressing(give.tab, give.params, send, give.guardedUntil);
-    return (reply ?? {}) as JsonObject;
+    const { tab, params } = give;
+    const run = (): Promise<object | undefined> => front.inputs(tab, params, () => debug.command(give));
+    return ((await focus.pressing(tab, params, run)) ?? {}) as JsonObject;
   },
   api,
   closedParts,
@@ -120,11 +133,12 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
   },
 };
 
-debug.listen((tab) => void windows.keepOursInFront(tab).catch(() => {}));
+debug.listen((tab, opener) => void windows.keepsApart(tab, opener).catch(() => {}));
 frames.listen();
 tabs.listen();
 windows.listen();
 focus.listen();
+front.listen();
 fullScreen.listen();
 apps.listen();
 downloads.listen();

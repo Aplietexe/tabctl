@@ -8,6 +8,7 @@ import type { Fact } from '../shared/facts.ts';
 import { withoutLogin } from '../shared/login-in-address.ts';
 import type { JobId, ProfileId, TabId } from '../shared/names.ts';
 import { Secrets } from '../shared/secrets.ts';
+import { system } from '../os/system.ts';
 import type { Answer, Ask } from '../shared/wire.ts';
 import type { Browser } from './browser.ts';
 import { ChannelEnded } from './channel.ts';
@@ -107,7 +108,7 @@ export async function startProgram(around: Around): Promise<Program> {
   ]);
   const same = sameBrowser(savedTabs, browserRun);
   // Before anybody asks which tabs are in the agents' window.
-  await browser.call('begin', { same: same === true });
+  await browser.call('begin', { same: same === true, isFrontKept: system.isFrontKept === true });
   const open = await browser.call('tabs', {});
   // Also those of the person. Another browser's numbers say nothing.
   const there = new Set(same === false ? [] : open.map(({ id }) => id));

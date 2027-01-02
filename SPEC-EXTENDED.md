@@ -59,10 +59,26 @@ The person the tool is for has not read this page, so it asks for nothing new. W
   - **Seen on macOS:** `activateWithOptions` can take effect up to 0.5 s after it was called. A person who had clicked into Chrome meanwhile was thrown out, in 3 of 8 tries. **Worked:** when the app before comes back after a click on the browser, the browser is brought to the front again. That takes about 0.1 s.
   - **Seen on macOS:** a click on an app that is not in front only brings it there. The page never hears of it.
   - **Windows.** The helper snapshots the existing windows before creation. If the same other app still has focus and exactly one new Chrome window has the agents' title, it puts that window behind the older windows of the same process without activating it.
-  - **X11.** During a press, the helper asks the background window of the pressed tab to decline keyboard focus. It matches up to 40 bytes of the title against windows of that Chrome process. Equal prefixes can match several windows. During creation or without a match, it protects all background windows of that process. A press delayed more than a second can still cause a brief switch.
-    - A switch to another window protects the one the person left against an unfinished press. While a press or activation is pending, the helper reads the time, button number and window of XInput 2 presses on relevant Chrome windows. It never receives keystrokes.
-    - The helper preserves Chrome’s other hints and explicitly restores input on windows it marked. If the helper dies, the program starts a cleanup process. If both die, the next helper can clear marks left by a dead process for the same browser.
-    - A keyboard grab releases all the windows. Menus and shortcuts look like Alt+Tab, so the next agent press can wait up to a second for a switch. If the same app stays active, the helper restores the stacking order when Chrome raises a window. For popups it matches native activation requests to the times Chrome reports.
+  - **X11.** One pure function decides what is in front, [core/front.ts](src/core/front.ts). The helper tells it what the X server says, in the server's order, and does what it orders.
+    - **An act of an agent** is a press or its release. Its window is found by the title of its tab, and closed for the keyboard first (the input flag of `WM_HINTS`). If no title fits, or several do, all of those windows are. The agent waits until the X server has that. The window opens again when Chrome and the window manager have done all that came before the end of the act, or after 0.3 s if an act takes that long.
+    - **What a page opens later** nobody can foresee. The extension reports it with the time that Chrome gives it. The first request for a window that is not older than that belongs to it, also when the report comes after the request. The person gets their window back.
+    - **A window that a page opened** is never what a link in another app or the tab search leads to. So whatever Chrome wants of it by itself is its page's doing, such as `popup.focus()`.
+    - **Everything else is the person's**: a click, a window from a list, a switch by the keyboard, a notification, a link. While a menu or a switch by the keyboard holds the keys, nothing is closed. If the window in front is gone, or the desktop is another one, what the window manager chooses next is no choice of the person's.
+    - **How it knows what is done.** The window manager gets a request to move a window of ours, and Chrome a `_NET_WM_PING`. Both answer in their turn. **Seen:** 0.03–0.5 ms for the window managers, up to 5 ms for KWin, and in 96 runs no request of Chrome came after its answer.
+    - Windows that an agent raised go back to where they were. No keys are read. If the helper dies it is started again, up to five times, and opens the windows that the one before had closed.
+  - **Seen on X11**, with Chrome 159:
+    - A press in the tab in front makes one request, 0.3–1.1 ms after the command. A tab that a page opens makes two, a window three, and that window can get the keyboard before its first request.
+    - The file window of a page keeps the keyboard while an agent acts in the same Chrome window.
+  - **Seen of window managers.** The imitated screen in `test/unit/core/front-world.ts` behaves like this.
+
+    | | Openbox | Xfwm4 | KWin (X11) |
+    |---|---|---|---|
+    | Chrome wants a window that is closed for the keyboard | It comes up, without the keyboard | The same | Nothing happens |
+    | A taskbar, or the helper, wants a window | It comes up with the keyboard | The same | The same, also on another desktop, and the person is taken there |
+    | Chrome wants a window on another desktop | Nothing happens | It comes to this desktop | The person is taken to that desktop, unless the window is closed |
+    | The window in front goes | The one used last is next | The highest is next | The one used last is next |
+    | A window is to go under another | It goes under all of them | It goes right there. If it had the keyboard, the highest window gets that | It goes right there, and keeps the keyboard |
+    | A switch by the keyboard | Leaves out what is closed | The same | The same |
 
 ## 5. Not being recognised
 
@@ -154,6 +170,7 @@ The person the tool is for has not read this page, so it asks for nothing new. W
   - **Going on anyway. Worked:** the program asks the server itself and hands the browser the answers, for one host, in one tab. The browser stores the cookies. Another tab, and the person afterwards, are still warned.
 - **Servers that ask for a name and a password. Seen:** without an answer, the page stays empty, and a picture, frame or worker waits for ever behind a window. **Worked:** the extension answers for tabs that scripts use, as with Cancel, and the page gets what the server sends then.
   - **Seen:** a page that was opened with a name and a password in its address cannot make relative requests: "Request cannot be constructed from a URL that includes credentials". The browser remembers the login, so the plain address works afterwards. Its history keeps the address without them.
+  - **Seen:** after a restart Chrome can load an agent's tab before the program is there. The server's question then has no answer, and the page stays empty. **Worked:** the extension notes it and loads the page again at its first use.
   - Of a proxy the extension answers nothing: "Cancel" of one extension wins over the login of another, such as that of a VPN.
 - When a script ends, every function it changed in a tab of the person is put back.
 
@@ -211,7 +228,13 @@ The person the tool is for has not read this page, so it asks for nothing new. W
 
 | What can still happen | What tabctl does |
 |---|---|
-| A brief window change can redirect a click or key | In the [original typing check](issues.md#prevent-chrome-taking-focus-when-acting-in-a-persons-selected-tab-on-x11) on Openbox, all 1,440 letters reached the foreground app. A popup arriving independently or a window manager ignoring focus hints can still cause a brief switch. An external link opened during a press or popup can open behind the active app. Openbox can already have skipped Chrome when it tells the helper about Alt+Tab. Keep Alt down and cycle with Tab to reach Chrome. A click can land on a window between its rise and the helper restoring the stacking order. |
+| On X11 a click or key goes astray in the few ms in which something of an agent is in front | A tab or window that a page opens or focuses is in front for 2–25 ms, measured on three window managers. Then the person gets their window back. A click that lands in it in that moment counts as going there, because it looks like any other click. |
+| On X11 the person leaves a window or a desktop in the very ms in which they get it back | It can bring them back once. They have to leave again. Nobody can take back a request that is on its way to the window manager. |
+| On X11 the helper does not get to run for a second, or dies more than five times | The agent goes on without it. A press can then bring its window over the person's app, and it stays there. If the helper runs again, its next start puts right what is closed. |
+| On X11 two things of a page and of the person fall in the same few ms | The person's own new window can be taken for the page's, or the other way round. In about 6 million random orders on an imitated screen, a promise was broken 3 times. |
+| On X11 an agent clicks in a minimized window | Openbox and Xfwm4 show it again, without the keyboard. |
+| On X11 a page of an agent brings a tab to the front that it opened earlier, and no click of the agent made it do so | The agents' window comes to the front and stays there. A person who picks that tab in Chrome's tab search makes the same request. |
+| On X11 the person was in the agents' window, goes to another desktop and comes back | They are in the window of their own that they used last. |
 | A redirect opens an app prompt, or a password manager interrupts the connection while a page asks a question | Reports the possible prompt and how to check the result. Chrome can leave the question open. The agent decides whether to retry. |
 | A permission request runs before the connection or outside the startup check | Warns about possible clipboard, camera or microphone requests when there is evidence. Some requests can still be missed. |
 | Another extension wants to answer a server authentication challenge | Cancels to avoid waiting for a person. The answer explains the conflict. |

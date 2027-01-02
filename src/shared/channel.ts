@@ -34,9 +34,10 @@ export interface Ops {
   hello: { give: object; get: Hello };
   /**
    * Comes before anything about tabs and windows. `same`: this is still the browser that the last program was in. Only then
-   * does the number that a window had before still mean that window.
+   * does the number that a window had before still mean that window. `isFrontKept`: a helper outside keeps the person's
+   * window in front, and the extension only says what agents opened.
    */
-  begin: { give: { readonly same: boolean }; get: null };
+  begin: { give: { readonly same: boolean; readonly isFrontKept: boolean }; get: null };
   tabs: { give: object; get: readonly BrowserTab[] };
   /** A new blank tab in the agents' window, complete and never unloaded by the browser. */
   create: { give: object; get: { readonly tab: TabId } };
@@ -61,7 +62,15 @@ export interface Ops {
   /** The reply comes after any events already on their way from the extension. */
   sync: { give: object; get: null };
   earlyPermissions: { give: { readonly tab: TabId }; get: readonly EarlyPermission[] };
-  ready: { give: { readonly tab: TabId; readonly windowTitle?: boolean }; get: string | null };
+  /** The page is ready for a click or a key. Both can bring the window in front, so all that prevents that is said before. */
+  ready: { give: { readonly tab: TabId }; get: null };
+  /** Somebody outside of the browser sees where the person is, or does not see that any more. */
+  persons: { give: { readonly seen: SeenPerson | null }; get: null };
+  /**
+   * All that the extension knows of reasons for a window to come in front is told before the reply. `window`: the browser
+   * wants this one in front, and that is not explained yet. The reply is about that one.
+   */
+  reasons: { give: { readonly window: number | null }; get: LastInput | null };
   cdp: {
     give: {
       readonly tab: TabId;
@@ -69,7 +78,6 @@ export interface Ops {
       readonly method: string;
       readonly params: JsonObject;
       readonly heardThrough?: number;
-      readonly guardedUntil?: number;
     };
     get: JsonObject;
   };
@@ -86,10 +94,62 @@ export type Op = keyof Ops;
 /** How a server's answer began. A header that was not there is empty. */
 export type Answer = { readonly status: number; readonly disposition: string; readonly type: string };
 
+/** The extension does not see all windows, such as those of a private session. */
+export interface SeenWindow {
+  readonly window: number;
+  /** What stands on it: the title of the tab in front. */
+  readonly title: string;
+  /** Agents use the tab in front there, or only others. */
+  readonly use: 'front' | 'behind' | null;
+  /** The new tabs of agents open there. */
+  readonly isOurs: boolean;
+  /** When the browser last said that this is the last one in front. The highest number is the latest, and 0 is never. */
+  readonly lastAt: number;
+  /** Since then it has said so of no other one, also not of one that the extension does not see. */
+  readonly isLast: boolean;
+  /** When an agent was about to do something there while the browser knew that the page lacks the keyboard. As `lastAt`. */
+  readonly doubtedAt: number;
+  /** A page that agents use asks there whether it may be left, and nobody has answered yet. */
+  readonly isAsking: boolean;
+}
+/** What somebody outside of the browser says of the person. */
+export interface SeenPerson {
+  /** The windows in which they were since then, the latest first, and null where nobody can tell which one it was. */
+  readonly windows: readonly (number | null)[];
+  /** Theirs on the desktop that is shown. */
+  readonly here: readonly number[];
+  /** Because of agents the browser can take these for used later than they were. */
+  readonly led: readonly number[];
+}
+/** Because of whom the browser made this window, or wants it in front. */
+export interface Reason {
+  readonly window: number;
+  /** What a page of an agent does is the agents'. */
+  readonly of: 'agents' | 'person';
+  readonly at: number;
+  /** In that page. So it can have been the person after all. */
+  readonly last: LastInput | null;
+}
+export type What =
+  /**
+   * There is a new window. Of some of the person's nothing is said. `isPopup`: it has only one tab, whatever happens.
+   * `isOurs`: the new tabs of agents open there, so it does not want to be in front.
+   */
+  | { readonly on: 'newWindow'; readonly isPopup: boolean; readonly isOurs: boolean }
+  /** The browser wants the window in front, once. Of much that the person does nothing is said, and of some that agents do. */
+  | { readonly on: 'caused' };
+export type Cause = What & Reason;
+/** A page can open a window or bring one up only if somebody pressed something just before, there or in one that it knows. */
+export interface LastInput {
+  /** When an agent last did in one of these pages, if that was so lately that something can come of it. */
+  readonly since: number | null;
+  /** One of them was in front in each of these windows until then, or still is. So the person can have pressed there. */
+  readonly seenIn: readonly { readonly window: number; readonly until: number | null }[];
+}
+
 export type BrowserEvent =
   | {
       readonly on: 'cdp';
-      readonly at?: number;
       readonly tab: TabId;
       readonly session?: string;
       readonly method: string;
@@ -102,7 +162,6 @@ export type BrowserEvent =
    */
   | {
       readonly on: 'popup';
-      readonly at?: number;
       readonly tab: TabId;
       readonly opener: TabId;
       readonly url: string;
@@ -134,7 +193,9 @@ export type BrowserEvent =
    */
   | { readonly on: 'came'; readonly tab: TabId; readonly method: string; readonly url: string; readonly at: number }
   | { readonly on: 'front' }
-  | { readonly on: 'refocused'; readonly at: number; readonly started?: number }
+  /** All windows that the extension sees, and where agents use tabs there. */
+  | { readonly on: 'uses'; readonly windows: readonly SeenWindow[] }
+  | Cause
   /** The browser did not show what the tab went to. `answer`: what the server had said before, if it did. */
   | {
       readonly on: 'refused';

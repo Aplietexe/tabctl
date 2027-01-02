@@ -1,13 +1,26 @@
 // Chrome can focus the agents' window when it opens, when a page opens a popup, or when a script presses in it.
 // Give the focus back in those cases and leave a deliberate switch alone.
+import type { SeenPerson } from '../src/shared/channel.ts';
 import { isAgents } from './debug.ts';
+import { isKept } from './front.ts';
 import { tell } from './port.ts';
 import { agentsWindow, isOurPage, tabInFront, windowInFront } from './windows.ts';
 
 const NONE = chrome.windows.WINDOW_ID_NONE;
 
-let persons: number[] = [];
+/** The windows in which the person was, the latest first. */
+let persons: readonly number[] = [];
+/** What somebody outside says of them. */
+let said: SeenPerson | undefined;
 let since = 0;
+/** null: nobody says it any more. */
+export function isTold(seen: SeenPerson | null): void {
+  if (!seen) persons = latest().filter((window) => window !== null);
+  said = seen ?? undefined;
+  tell({ on: 'front' });
+}
+/** Until somebody outside has looked, it is as known here. */
+const latest = (): readonly (number | null)[] => (said && said.windows.length > 0 ? said.windows : persons);
 const agents = new Set<number>();
 /** From when and until when a window can get the focus from us. */
 const comes = new Map<number, { readonly from: number; readonly until: number }>();
@@ -16,7 +29,10 @@ const OPENING_MS = 3_000;
 /** The focus can still be on its way to a window that the person has left since. Nobody leaves one and is back so soon. */
 const SOON_MS = 500;
 
-export const isPersonIn = (window: number): boolean => window === persons[0];
+export const isPersonIn = (window: number): boolean => window === latest()[0];
+export const knownPersons = (): SeenPerson => ({ here: [], led: [], ...said, windows: latest() });
+/** If nobody does, the browser knows it. */
+export const saidPersons = (): SeenPerson | undefined => said && knownPersons();
 
 const pendingTabFocus = new Set<{ readonly window: number }>();
 /** While Chrome is paused, the system can focus a popup before Chrome reports it. */
@@ -25,8 +41,7 @@ async function expectTabFocus(window: number): Promise<void> {
   pendingTabFocus.add(one);
   for (let i = 0; i < 10 && pendingTabFocus.has(one); i++) {
     await new Promise((next) => setTimeout(next, SOON_MS / 10));
-    if ((await windowInFront().catch(() => undefined)) === window && !isPersonIn(window) && pendingTabFocus.delete(one))
-      void sendBack(window);
+    await windowInFront().catch(() => undefined);
   }
   pendingTabFocus.delete(one);
 }
@@ -52,20 +67,15 @@ export function markAgents(window: number, ms = OPENING_MS): void {
 
 /** After so many ms each. A system that is busy or refuses it says nothing of that. */
 const AGAIN_MS = [100, 200, 400, 800];
-let guardedUntil = 0;
 
 /** Until when the focus that comes to the window the person was in last is our doing: they can be in another app. */
 let returning = 0;
 function giveBack(): void {
   const [window] = persons;
   if (window === undefined) return void findPerson();
-  const started = Date.now();
-  returning = started + 600;
+  returning = Date.now() + 600;
   mayCome(window, 600);
-  chrome.windows
-    .update(window, { focused: true })
-    .then(() => tell({ on: 'refocused', at: Date.now(), started }))
-    .catch(() => {});
+  chrome.windows.update(window, { focused: true }).catch(() => {});
 }
 
 /**
@@ -80,10 +90,10 @@ async function findPerson(): Promise<void> {
   giveBack();
 }
 
-// Chrome can report focus even when X11 kept the keyboard in another app. Requesting a Chrome window would take it.
+/** At once, and again for as long as a window that came by itself is still in front, such as `from`. */
 async function sendBack(from?: number): Promise<void> {
-  if (Date.now() < guardedUntil) tell({ on: 'refocused', at: Date.now() });
-  else giveBack();
+  if (isKept()) return;
+  giveBack();
   for (const ms of AGAIN_MS) {
     await new Promise((next) => setTimeout(next, ms));
     const now = await windowInFront().catch(() => undefined);
@@ -107,16 +117,7 @@ const PRESS = /^(mousePressed|touchStart)$/;
  * In Chrome a press in the tab in front of a window brings that window to the front. That is so in the person's own tabs,
  * and nothing about the press changes it. So the front goes back to where the person is.
  */
-export async function pressing<T>(
-  tab: number,
-  { type }: { type?: unknown },
-  run: () => Promise<T>,
-  until = 0,
-): Promise<T> {
-  if (until && Date.now() < until) {
-    guardedUntil = until;
-    return run();
-  }
+export async function pressing<T>(tab: number, { type }: { type?: unknown }, run: () => Promise<T>): Promise<T> {
   if (typeof type !== 'string' || !PRESS.test(type)) return run();
   const latest = Date.now() + 600;
   pressed.set(tab, latest);
@@ -154,16 +155,19 @@ async function hasFocus(window: number, at: number): Promise<void> {
   if (window === NONE) return;
   // At once if possible. A listener that comes after this one would ask the browser something first.
   if (looking) await looking;
-  const byPress = cameByPress(window);
-  const ours = isOurDoing(window) || consumeTabFocus(window) || byPress;
-  if (byPress) tell({ on: 'refocused', at });
+  if (isKept()) return said ? undefined : isIn(window, at);
+  const ours = isOurDoing(window) || consumeTabFocus(window) || cameByPress(window);
   if (isPersonIn(window)) returning = 0;
   else if (ours) return void sendBack(window);
-  else {
+  if (!ours) isIn(window, at);
+}
+/** The person came to this window. */
+function isIn(window: number, at: number): void {
+  if (!isPersonIn(window)) {
     persons = [window, ...persons.filter((other) => other !== window)];
     since = at;
   }
-  if (!ours) tell({ on: 'front' });
+  tell({ on: 'front' });
 }
 
 /**
@@ -193,7 +197,9 @@ export function listen(): void {
   });
   chrome.windows.onRemoved.addListener((window) => {
     for (const known of [agents, comes, empty]) known.delete(window);
-    persons = persons.filter((other) => other !== window);
+    const isOther = (other: number | null): boolean => other !== window;
+    persons = persons.filter(isOther);
+    if (said) said = { ...said, windows: said.windows.filter(isOther), here: said.here.filter(isOther) };
   });
   chrome.windows.onCreated.addListener(({ id }) => {
     if (id !== undefined) empty.add(id);

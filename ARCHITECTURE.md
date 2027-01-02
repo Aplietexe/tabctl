@@ -11,13 +11,13 @@ harness ── connector ──(same machine: local port)───────�
 
 | Folder | What it is | May use |
 |---|---|---|
-| `src/core/` | What tabctl decides: tabs, jobs, updates. Events and the time go in, orders come out | Nothing outside the folder. No clock, promise or browser. The build refuses them |
+| `src/core/` | What tabctl decides: tabs, jobs, updates, and on X11 which window is in front. Events and the time go in, orders come out | Nothing outside the folder. No clock, promise or browser. The build refuses them |
 | `src/shared/` | Types and small pure functions used by several parts: names, messages, the way out for text, site names | Nothing outside the folder but Node's own `crypto` and `fs` where needed |
 | `src/program/` | Started by the browser. Carries out the core's orders, runs scripts with Playwright | everything in `src/` except `connector` and `command` |
 | `src/page/` | Functions sent into web pages as they are written. Each stands alone: no imports used at run time | The page |
 | `src/connector/` | `mcp.ts` is the small fixed piece. It loads `ask.ts` of the current version for each call | `shared`, `os`, `program/shell/closed.ts` |
 | `src/command/` | `tabctl setup`, `update`, `serve`, and running a script from a shell | `shared`, `connector`, `os`, `core/rollout.ts` |
-| `src/os/` | One file for each system | Node |
+| `src/os/` | One file for each system | Node, `core/front.ts` |
 | `extension/` | Connects Chrome tabs to the program and manages the agents' window | `chrome.*`, types from `src/shared` |
 
 The contracts between them are types: [channel.ts](src/shared/channel.ts) between extension and program, [wire.ts](src/shared/wire.ts) between machines, [names.ts](src/shared/names.ts).
@@ -37,7 +37,7 @@ One owner for each thing that can change. Others ask it.
 | Passwords and marked secrets, `store` of each tab | The program, memory only | An update, handed over through memory. Their names are on disk, so that a loss can be told |
 | Which addresses tabs marked secret have shown | `program/secret-pages.ts` | Everything, as hashes in `tabs/<profile>.secret.json`: the browser's history outlives the tab, and does not say whose it was |
 | Which window is the agents' | The extension | Its marker page identifies the window across restarts |
-| Which windows the person was in, and whether a change of focus is their doing | `extension/focus.ts` | Nothing: read again when the extension starts |
+| Which windows the person was in, and whether a change of focus is their doing | On X11 `core/front.ts`, run by the helper. The extension only reports there, and asks for no window. Elsewhere `extension/focus.ts` | Nothing: read again when the helper or the extension starts |
 | Which version is installed | The file `current` | Everything |
 | Which code of the extension the browsers load | `extension/manifest.json` | Everything |
 
@@ -45,7 +45,7 @@ One owner for each thing that can change. Others ask it.
 
 Each has a check that fails without it.
 
-1. **The core decides, the rest carries out.** A branch on the state of a tab or job outside `src/core` is a fault. *Check:* `core/tsconfig.json`, oxlint, `scripts/code-rules.ts`.
+1. **The core decides, the rest carries out.** A branch on the state of a tab or job, or on X11 on whose doing a change of the front was, is a fault outside `src/core`. *Check:* `core/tsconfig.json`, oxlint, `scripts/code-rules.ts`.
 2. **One way out.** Every text for an agent is made in `shared/answer.ts`. Text from a page has its own class, `PageText`, and does not fit in a message unless quoted. Passwords are taken out there, before anything is cut. So each has to be known by then: a key tells it from our own script world before what the page answers, and after a call that can bring a field out the fields are read, before the script goes on (`program/passwords.ts`). *Check:* the compiler, and a search through every answer in every test.
 3. **One way in.** What comes from a page, the extension, another machine or a file is `unknown` until a parser where it arrives has checked it.
 4. **Unknown is a value.** What is reported is known, pending or unknown. A time limit gives unknown, never "no change".
@@ -198,7 +198,8 @@ What versions agree on for good, because one starts the other: `prepare` and `ta
 | The extension attaches to a popup as it opens. The program checks Chrome's log and any dialog close event. | Chrome sometimes dismisses a question before sending its text. A missing message must stay distinct from an empty one. |
 | Permission checks start while the page loads. The agent gets a separate warning for a possible early request. | Pausing the first script can prevent a frame in another tab from ever loading. Adding a report-only permission policy makes Chrome send extra reports to the page. |
 | Input waits for the page to draw | Chrome can acknowledge an early click even though the page received nothing |
-| A helper keeps track of the foreground app on macOS, Windows and X11 | On X11 the [helper](src/os/front.linux.ts) matches the title of the pressed tab to Chrome windows and temporarily disables focus on matches behind the active window. The [extension](extension/focus.ts) lets the helper respond first. A keyboard grab releases all windows and may delay the next press by a second. The next helper checks for abandoned input hints. |
+| A helper keeps track of the foreground app on macOS, Windows and X11 | The browser does not know which app the person is in |
+| On X11 the [helper](src/os/front.linux.ts) goes by the order in which things happened, never by how close in time they were | A press of an agent, a page that opens something, a link in another app and a notification all make Chrome send the same request. How close in time two of them were depends on how busy the computer is, and every fix that went by it left another case. The X server puts all requests in one order. The helper asks Chrome and the window manager to answer, and knows from the answers what each has done by then. A request that no act of an agent explains is the person's |
 | The box of a window that asked something too early is closed, and that is told | The page and the one that opened it stood still for ever |
 | No time limit on commands that run code | Pages working for more than 15 s failed |
 | Files cross in the connection that is already open, with their hash | No second login for each file, works for any way to reach a machine, and "complete" is checked |
@@ -228,6 +229,7 @@ The question is not whether the tests pass but **which broken product would stil
 | Page text is not ours | A line break that JavaScript does not split at | The gate has the program's own list of lines. Nothing else may carry the mark |
 | Survives | Works after a clean end, not after a power cut | Ended with `kill -9`, files cut short, connections cut by the gate at every message in turn. Disks made of files, copied at the moment of the cut: what was not made safe is missing |
 | Leaves the person alone | The test types more slowly than people do | Real key presses from the system, counted by the page they belong to |
+| The person stays where they went | Each test repeats the one case that was reported. Nobody minimises a window, changes the desktop or clicks just when a page opens something | `test/unit/core/front.test.ts` plays 60,000 random orders on an imitated screen, with the manners of three window managers. The judge knows only where the person went. `test/end-to-end/person/moving-about.ts` does the same in a real browser, where a judge that is wrong about window managers shows |
 | Works installed | Tests run from the source folder | `setup` on a machine that has never seen it, then a new session of each harness |
 
 - **The gate** sits between browser and program in tests, as the program the browser starts. It can hold, drop or cut a message and keeps the log. The product has no code for it.

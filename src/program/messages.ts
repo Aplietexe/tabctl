@@ -1,5 +1,15 @@
 // Everything the extension says is checked here before anything else sees it.
-import type { BrowserEvent, BrowserTab, Hello, Json, JsonObject, Op, Ops, ToProgram } from '../shared/channel.ts';
+import type {
+  BrowserEvent,
+  BrowserTab,
+  Hello,
+  Json,
+  JsonObject,
+  LastInput,
+  Op,
+  Ops,
+  ToProgram,
+} from '../shared/channel.ts';
 import type { TabId } from '../shared/names.ts';
 
 export const isObject = (value: Json | undefined): value is JsonObject =>
@@ -15,15 +25,31 @@ export const textIn = (from: JsonObject, name: string): string => {
   return typeof value === 'string' ? value : '';
 };
 
-type Kind = 'number' | 'string' | 'string?' | 'boolean' | 'object';
+type Kind = 'number' | 'number?' | 'string' | 'string?' | 'boolean' | 'object' | 'windows' | 'places' | 'input?';
 const fits = (value: Json, fields: Readonly<Record<string, Kind>>): value is JsonObject =>
   isObject(value) &&
   Object.entries(fields).every(([name, kind]) => {
     const field = value[name];
-    if (kind === 'string?') return field === null || typeof field === 'string';
+    if (kind === 'string?' || kind === 'number?') return field === null || typeof field === kind.slice(0, -1);
+    if (kind === 'windows') return Array.isArray(field) && field.every((window: Json) => fits(window, SEEN_WINDOW));
+    if (kind === 'places') return Array.isArray(field) && field.every((place: Json) => fits(place, SEEN_IN));
+    if (kind === 'input?') return field === null || (field !== undefined && fits(field, LAST_INPUT));
     return kind === 'object' ? isObject(field) : typeof field === kind;
   });
 
+const SEEN_WINDOW = {
+  window: 'number',
+  title: 'string',
+  use: 'string?',
+  isOurs: 'boolean',
+  lastAt: 'number',
+  isLast: 'boolean',
+  doubtedAt: 'number',
+  isAsking: 'boolean',
+} as const;
+const SEEN_IN = { window: 'number', until: 'number?' } as const;
+const LAST_INPUT = { since: 'number?', seenIn: 'places' } as const;
+const CAUSE = { window: 'number', of: 'string', at: 'number', last: 'input?' } as const;
 const EVENTS: { readonly [K in BrowserEvent['on']]: Readonly<Record<string, Kind>> } = {
   cdp: { tab: 'number', method: 'string', params: 'object' },
   detached: { tab: 'number', why: 'string' },
@@ -39,7 +65,9 @@ const EVENTS: { readonly [K in BrowserEvent['on']]: Readonly<Record<string, Kind
   asksPassword: { tab: 'number', url: 'string', proxy: 'string?' },
   came: { tab: 'number', method: 'string', url: 'string' },
   front: {},
-  refocused: { at: 'number' },
+  uses: { windows: 'windows' },
+  newWindow: { isPopup: 'boolean', isOurs: 'boolean', ...CAUSE },
+  caused: CAUSE,
   download: { item: 'object', created: 'boolean' },
 };
 
@@ -48,8 +76,6 @@ const isEvent = (value: Json | undefined): value is BrowserEvent & JsonObject =>
   typeof value['on'] === 'string' &&
   Object.hasOwn(EVENTS, value['on']) &&
   fits(value, EVENTS[value['on'] as BrowserEvent['on']]) &&
-  (value['at'] === undefined || typeof value['at'] === 'number') &&
-  (value['started'] === undefined || typeof value['started'] === 'number') &&
   ['undefined', 'string'].includes(typeof value['session']);
 
 export function toProgram(value: Json): ToProgram | null {
@@ -101,7 +127,9 @@ export const RESULTS: { readonly [O in Op]: (value: Json) => Ops[O]['get'] } = {
   begin: nothing,
   close: nothing,
   detach: nothing,
-  ready: (value) => (typeof value === 'string' ? value : null),
+  ready: nothing,
+  persons: nothing,
+  reasons: (value) => (value === null ? null : (expect(value, LAST_INPUT) as unknown as LastInput)),
   sync: nothing,
   reload: nothing,
 };

@@ -7,6 +7,8 @@ type Told = (source: { tabId: number }, why: string) => void;
 let isConnected = false;
 let endsAtOnce = false;
 let made = 0;
+/** The browser takes until then to connect. */
+let connects: Promise<void> | undefined;
 const listeners: Told[] = [];
 /** A command that the browser does not answer. */
 let never = '';
@@ -18,6 +20,7 @@ let says: (source: { tabId: number }, method: string, params: object) => void = 
 async function answer(name: string, given: readonly unknown[]): Promise<unknown> {
   if (name === 'tabs.get') return { id: 1, status: 'complete', discarded: false };
   if (name === 'debugger.attach') {
+    await connects;
     if (isConnected) throw new Error('Another debugger is already attached to the tab with id: 1.');
     made++;
     isConnected = !endsAtOnce;
@@ -47,6 +50,7 @@ Object.assign(globalThis, { chrome: api() });
 
 interface Debug {
   attach(give: { tab: number; agents: boolean; does: 'acts' }): Promise<unknown>;
+  detach(tab: number): Promise<void>;
   command(give: { tab: number; method: string; params: object; heardThrough?: number }): Promise<unknown>;
   listen(adopted: () => void): void;
 }
@@ -62,6 +66,19 @@ test('a connection that ended before it was said to be made is made anew the nex
   await assert.rejects(connect(), /Debugger is not attached/);
   assert.deepEqual(await connect(), { target: 'target' });
   assert.equal(made, 2);
+});
+
+test('a tab that is let go of while the browser still connects it does not stay connected', async () => {
+  await debug.detach(1);
+  const slow = Promise.withResolvers<void>();
+  connects = slow.promise;
+  const connecting = debug.attach({ tab: 1, agents: true, does: 'acts' });
+  const isRefused = assert.rejects(connecting, /Nobody uses the tab any more/);
+  await debug.detach(1);
+  slow.resolve();
+  await isRefused;
+  assert.equal(isConnected, false);
+  connects = undefined;
 });
 
 test('a PDF that the browser never finishes fails, and says what helps', async (t) => {

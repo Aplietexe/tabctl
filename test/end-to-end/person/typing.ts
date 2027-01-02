@@ -6,7 +6,7 @@ import { FILLER, page } from '../support/site/kit.ts';
 import { sleep, until } from '../support/wait.ts';
 
 /** Milliseconds from one key of the person to the next. */
-const EVERY = 25;
+export const EVERY = 25;
 const ABC = 'abcdefghijklmnopqrstuvwxyz';
 /** Agents only ever type capitals here, the person only small letters. */
 const FORM = page(
@@ -112,7 +112,7 @@ const strays = (t: Test) =>
  * that time are gone, and one more each time, because a key goes down and up. Any other loss is a fault.
  */
 const POPUP_MS = 100;
-const LONGEST = IS_SLOW ? 1_500 : POPUP_MS;
+export const LONGEST = IS_SLOW ? 1_500 : POPUP_MS;
 const whileAway = ({ away, outside }: Outcome): number => {
   const elapsed = (times: readonly number[]) => times.reduce((sum, ms) => sum + ms, 0);
   if (Math.max(...away, ...outside) > LONGEST) return 0;

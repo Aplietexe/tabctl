@@ -8,7 +8,8 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { noteFront } from '../../harness/display.ts';
-import { sleep, until } from './wait.ts';
+import { manages, type Running } from '../../harness/managers.ts';
+import { until } from './wait.ts';
 
 const run = promisify(execFile);
 
@@ -16,11 +17,11 @@ const run = promisify(execFile);
 export class Display {
   readonly name: string;
   readonly focus: { window: number; at: number }[] = [];
+  readonly #manager: Running;
   readonly #programs: ChildProcess[];
 
-  private constructor(name: string, programs: ChildProcess[]) {
-    this.name = name;
-    this.#programs = programs;
+  private constructor(name: string, manager: Running, server: ChildProcess) {
+    [this.name, this.#manager, this.#programs] = [name, manager, [server]];
   }
 
   static async start(): Promise<Display> {
@@ -31,12 +32,9 @@ export class Display {
       server.once('error', no);
       server.stdio[3]?.once('data', (d: Buffer) => ok(`:${d.toString().trim()}`));
     });
-    // Without a window manager no window is ever "in front".
-    const manager = spawn('openbox', ['--sm-disable'], { env: { ...process.env, DISPLAY: name }, stdio: 'ignore' });
-    manager.once('error', () => undefined);
-    await sleep(200);
-    const display = new Display(name, [manager, server]);
-    noteFront({ ...process.env, DISPLAY: name }, (window) => display.focus.push({ window, at: Date.now() }));
+    const env = { ...process.env, DISPLAY: name };
+    const display = new Display(name, await manages(env), server);
+    noteFront(env, (window) => display.focus.push({ window, at: Date.now() }));
     return display;
   }
 
@@ -100,7 +98,20 @@ export class Display {
     return { id, typed: () => typed, [Symbol.dispose]: () => p.kill() };
   }
 
+  /** From now on, each time that anybody asks the window manager to put a window in front, or under another. */
+  requests(): readonly string[] {
+    const env = { ...process.env, DISPLAY: this.name };
+    const spy = spawn('xev', ['-root', '-1', '-event', 'substructure'], { env, stdio: ['ignore', 'pipe', 'ignore'] });
+    this.#programs.unshift(spy);
+    const all: string[] = [];
+    createInterface({ input: spy.stdout }).on('line', (line) => {
+      if (/_NET_ACTIVE_WINDOW|^ConfigureRequest/.test(line)) all.push(line);
+    });
+    return all;
+  }
+
   stop(): void {
+    this.#manager.end();
     for (const p of this.#programs) p.kill('SIGKILL');
   }
 }

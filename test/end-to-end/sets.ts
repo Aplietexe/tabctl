@@ -37,6 +37,8 @@ import { timeLimits } from './jobs/time-limits.ts';
 import { otherMachine, updatesOnTwoMachines } from './machines/other-machine.ts';
 import { updates, updatesWithExtension } from './machines/updates.ts';
 import { behindAMaximisedWindow, focus } from './person/focus.ts';
+import { asIfAlone } from './person/as-if-alone.ts';
+import { movingAbout } from './person/moving-about.ts';
 import { personsTabs, personsTabsServer, personsTabsWindow } from './person/persons-tabs.ts';
 import { typing, typingInPersonsTabs } from './person/typing.ts';
 import { untouchedBrowsing } from './person/untouched-browsing.ts';
@@ -111,6 +113,8 @@ export const SETS: readonly TestSet[] = [
   answerSize,
   typing,
   typingInPersonsTabs,
+  movingAbout,
+  asIfAlone,
   detectionSites,
   lateMessages,
 ];

@@ -2,6 +2,7 @@ import { timePasses } from '../../page/time-passes.ts';
 import type { Json, JsonObject } from '../../shared/channel.ts';
 import type { TabEvent } from '../browser.ts';
 import type { Channel } from '../channel.ts';
+import type { Front } from '../front.ts';
 import { isObject } from '../messages.ts';
 import { within } from '../within.ts';
 import { Coming, type Step } from './coming.ts';
@@ -17,6 +18,8 @@ const SHIFT_KEY = { key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, 
 /** It ends something that has begun in the page, and goes out right behind that. */
 const ends = ({ type }: JsonObject): boolean =>
   typeof type === 'string' && /^(mouseReleased|keyUp|touchEnd|touchCancel)$/.test(type);
+
+const presses = ({ type }: JsonObject): boolean => type === 'mousePressed' || type === 'touchStart';
 
 /** As Playwright sends it. On a Mac the browser is told also what the key does. */
 const ENTER = {
@@ -81,7 +84,7 @@ const always: May = async () => true;
 
 interface Outside {
   readonly channel: Channel;
-  pressing?(title: string | null): Promise<{ readonly guardedUntil: number; readonly release: () => void }> | undefined;
+  readonly front?: Pick<Front, 'ready'>;
   report(event: TabEvent): void;
 }
 
@@ -117,21 +120,19 @@ export class Input {
     const coming = this.#coming.get(line) ?? new Coming();
     this.#coming.set(line, coming);
     const check = line.owner === 'person' && !this.#awake.has(line);
-    const { type } = params;
-    const pointer = type === 'mousePressed' || type === 'touchStart' || type === 'mouseReleased' || type === 'touchEnd';
-    const title = this.#hasStops(line, pointer && process.platform === 'linux');
-    const ready = Promise.all([title, line.firstDrawing, check && this.#mustBeAwake(line)]);
-    return coming.run(params, ready, async (step) =>
-      this.#send(step, line, child, method, params, may, pointer ? await title : undefined),
-    );
+    const ready = Promise.all([this.#hasStops(line), line.firstDrawing, check && this.#mustBeAwake(line)]);
+    return coming.run(params, ready, (step) => this.#send(step, line, child, method, params, may));
   }
 
-  /** The extension has its stops in the page (extension/stops.ts). What a page asks for before that opens a window. */
-  async #hasStops(line: Line, windowTitle = false): Promise<string | null> {
+  /**
+   * The extension has its stops in the page (extension/stops.ts). What a page asks for before that opens a window. And by
+   * then it has said that an agent works there, so the person can be protected.
+   */
+  async #hasStops(line: Line): Promise<void> {
     const { connection } = line;
-    const title = await this.#outside.channel.ask('ready', { tab: line.tab, ...(windowTitle && { windowTitle }) });
+    await this.#outside.channel.ask('ready', { tab: line.tab });
+    await this.#outside.front?.ready();
     this.#stopped.set(line, connection);
-    return title;
   }
 
   /**
@@ -151,20 +152,9 @@ export class Input {
     all.set(line, { world: contextId, at: performance.now() });
   }
 
-  async #send(
-    step: Step,
-    line: Line,
-    child: Child,
-    method: string,
-    params: JsonObject,
-    may: May,
-    title?: string | null,
-  ): Promise<JsonObject> {
+  async #send(step: Step, line: Line, child: Child, method: string, params: JsonObject, may: May): Promise<JsonObject> {
     if (!ends(params) && !step.isHeld) await this.#goesOn(line);
     const to = await this.#to(line, child, method, params);
-    const watching = title !== undefined && this.#outside.pressing?.(title);
-    const guard = watching ? await watching : undefined;
-    using _protection = guard && { [Symbol.dispose]: guard.release };
     if (!(await may())) return {};
     const isStopped = (): boolean => line.connected && this.#stopped.get(line) === line.connection;
     const deliver = async (given: JsonObject, before: Promise<unknown>): Promise<Reply> => {
@@ -183,16 +173,16 @@ export class Input {
       };
       if ((step.isBehind() || !isStopped()) && !(await again())) return undefined;
       try {
-        return await line.once(method, given, to.child, again, guard?.guardedUntil);
+        return await line.once(method, given, to.child, again);
       } catch (error) {
         if (to.child === child || to.child === null || line.isFrame(to.child)) throw error;
         // The frame went away before it got this.
-        return line.once(method, { ...given, ...to.at }, child, again, guard?.guardedUntil);
+        return line.once(method, { ...given, ...to.at }, child, again);
       }
     };
     step.goes();
     to.keeps?.();
-    if (params['type'] === 'mousePressed' || params['type'] === 'touchStart') line.presses();
+    if (presses(params)) line.presses();
     const passes = to.passes.map(({ child, x, y }) => line.cdp(method, { ...params, x, y }, child).catch(() => {}));
     // One after the other: a capital letter is two.
     let last: Promise<unknown> = step.through;

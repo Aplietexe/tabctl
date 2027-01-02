@@ -1,5 +1,6 @@
-import { seemInFront } from './debug.ts';
+import { seemInFront, wasUsed } from './debug.ts';
 import { isPersonIn, markAgents } from './focus.ts';
+import { hadInput } from './front.ts';
 
 const OUR_PAGE = chrome.runtime.getURL('agents.html');
 
@@ -59,8 +60,11 @@ async function open(): Promise<number> {
   if (window?.id === undefined) throw Error('The browser did not open a window.');
   const { id } = window;
   await chrome.storage.local.set({ window: id });
-  // The next script finds this window by its page. Wait for Chrome to list it.
-  while ((await agentsWindow()) === undefined) await new Promise((next) => setTimeout(next, 20));
+  // The next script finds this window by its page. Wait for Chrome to list it, unless the person closes it before that.
+  while ((await agentsWindow()) === undefined) {
+    await chrome.windows.get(id);
+    await new Promise((next) => setTimeout(next, 20));
+  }
   return id;
 }
 
@@ -113,6 +117,32 @@ export async function keepOursInFront(tab: number): Promise<void> {
   await chrome.tabs.update(ours.id, { active: true });
 }
 
+/** The page that was in front there before this one goes back in front. */
+async function putsBack(tab: number, before: number): Promise<void> {
+  void seemInFront(tab).catch(() => {});
+  await chrome.tabs.update(before, { active: true }).catch(() => {});
+}
+/**
+ * What a page opens comes in front of its window also if that page is behind, where nobody but an agent can have pressed. A
+ * popup has room for one tab. What its page opens in another one comes in front of the window that the browser takes for the
+ * last one used, and that can be the person's. So it goes to those of the agents.
+ */
+export async function keepsApart(tab: number, opener: number): Promise<void> {
+  const [{ windowId, active }, from] = await Promise.all([chrome.tabs.get(tab), chrome.tabs.get(opener)]);
+  const [ours, before] = [await agentsWindow(), cameOver.get(tab)];
+  if (windowId === ours) return keepOursInFront(tab);
+  const isBeside = windowId === from.windowId;
+  // The person can have pressed there, if they see it.
+  const isTheirs = isBeside ? before === opener : isPersonIn(from.windowId) && !hadInput(opener);
+  if (before === undefined || isTheirs) return;
+  if (active) await putsBack(tab, before);
+  if (!isBeside && ours !== undefined) await chrome.tabs.move(tab, { windowId: ours, index: -1 });
+}
+
+/** Which tab was in front of its window when each new one came there. Nothing for the first one of a window. */
+const cameOver = new Map<number, number>();
+/** The same for tabs of agents that were behind and come in front because their page asks whether it may be left. */
+const askedOver = new Map<number, number | undefined>();
 /** By window. By the time that the browser answers which tab it is, an agent can have closed that one. */
 const inFront = new Map<number, number>();
 export const tabInFront = (window: number): number | undefined => inFront.get(window);
@@ -128,8 +158,28 @@ export function listen(): void {
     shown.add(tabId);
     const before = inFront.get(windowId);
     inFront.set(windowId, tabId);
+    if (askedOver.has(tabId)) askedOver.set(tabId, before);
     for (const listener of whenInFront) listener(tabId, windowId, before);
   });
-  chrome.tabs.onRemoved.addListener((tab) => void shown.delete(tab));
+  chrome.tabs.onCreated.addListener(({ id, windowId }) => {
+    const before = inFront.get(windowId);
+    if (id !== undefined && before !== undefined) cameOver.set(id, before);
+  });
+  chrome.tabs.onRemoved.addListener((tab) => {
+    shown.delete(tab);
+    cameOver.delete(tab);
+    askedOver.delete(tab);
+  });
+  chrome.debugger.onEvent.addListener(({ tabId: tab }, method, params) => {
+    if (tab === undefined || !wasUsed(tab)) return;
+    const isInFront = [...inFront.values()].includes(tab);
+    const { type } = (params ?? {}) as { type?: string };
+    if (method === 'Page.javascriptDialogOpening' && type === 'beforeunload' && !isInFront)
+      askedOver.set(tab, undefined);
+    if (method !== 'Page.javascriptDialogClosed') return;
+    const before = askedOver.get(tab);
+    askedOver.delete(tab);
+    if (before !== undefined && isInFront) void putsBack(tab, before);
+  });
   chrome.windows.onRemoved.addListener((window) => void inFront.delete(window));
 }

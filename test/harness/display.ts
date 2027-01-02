@@ -1,8 +1,9 @@
 // On Linux each test browser gets a screen of its own, so that several can run at once and each has its own focus, mouse
 // and keyboard. On Windows and macOS there is one, and tests run one after the other.
-import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { type Hands, handsOfHelper, handsOnLinux } from './hands.ts';
+import { manages } from './managers.ts';
 import { note } from './record.ts';
 
 export interface Display {
@@ -22,14 +23,13 @@ export async function startDisplay(): Promise<Display> {
     screen.stdio[3]?.on('data', (text: Buffer) => done(text.toString().trim()));
   });
   const env = { DISPLAY: `:${number}` };
-  // without a window manager no window has the focus
-  const manager: ChildProcess = spawn('openbox', [], { stdio: 'ignore', env: { ...process.env, ...env } });
+  const manager = await manages({ ...process.env, ...env });
   noteFront({ ...process.env, ...env });
   return {
     env,
     hands: handsOnLinux(env),
     stop: () => {
-      manager.kill();
+      manager.end();
       screen.kill();
     },
   };

@@ -151,12 +151,11 @@ export class Line {
     void this.cdp('Page.startScreencast', TINY).catch(() => {});
   }
 
-  cdp(method: string, params: JsonObject = {}, child: Child = null, guardedUntil = 0): Promise<JsonObject> {
+  cdp(method: string, params: JsonObject = {}, child: Child = null): Promise<JsonObject> {
     const { channel } = this.#outside;
     const life = this.#life;
     const reply = channel.ask('cdp', {
       tab: this.tab,
-      ...(guardedUntil && { guardedUntil }),
       ...(child === null ? {} : { session: child }),
       method,
       params,
@@ -333,11 +332,10 @@ export class Line {
     params: JsonObject,
     child: Child,
     again: () => Promise<boolean>,
-    guardedUntil = 0,
   ): Promise<JsonObject | undefined> {
     for (;;)
       try {
-        return await this.cdp(method, params, child, guardedUntil);
+        return await this.cdp(method, params, child);
       } catch (error) {
         if (!CUT.test(String(error))) throw error;
         if (String(error).includes('Detached while handling')) {

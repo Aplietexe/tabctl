@@ -1,9 +1,12 @@
+import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { type Start, watchFront } from './front-watch.ts';
 import { firstOf } from './host-file.ts';
-import { helper, lineageByPs, output, profileFlags, startAlone, watcher } from './run.ts';
-import type { FrontWatch, System } from './system.ts';
+import { helper, lineageByPs, output, profileFlags, startAlone } from './run.ts';
+import type { System } from './system.ts';
 
 const dataFolder = (): string =>
   path.join(process.env['XDG_CONFIG_HOME'] || path.join(homedir(), '.config'), 'google-chrome');
@@ -48,10 +51,19 @@ async function screen(): Promise<Readonly<Record<string, string>>> {
 
 const began: System['began'] = async (pid) => beganByProc(pid);
 
-/** Chrome starts this program directly on Linux. Only requests for its windows count. */
-function watchFront(): FrontWatch {
-  return watcher(process.execPath, [helper('front.linux.ts'), String(process.ppid)], 'linux');
-}
+/** In a process of its own: it waits for the X server, and for nothing else. */
+const startHelper: Start = (hears, ends) => {
+  // Chrome starts this program directly on Linux.
+  const args = ['--disable-warning=ExperimentalWarning', helper('front.linux.ts'), String(process.ppid)];
+  const one = spawn(process.execPath, args, { stdio: ['pipe', 'pipe', 'inherit'] });
+  one.unref();
+  createInterface({ input: one.stdout }).on('line', hears);
+  one.stdin.on('error', () => {});
+  one.on('error', ends);
+  one.once('close', ends);
+  return { reads: (line) => void one.stdin.write(`${line}\n`), ends: () => void one.stdin.end() };
+};
+const isX11 = !!process.env['DISPLAY'] && !process.env['WAYLAND_DISPLAY'];
 
 export const linux: System = {
   kind: 'linux',
@@ -66,5 +78,5 @@ export const linux: System = {
   },
   began,
   lineage: (pid) => lineageByPs(pid, began),
-  ...(process.env['DISPLAY'] && !process.env['WAYLAND_DISPLAY'] && { watchFront }),
+  ...(isX11 && { watchFront: (extension) => watchFront(extension, startHelper), isFrontKept: true }),
 };

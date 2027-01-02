@@ -179,7 +179,9 @@ A press in the selected tab of a background Chrome window can bring that window 
 - [x] Check that the intended page receives one press. Record typing before, during and after the switch and the macOS result.
 - [x] Type continuously during mouse, touch and pen presses and clicks that open tabs. Check the keys received by the other app and the Chrome page.
 
-**Result.** On X11 with Openbox, the original recovery returned focus but missed 11 of 1,440 letters. Temporary focus hints kept all 1,440 in the other app in the same 72 trials. The [focus suite](test/end-to-end/person/focus.ts) checks for intervening changes and deliberate switches. Timing limits for late popups are in the [extended spec](SPEC-EXTENDED.md#18-not-solved).
+**Result.** On X11 with Openbox, the original recovery returned focus but missed 11 of 1,440 letters. The window of a press now takes no keyboard while the press lasts. The [focus suite](test/end-to-end/person/focus.ts) and the [typing check](test/end-to-end/person/typing.ts) pass on Openbox, Xfwm4 and KWin.
+
+Later fixes told an agent's request from the person's by how close in time the two were. Each review found another case, such as a tab that a page opens after the click, a window that the person minimizes meanwhile, or a click of an agent in a hidden tab. The [helper](src/os/front.linux.ts) now goes by the order in which the X server got them. A [check with random moves](test/end-to-end/person/moving-about.ts) of a person while three agents work failed 9 of 9 times before that and passes on all three window managers. What is left is in the [extended spec](SPEC-EXTENDED.md#18-not-solved).
 
 ## Keep the agent window behind the person's Chrome window on Windows
 

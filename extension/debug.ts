@@ -29,6 +29,9 @@ function hold(tab: number, as: Hold | null): void {
   if (isUsed(tab) !== wasUsed) {
     for (const session of certificateSessions.get(tab) ?? []) intercept(tab, session);
   }
+  tellUsed();
+}
+function tellUsed(): void {
   const used = [...held.keys()].filter(isUsed);
   for (const listener of listeners) listener(used);
 }
@@ -49,7 +52,11 @@ function intercept(tabId: number, sessionId: string): void {
 /** An agent acts in the tab. Nothing in its page may open a window. */
 export const isUsed = (tab: number): boolean => held.get(tab) === 'agents' || held.get(tab) === 'acts';
 export const isRead = (tab: number): boolean => isUsed(tab) || held.get(tab) === 'reads';
+/** Also for a while after that: what its page does then can come of what an agent did. */
+export const wasUsed = (tab: number): boolean => isUsed(tab) || held.get(tab) === 'nothing';
 const coming = new Set<number>();
+/** Nobody let go of these again. One that sleeps can take long to connect, and the program does not wait for ever. */
+const wanted = new Set<number>();
 export const willBeUsed = (tab: number): boolean => isUsed(tab) || coming.has(tab);
 export const isAgents = (tab: number): boolean => held.get(tab) === 'agents';
 
@@ -134,6 +141,7 @@ async function restoreView(tabId: number, size: object): Promise<void> {
 export async function attach(give: Ops['attach']['give']): Promise<Ops['attach']['get']> {
   const { tab, agents, does = 'reads', mark } = give;
   const as: Hold = agents ? 'agents' : does;
+  wanted.add(tab);
   // Told of a window early, the program can ask for it while it is being connected already.
   await adopts.get(tab);
   const before = held.has(tab);
@@ -144,7 +152,12 @@ export async function attach(give: Ops['attach']['give']): Promise<Ops['attach']
       await (as === 'nothing' ? take(tab) : takeCleared(tab));
     } finally {
       coming.delete(tab);
+      tellUsed();
     }
+  }
+  if (!wanted.has(tab)) {
+    await release(tab);
+    throw Error('Nobody uses the tab any more.');
   }
   try {
     hold(tab, as);
@@ -174,10 +187,14 @@ function letGo(tab: number): void {
   stops.forget(tab);
 }
 
-export async function detach(tab: number): Promise<void> {
-  if (!held.has(tab)) return;
+async function release(tab: number): Promise<void> {
   letGo(tab);
   await chrome.debugger.detach({ tabId: tab });
+}
+
+export async function detach(tab: number): Promise<void> {
+  wanted.delete(tab);
+  if (held.has(tab)) await release(tab);
 }
 
 export async function cut(tab: TabId, why: string): Promise<void> {
@@ -187,7 +204,7 @@ export async function cut(tab: TabId, why: string): Promise<void> {
 }
 
 export function detachAll(): void {
-  for (const tab of held.keys()) void detach(tab).catch(() => {});
+  for (const tab of [...wanted, ...held.keys()]) void detach(tab).catch(() => {});
 }
 
 /** For a click or a key, which itself waits for nothing. */
@@ -232,7 +249,7 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
   return answer;
 }
 
-const opening = new Map<number, { readonly opener: TabId; readonly url: string; readonly at: number }>();
+const opening = new Map<number, { readonly opener: TabId; readonly url: string }>();
 
 /**
  * The program hears of a window before it hears anything else about it. One that is only there for a download can be
@@ -251,7 +268,7 @@ const adopts = new Map<number, Promise<boolean>>();
  * closed by the browser itself, or stops this window and the one that opened it.
  */
 async function adopt(tab: TabId, opener: TabId, url: string): Promise<boolean> {
-  opening.set(tab, { opener, url, at: Date.now() });
+  opening.set(tab, { opener, url });
   const heard = requests.opened(tab);
   let attached = true;
   coming.add(tab);
@@ -337,7 +354,6 @@ function forward(source: At, method: string, params: object): void {
   const event = tell({
     on: 'cdp',
     tab: source.tabId as TabId,
-    ...(method === 'Page.windowOpen' && { at: Date.now() }),
     ...(source.sessionId ? { session: source.sessionId } : {}),
     method,
     params: params as JsonObject,
@@ -346,7 +362,7 @@ function forward(source: At, method: string, params: object): void {
   if (method === 'Page.javascriptDialogClosed') askedAt.delete(source.tabId);
 }
 
-export function listen(adopted: (tab: number) => void): void {
+export function listen(adopted: (tab: number, opener: number) => void): void {
   chrome.debugger.onEvent.addListener((source, method, params: object = {}) => {
     if (source.tabId === undefined) return;
     const script = source.sessionId && workerScripts.get(source.sessionId);
@@ -423,6 +439,6 @@ export function listen(adopted: (tab: number) => void): void {
       tabId,
       adopting.finally(() => adopts.delete(tabId)),
     );
-    void adopting.then((done) => done && adopted(tabId));
+    void adopting.then((done) => done && adopted(tabId, sourceTabId));
   });
 }

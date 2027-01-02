@@ -85,7 +85,7 @@ export class Relay implements ConnectOverCDPTransport {
     void this.#visits.start().catch(() => {});
     this.#warnings = new Warnings(channel, report);
     this.#boxes = new Boxes(channel, (tab) => this.questions.get(tab) !== undefined);
-    this.#input = new Input({ channel, report, pressing: (title) => front.used()?.pressing?.(title) });
+    this.#input = new Input({ channel, report, front });
     channel.onEvent((event) => this.#hear(event));
     // Everything that still waits inside Playwright ends with it.
     void channel.closed.then(() => this.onclose?.('The browser is gone.'));
@@ -261,7 +261,7 @@ export class Relay implements ConnectOverCDPTransport {
   #hear(event: BrowserEvent): void {
     if (event.on === 'cdp') return this.#heard(event);
     if (event.on === 'came' && this.#requests.hear(event.tab, event)) return;
-    if (event.on === 'front' || event.on === 'refocused') return;
+    if (event.on === 'front' || event.on === 'uses' || event.on === 'newWindow' || event.on === 'caused') return;
     if (event.on === 'detached') {
       this.#lines.get(event.tab)?.cut();
       return this.#report({ on: 'cut', tab: event.tab });
@@ -290,10 +290,10 @@ export class Relay implements ConnectOverCDPTransport {
     if (line) void this.#warnings.refused(line, event.url, event.error);
   }
 
-  #heard({ tab, session, method, params, at }: BrowserEvent & { on: 'cdp' }): void {
+  #heard({ tab, session, method, params }: BrowserEvent & { on: 'cdp' }): void {
     // Connecting to a popup can take a second. Its opener tells us before the window takes the keyboard.
     if (method === 'Page.windowOpen' && this.#lines.get(tab)?.use.acts) {
-      this.#front.used()?.giveBack(at);
+      this.#front.used()?.giveBack();
       if (params['userGesture'] === true) this.#report({ on: 'opening', tab });
     }
     // These count also while the tab is still being connected.
@@ -457,6 +457,7 @@ export class Relay implements ConnectOverCDPTransport {
       const sessionId = `script-${++this.#sessions}`;
       line.also.add(sessionId);
       await line.use.now('acts');
+      await this.#front.ready();
       this.#also.set(sessionId, line);
       return { sessionId };
     },

@@ -1,6 +1,7 @@
-// A window opened by a page can bring Chrome to the front. A helper watches while agents use the browser,
-// so it knows which app to put back in front.
-import type { FrontWatch, System } from '../os/system.ts';
+// A window opened by a page can bring Chrome to the front. A helper watches while agents use the browser, so it knows
+// which app to put back in front. On X11 it also decides that (src/os/front.linux.ts).
+import type { AboutFront, FrontWatch, System } from '../os/system.ts';
+import type { SeenWindow } from '../shared/channel.ts';
 import type { TabId } from '../shared/names.ts';
 import type { Channel } from './channel.ts';
 
@@ -11,15 +12,28 @@ export class Front {
   readonly #watch: (() => FrontWatch) | undefined;
   #watching: FrontWatch | undefined;
   #rest: NodeJS.Timeout | undefined;
+  /** As the extension told of them last, and where agents work there. */
+  #windows: readonly SeenWindow[] = [];
 
   constructor(channel: Channel, { watchFront }: Pick<System, 'watchFront'>) {
     this.#channel = channel;
-    this.#watch = watchFront;
+    const extension: AboutFront = {
+      reasons: (window) => channel.ask('reasons', { window }).catch(() => null),
+      persons: async (seen) => {
+        await channel.ask('persons', { seen }).catch(() => {});
+      },
+    };
+    this.#watch = watchFront && (() => watchFront(extension));
     channel.onEvent((event) => {
       // Only of pages that agents use. By now the browser may be in front already.
-      if (event.on === 'popup') this.used()?.giveBack(event.at);
-      if (event.on === 'refocused') this.#watching?.focused?.(event.at, event.started);
-      if (event.on === 'appeared' && !event.agents && event.url) this.#watching?.focused?.('person');
+      if (event.on === 'popup') this.used()?.giveBack();
+      if (event.on === 'uses') {
+        this.#windows = event.windows;
+        this.#watching?.uses?.(event.windows);
+      }
+      // Without agents nobody has to know of a window of the person's.
+      if (event.on === 'newWindow') (event.of === 'agents' ? this.used() : this.#watching)?.hears?.(event);
+      if (event.on === 'caused') this.#watching?.hears?.(event);
     });
     void channel.closed.then(() => this.#stop());
   }
@@ -28,10 +42,17 @@ export class Front {
   used(): FrontWatch | undefined {
     if (!this.#watch) return undefined;
     clearTimeout(this.#rest);
-    this.#rest = setTimeout(() => this.#stop(), REST_MS);
+    this.#rest = setTimeout(() => (this.#watching?.isNeeded?.() ? this.used() : this.#stop()), REST_MS);
     this.#rest.unref();
-    if (this.#watching?.stopped) this.#watching = undefined;
-    return (this.#watching ??= this.#watch());
+    if (!this.#watching) {
+      this.#watching = this.#watch();
+      this.#watching.uses?.(this.#windows);
+    }
+    return this.#watching;
+  }
+  /** Before an agent does something: the browser can want its window in front for that, until the helper has seen to it. */
+  async ready(): Promise<void> {
+    await this.used()?.settled?.();
   }
 
   #stop(): void {

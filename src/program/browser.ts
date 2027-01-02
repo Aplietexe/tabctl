@@ -44,7 +44,7 @@ export interface Question {
 }
 
 export type TabEvent =
-  | Exclude<BrowserEvent, { readonly on: 'cdp' | 'detached' | 'front' | 'refocused' }>
+  | Exclude<BrowserEvent, { readonly on: 'cdp' | 'detached' | 'front' | 'uses' | 'newWindow' | 'caused' }>
   | { readonly on: 'opening'; readonly tab: TabId }
   /** The page stands still until `answer` or `offer` is called, also while the tab is still being connected. */
   | { readonly on: 'question'; readonly tab: TabId; readonly question: Question }
@@ -224,10 +224,15 @@ export async function openBrowser(channel: Channel, downloads: string): Promise<
     context,
     (page, method) => {
       const line = lineOf(page);
-      // if it cannot be connected, Playwright says so
-      const ready = (): Promise<unknown> | undefined => line?.ready()?.catch(() => {});
+      const ready = async (): Promise<void> => {
+        if (!line) return;
+        // if it cannot be connected, Playwright says so
+        await line.ready()?.catch(() => {});
+        // Whatever a script calls can let a page open a window. By now the extension has said that an agent works there.
+        await front.ready();
+      };
       const first = line && before(line.tab, method);
-      const used = (): Promise<unknown> | undefined => {
+      const used = (): Promise<unknown> => {
         const use = line?.use.before(method);
         return use ? use.then(ready) : ready();
       };

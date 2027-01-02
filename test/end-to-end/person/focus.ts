@@ -6,7 +6,9 @@ import { find } from '../support/browser.ts';
 import { check, js, set, type Test } from '../support/checks.ts';
 import { SOON_MS } from '../../harness/patience.ts';
 import { page } from '../support/site/kit.ts';
-import { happens, until } from '../support/wait.ts';
+import type { Display } from '../support/system.ts';
+import { happens, sleep, until } from '../support/wait.ts';
+import { EVERY, LONGEST } from './typing.ts';
 
 /** What its page opens itself, the browser shows as the tab in front. */
 const POPUP = `const [q] = await Promise.all([p.waitForEvent('popup'), p.click('#link')]);
@@ -18,6 +20,34 @@ const work = (t: Test, n: number, popup = POPUP) => `
   await page.goto(${js(t.page('/plain', { n }))}); await page.hover('#count'); await page.click('#count');
   return 'worked'`;
 
+/** What Chrome shows over a page. It wants the window in front for each, and mostly once more when that is gone. */
+const SHOWN = {
+  alert: `alert('x')`,
+  confirm: `tell('confirmed', confirm('x'))`,
+  prompt: `prompt('x')`,
+  print: `print()`,
+  picture: `documentPictureInPicture.requestWindow({ width: 200, height: 200 })`,
+  leave: `onbeforeunload = (e) => e.preventDefault(); location.href = '/plain'`,
+};
+
+type App = Awaited<ReturnType<Display['otherApp']>>;
+/** The person writes in another app while this happens. */
+async function typesOn(t: Test, app: App, name: string, happensThen: () => Promise<void>): Promise<void> {
+  const d = t.bench.display!;
+  const [start, before] = [d.focus.length - 1, app.typed().length];
+  const typing = d.type('abcdefghijklmnopqrstuvwxyz'.repeat(4), 2 * EVERY);
+  await happensThen();
+  const lost = (await typing.stop()).length - (app.typed().length - before);
+  const since = [...d.focus.slice(start), { window: Number(app.id), at: Date.now() }];
+  const away = since.flatMap(({ window, at }, i) =>
+    window !== Number(app.id) && since[i + 1] ? [since[i + 1]!.at - at] : [],
+  );
+  t.is((await d.xdotool('getactivewindow')) === app.id, `${name}: the app is in front`, away);
+  t.is(Math.max(0, ...away) <= LONGEST, `${name}: it was away for a moment at most`, away);
+  const most = away.reduce((sum, ms) => sum + 1 + ms / EVERY, 0);
+  t.is(lost <= most, `${name}: its letters arrived`, { away, lost });
+}
+
 export const focus = set('focus', {
   options: { atOnce: 1 },
   pages: {
@@ -27,6 +57,14 @@ export const focus = set('focus', {
         `<input id="field" aria-label="Field"><a id="link" target="_blank" href="/plain?k=${hit.k}">Another tab</a>
          <button id="window" onclick="window.open('/plain?k=${hit.k}', '', 'width=450,height=300')">Another window</button>`,
       ),
+    '/shows': page(
+      'Shows',
+      `${Object.entries(SHOWN)
+        .map(([id, code]) => `<button id="${id}" onclick="soon(() => { ${code} })">${id}</button>`)
+        .join('')}
+       <script>const later = Number(new URLSearchParams(location.search).get('later'));
+         const soon = (show) => (later ? setTimeout(show, later) : show());</script>`,
+    ),
     '/watches': page(
       'Watches',
       // Chrome's bar "is being debugged" comes into a new tab a moment later and makes its page a little lower.
@@ -205,9 +243,17 @@ export const focus = set('focus', {
         { to: 'program', method: 'Input.dispatchMouseEvent', type: 'mouseReleased' },
         { does: 'hold', times: 1 },
       );
+      const loaded = () => t.witness.browser(`chrome.tabs.query({ title: 'Plain*' }).then((all) => all.length)`);
+      const before = Number(await loaded());
+      await d.xdotool('mousemove', '700', '500');
+      const under = () => d.xdotool('getmouselocation');
+      const theirs = await under();
       const clicking = t.run(`await page.click('#link'); return 'done'`, { tab: script.tab });
       try {
         await held.caught;
+        // The new tab brings its window up for a few ms (SPEC.md, "What you may notice"). Nobody aims at that.
+        await until('the second tab', async () => Number(await loaded()) > before);
+        await until('the person to see their window', async () => (await under()) === theirs);
         await d.click(700, 500);
         await d.xdotool('type', 'ghi');
       } finally {
@@ -269,9 +315,77 @@ export const focus = set('focus', {
       t.has(popup.rest, /done/, 'a later agent click opened a tab');
       t.has(await d.inFront(), /Watches/, 'the link stayed in front');
     }),
+    check('another app keeps the keyboard when Chrome shows something over a page of the person’s', async (t) => {
+      const d = t.bench.display;
+      if (!d) return;
+      const windowId = await personalWindow(t);
+      using app = await d.otherApp();
+      for (const later of [0, 300]) {
+        const tab = await t.bench.person(t.page('/shows', { later }), { windowId });
+        t.bench.noLongerUntouched(tab);
+        await d.xdotool('windowactivate', '--sync', app.id);
+        for (const id of Object.keys(SHOWN))
+          await typesOn(t, app, `${id} after ${later} ms`, async () => {
+            const r = await t.run(
+              `page.on('dialog', async (one) => { await sleep(200); await one.accept() });
+               await page.click('#${id}'); await sleep(${later + 700});
+               await page.reload(); await sleep(300); return 'done'`,
+              { tab: `here/chrome:${tab}` },
+            );
+            t.has(r.rest, /done/, `the page showed ${id}`);
+          });
+      }
+    }),
+    check('and also when the script has ended by then', async (t) => {
+      const d = t.bench.display;
+      if (!d) return;
+      const windowId = await personalWindow(t);
+      const tab = await t.bench.person(t.page('/shows', { later: 1_000 }), { windowId });
+      t.bench.noLongerUntouched(tab);
+      const theirs = await d.xdotool('getactivewindow');
+      using app = await d.otherApp();
+      await typesOn(t, app, 'a question', async () => {
+        const r = await t.run(`await page.click('#confirm'); return 'done'`, { tab: `here/chrome:${tab}` });
+        t.has(r.rest, /done/, 'the script has ended');
+        await sleep(1_800);
+      });
+      t.is(t.told('confirmed').length === 0, 'nobody answered it', t.told('confirmed'));
+      await d.xdotool('windowactivate', '--sync', theirs);
+      await d.xdotool('key', 'Return');
+      const isAnswered = (await t.heard('confirmed')) && t.told('confirmed')[0]?.data === true;
+      t.is(isAnswered, 'the person can', t.told('confirmed'));
+    }),
+    check('who comes back to Chrome through Chrome stays there when a page asks something later', async (t) => {
+      const d = t.bench.display;
+      if (!d) return;
+      const windowId = await personalWindow(t);
+      const tab = await t.bench.person(t.page('/shows', { later: 300 }), { windowId });
+      t.bench.noLongerUntouched(tab);
+      const theirs = await d.xdotool('getactivewindow');
+      using app = await d.otherApp();
+      for (const id of ['alert', 'print']) {
+        await d.xdotool('windowactivate', '--sync', app.id);
+        await t.run('return page.title()', { tab: `here/chrome:${tab}` });
+        const start = d.focus.length - 1;
+        await t.witness.browser(`chrome.windows.update(${windowId}, { focused: true }).then(() => 1)`);
+        const isBack = async (): Promise<boolean> => (await d.xdotool('getactivewindow')) === theirs;
+        await until('the person to be in Chrome', isBack);
+        await sleep(500);
+        const r = await t.run(
+          `page.on('dialog', async (one) => { await sleep(200); await one.accept() });
+           await page.click('#${id}'); await sleep(1_000); return 'done'`,
+          { tab: `here/chrome:${tab}` },
+        );
+        t.has(r.rest, /done/, `the page showed ${id}`);
+        t.is(await isBack(), `${id}: the person is still in Chrome`, d.focus.slice(start));
+      }
+    }),
     check('it works with the agents’ window minimised', async (t) => {
       const first = await t.run(`await page.goto(${js(t.page('/plain'))})`);
       const window = (await t.witness.tab(first.tab))?.windowId;
+      // Only the person puts it away, and they go there for that.
+      const d = t.bench.display;
+      if (d) await d.xdotool('windowactivate', '--sync', await d.xdotool('search', '--name', `^Agents' window`));
       await t.witness.browser(`chrome.windows.update(${window}, { state: 'minimized' }).then(() => 1)`);
       await until(
         'the window to be gone',
