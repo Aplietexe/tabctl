@@ -232,7 +232,7 @@ export async function command(give: Ops['cdp']['give']): Promise<object | undefi
   return answer;
 }
 
-const opening = new Map<number, { readonly opener: TabId; readonly url: string; readonly at: number }>();
+const opening = new Map<number, { readonly opener: TabId; readonly url: string }>();
 
 /**
  * The program hears of a window before it hears anything else about it. One that is only there for a download can be
@@ -251,7 +251,7 @@ const adopts = new Map<number, Promise<boolean>>();
  * closed by the browser itself, or stops this window and the one that opened it.
  */
 async function adopt(tab: TabId, opener: TabId, url: string): Promise<boolean> {
-  opening.set(tab, { opener, url, at: Date.now() });
+  opening.set(tab, { opener, url });
   const heard = requests.opened(tab);
   let attached = true;
   coming.add(tab);
@@ -337,7 +337,6 @@ function forward(source: At, method: string, params: object): void {
   const event = tell({
     on: 'cdp',
     tab: source.tabId as TabId,
-    ...(method === 'Page.windowOpen' && { at: Date.now() }),
     ...(source.sessionId ? { session: source.sessionId } : {}),
     method,
     params: params as JsonObject,

@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { firstOf } from './host-file.ts';
-import { helper, lineageByPs, output, profileFlags, startAlone, watcher } from './run.ts';
-import type { FrontWatch, System } from './system.ts';
+import { lineageByPs, output, profileFlags, startAlone } from './run.ts';
+import type { System } from './system.ts';
 
 const dataFolder = (): string =>
   path.join(process.env['XDG_CONFIG_HOME'] || path.join(homedir(), '.config'), 'google-chrome');
@@ -48,11 +48,6 @@ async function screen(): Promise<Readonly<Record<string, string>>> {
 
 const began: System['began'] = async (pid) => beganByProc(pid);
 
-/** Chrome starts this program directly on Linux. Only requests for its windows count. */
-function watchFront(): FrontWatch {
-  return watcher(process.execPath, [helper('front.linux.ts'), String(process.ppid)], 'linux');
-}
-
 export const linux: System = {
   kind: 'linux',
   dataFolder,
@@ -66,5 +61,4 @@ export const linux: System = {
   },
   began,
   lineage: (pid) => lineageByPs(pid, began),
-  ...(process.env['DISPLAY'] && !process.env['WAYLAND_DISPLAY'] && { watchFront }),
 };

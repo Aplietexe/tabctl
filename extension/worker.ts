@@ -95,19 +95,11 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
   attach: debug.attach,
   detach: ({ tab }) => none(debug.detach(tab)),
   sync: async () => null,
-  ready: async ({ tab, windowTitle }) => {
+  ready: async ({ tab }) => {
     await fullScreen.settled(tab);
-    await debug.ready(tab);
-    if (!windowTitle) return null;
-    const current = await chrome.tabs.get(tab);
-    const shown = current.active ? current : (await chrome.tabs.query({ windowId: current.windowId, active: true }))[0];
-    return shown?.title?.slice(0, 40) || null;
+    return none(debug.ready(tab));
   },
-  cdp: async (give) => {
-    const send = () => debug.command(give);
-    const reply = await focus.pressing(give.tab, give.params, send, give.guardedUntil);
-    return (reply ?? {}) as JsonObject;
-  },
+  cdp: async (give) => ((await focus.pressing(give.tab, give.params, () => debug.command(give))) ?? {}) as JsonObject,
   api,
   closedParts,
   earlyPermissions: ({ tab }) => earlyPermissions(tab),

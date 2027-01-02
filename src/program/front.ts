@@ -17,9 +17,7 @@ export class Front {
     this.#watch = watchFront;
     channel.onEvent((event) => {
       // Only of pages that agents use. By now the browser may be in front already.
-      if (event.on === 'popup') this.used()?.giveBack(event.at);
-      if (event.on === 'refocused') this.#watching?.focused?.(event.at, event.started);
-      if (event.on === 'appeared' && !event.agents && event.url) this.#watching?.focused?.('person');
+      if (event.on === 'popup') this.used()?.giveBack();
     });
     void channel.closed.then(() => this.#stop());
   }
@@ -30,7 +28,6 @@ export class Front {
     clearTimeout(this.#rest);
     this.#rest = setTimeout(() => this.#stop(), REST_MS);
     this.#rest.unref();
-    if (this.#watching?.stopped) this.#watching = undefined;
     return (this.#watching ??= this.#watch());
   }
 

@@ -44,7 +44,7 @@ export interface Question {
 }
 
 export type TabEvent =
-  | Exclude<BrowserEvent, { readonly on: 'cdp' | 'detached' | 'front' | 'refocused' }>
+  | Exclude<BrowserEvent, { readonly on: 'cdp' | 'detached' | 'front' }>
   | { readonly on: 'opening'; readonly tab: TabId }
   /** The page stands still until `answer` or `offer` is called, also while the tab is still being connected. */
   | { readonly on: 'question'; readonly tab: TabId; readonly question: Question }

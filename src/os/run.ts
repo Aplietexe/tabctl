@@ -36,91 +36,49 @@ export const helper = (name: string): string => fileURLToPath(new URL(name, impo
 
 /** On a Windows inside a VM it takes a second to start. */
 const READY_MS = 15_000;
-const GUARD_ACK_MS = 1_000;
 
-export function watcher(program: string, args: readonly string[], order?: 'windows' | 'linux'): FrontWatch {
+export function watcher(program: string, args: readonly string[], order?: 'windows'): FrontWatch {
   const child = spawn(program, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
   child.unref();
   const ready = Promise.withResolvers<void>();
   setTimeout(ready.resolve, READY_MS).unref();
-  let before: PromiseWithResolvers<number> | undefined;
+  let before: PromiseWithResolvers<void> | undefined;
   let stopped = false;
-  let started = false;
   createInterface({ input: child.stderr }).on('line', (line) => {
-    if (line === 'ready') {
-      started = true;
-      ready.resolve();
-    }
-    if (line === 'before' || line.startsWith('guarded ')) {
-      before?.resolve(Number(line.slice(8)));
-      if (order === 'linux') before = undefined;
-    }
+    if (line === 'ready') ready.resolve();
+    if (line === 'before') before?.resolve();
   });
   // A lost or late helper must neither move a window from an old list nor hold up every tab that follows.
   const ended = () => {
     stopped = true;
     ready.resolve();
-    before?.resolve(0);
+    before?.resolve();
     before = undefined;
   };
   child.on('error', ended);
   child.stdin.on('error', ended);
-  child.once('close', (code) => {
-    ended();
-    if (order === 'linux' && code !== 0 && child.pid) {
-      const clean = spawn(program, [...args, String(child.pid)], { stdio: 'ignore' });
-      clean.on('error', () => {});
-      clean.unref();
-    }
-  });
-  let active = 0;
-  let pendingTitle: string | null = null;
-  const beforeAction = async (title: string | null = null) => {
-    if (order === 'linux') await ready.promise;
-    while (before && pendingTitle !== null && pendingTitle !== title) {
-      const earlier = before;
-      await earlier.promise;
-      if (before === earlier) return { guardedUntil: 0, release: () => {} };
-    }
-    if (stopped) return { guardedUntil: 0, release: () => {} };
+  child.once('close', ended);
+  // Concurrent requests make one window. Only the first reply needs to put it behind the person's.
+  const creating = async () => {
+    if (stopped) return () => {};
     if (!before) {
-      before = Promise.withResolvers<number>();
-      const timeout = order === 'linux' ? setTimeout(before.resolve, GUARD_ACK_MS, 0) : setTimeout(ended, READY_MS);
-      timeout.unref();
+      before = Promise.withResolvers<void>();
+      const timeout = setTimeout(ended, READY_MS).unref();
       void before.promise.then(() => clearTimeout(timeout));
-      pendingTitle = title;
-      const suffix = title === null ? '' : ' ' + Buffer.from(title).subarray(0, 40).toString('base64');
-      child.stdin.write(order === 'linux' ? `before ${Date.now() + GUARD_ACK_MS}${suffix}\n` : 'before\n');
+      child.stdin.write('before\n');
     }
     const ours = before;
-    if (order === 'linux') active++;
-    const guardedUntil = await ours.promise;
-    return {
-      guardedUntil,
-      release() {
-        if (order === 'linux') {
-          if (--active === 0 && !stopped) child.stdin.write('after\n');
-        } else if (before === ours) {
-          before = undefined;
-          child.stdin.write('after\n');
-        }
-      },
+    await ours.promise;
+    return () => {
+      if (before !== ours) return;
+      before = undefined;
+      child.stdin.write('after\n');
     };
   };
-  const giveBack = (at = Date.now(), started = at) =>
-    void child.stdin.write(order === 'linux' ? `back ${at} ${started}\n` : 'back\n');
   return {
     ready: ready.promise,
-    get stopped() {
-      return order === 'linux' && started && stopped;
-    },
-    ...(order && { creating: async () => (await beforeAction()).release }),
-    ...(order === 'linux' && {
-      pressing: beforeAction,
-      focused: (at: number | 'person', started?: number) =>
-        at === 'person' ? void child.stdin.write('person\n') : giveBack(at, started),
-    }),
-    giveBack,
+    ...(order === 'windows' && { creating }),
+    giveBack: () => void child.stdin.write('back\n'),
     stop: () => void child.stdin.end(),
   };
 }

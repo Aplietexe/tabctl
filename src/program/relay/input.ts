@@ -81,7 +81,6 @@ const always: May = async () => true;
 
 interface Outside {
   readonly channel: Channel;
-  pressing?(title: string | null): Promise<{ readonly guardedUntil: number; readonly release: () => void }> | undefined;
   report(event: TabEvent): void;
 }
 
@@ -117,21 +116,15 @@ export class Input {
     const coming = this.#coming.get(line) ?? new Coming();
     this.#coming.set(line, coming);
     const check = line.owner === 'person' && !this.#awake.has(line);
-    const { type } = params;
-    const pointer = type === 'mousePressed' || type === 'touchStart' || type === 'mouseReleased' || type === 'touchEnd';
-    const title = this.#hasStops(line, pointer && process.platform === 'linux');
-    const ready = Promise.all([title, line.firstDrawing, check && this.#mustBeAwake(line)]);
-    return coming.run(params, ready, async (step) =>
-      this.#send(step, line, child, method, params, may, pointer ? await title : undefined),
-    );
+    const ready = Promise.all([this.#hasStops(line), line.firstDrawing, check && this.#mustBeAwake(line)]);
+    return coming.run(params, ready, (step) => this.#send(step, line, child, method, params, may));
   }
 
   /** The extension has its stops in the page (extension/stops.ts). What a page asks for before that opens a window. */
-  async #hasStops(line: Line, windowTitle = false): Promise<string | null> {
+  async #hasStops(line: Line): Promise<void> {
     const { connection } = line;
-    const title = await this.#outside.channel.ask('ready', { tab: line.tab, ...(windowTitle && { windowTitle }) });
+    await this.#outside.channel.ask('ready', { tab: line.tab });
     this.#stopped.set(line, connection);
-    return title;
   }
 
   /**
@@ -151,20 +144,9 @@ export class Input {
     all.set(line, { world: contextId, at: performance.now() });
   }
 
-  async #send(
-    step: Step,
-    line: Line,
-    child: Child,
-    method: string,
-    params: JsonObject,
-    may: May,
-    title?: string | null,
-  ): Promise<JsonObject> {
+  async #send(step: Step, line: Line, child: Child, method: string, params: JsonObject, may: May): Promise<JsonObject> {
     if (!ends(params) && !step.isHeld) await this.#goesOn(line);
     const to = await this.#to(line, child, method, params);
-    const watching = title !== undefined && this.#outside.pressing?.(title);
-    const guard = watching ? await watching : undefined;
-    using _protection = guard && { [Symbol.dispose]: guard.release };
     if (!(await may())) return {};
     const isStopped = (): boolean => line.connected && this.#stopped.get(line) === line.connection;
     const deliver = async (given: JsonObject, before: Promise<unknown>): Promise<Reply> => {
@@ -183,11 +165,11 @@ export class Input {
       };
       if ((step.isBehind() || !isStopped()) && !(await again())) return undefined;
       try {
-        return await line.once(method, given, to.child, again, guard?.guardedUntil);
+        return await line.once(method, given, to.child, again);
       } catch (error) {
         if (to.child === child || to.child === null || line.isFrame(to.child)) throw error;
         // The frame went away before it got this.
-        return line.once(method, { ...given, ...to.at }, child, again, guard?.guardedUntil);
+        return line.once(method, { ...given, ...to.at }, child, again);
       }
     };
     step.goes();

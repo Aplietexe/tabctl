@@ -61,7 +61,7 @@ export interface Ops {
   /** The reply comes after any events already on their way from the extension. */
   sync: { give: object; get: null };
   earlyPermissions: { give: { readonly tab: TabId }; get: readonly EarlyPermission[] };
-  ready: { give: { readonly tab: TabId; readonly windowTitle?: boolean }; get: string | null };
+  ready: { give: { readonly tab: TabId }; get: null };
   cdp: {
     give: {
       readonly tab: TabId;
@@ -69,7 +69,6 @@ export interface Ops {
       readonly method: string;
       readonly params: JsonObject;
       readonly heardThrough?: number;
-      readonly guardedUntil?: number;
     };
     get: JsonObject;
   };
@@ -89,7 +88,6 @@ export type Answer = { readonly status: number; readonly disposition: string; re
 export type BrowserEvent =
   | {
       readonly on: 'cdp';
-      readonly at?: number;
       readonly tab: TabId;
       readonly session?: string;
       readonly method: string;
@@ -102,7 +100,6 @@ export type BrowserEvent =
    */
   | {
       readonly on: 'popup';
-      readonly at?: number;
       readonly tab: TabId;
       readonly opener: TabId;
       readonly url: string;
@@ -134,7 +131,6 @@ export type BrowserEvent =
    */
   | { readonly on: 'came'; readonly tab: TabId; readonly method: string; readonly url: string; readonly at: number }
   | { readonly on: 'front' }
-  | { readonly on: 'refocused'; readonly at: number; readonly started?: number }
   /** The browser did not show what the tab went to. `answer`: what the server had said before, if it did. */
   | {
       readonly on: 'refused';
