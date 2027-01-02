@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import type { Where } from '../shared/channel.ts';
+import type { Place } from '../shared/channel.ts';
 import type { FrontWatch, Process, System } from './system.ts';
 
 export const output = (
@@ -46,12 +46,14 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   setTimeout(ready.resolve, READY_MS).unref();
   /** It answers one after the other. */
   const questions: ((answer: Whose) => void)[] = [];
-  const listeners: ((name: number) => void)[] = [];
+  const listeners: ((at: Place | null) => void)[] = [];
   createInterface({ input: child.stderr }).on('line', (line) => {
     if (line === 'ready') ready.resolve();
-    const [, is, name, top] = /^(person|back|away|bring) (\d+) (\d+)$/.exec(line) ?? [];
-    if (is === 'bring') for (const listener of listeners) listener(Number(name));
-    else if (is) questions.shift()?.({ is: is as Where, name: Number(name), top: Number(top) });
+    const [is = '', ...place] = line.split(' ');
+    const [left, top, width, height] = place.map(Number);
+    const at = height === undefined ? null : { left: left!, top: top!, width: width!, height };
+    if (is === 'bring') for (const listener of listeners) listener(at);
+    else if (is === 'person' || is === 'back' || is === 'away') questions.shift()?.({ is, at });
   });
   // Without it, the front is not given back. That is no reason to stop.
   const ends = (): void => {
@@ -66,11 +68,11 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   return {
     ready: ready.promise,
     ended: ended.promise,
-    whose: (kind, name) => {
+    whose: (kind, { left, top, width, height }) => {
       if (!child.stdin.writable) return Promise.resolve(undefined);
       return new Promise((answers) => {
         questions.push(answers);
-        says(`whose ${kind} ${name}`);
+        says(['whose', kind, left, top, width, height].join(' '));
       });
     },
     onBring: (listener) => void listeners.push(listener),

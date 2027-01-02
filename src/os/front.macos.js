@@ -109,7 +109,10 @@ function run() {
     isIn(app, window.kCGWindowLayer === ORDINARY ? window.kCGWindowNumber : isSame ? home.window : undefined, true);
     // The click went to another one, which has the front now.
     if (!isBrowser(app)) returns(time, 0);
-    else if (home.window !== undefined && topOf(app) !== home.window) console.log(`bring ${String(home.window)} 0`);
+    else if (home.window !== undefined && topOf(app) !== home.window) {
+      const its = ordinary().find(({ kCGWindowNumber: name }) => name === home.window);
+      if (its) console.log(`bring ${placeOf(its)}`);
+    }
   }
 
   /** The app has the front, and a window of the browser is over it. */
@@ -165,31 +168,36 @@ function run() {
     [returnsFrom, returnsUntil] = [time + ms, time + TRIES];
   }
 
-  /** `name`: the window in question, if the extension knows it. Another one can be in front by now. */
-  function whose(kind, name) {
+  const placeOf = ({ kCGWindowBounds: { X, Y, Width, Height } }) => [X, Y, Width, Height].map(Math.round).join(' ');
+  /** `place`: of the window in question. The browser can tell of it when another one is in front already. */
+  function whose(kind, place) {
     look();
     const time = Date.now();
-    const top = isBrowser(now) ? (topOf(now) ?? 0) : 0;
-    if (top === 0) return 'away 0 0';
-    const window = name || top;
+    if (!isBrowser(now)) return 'away';
+    const its = ordinary().filter(({ kCGWindowOwnerPID: owner }) => owner === now.processIdentifier);
+    const top = its[0]?.kCGWindowNumber;
+    const window = its.find((one) => placeOf(one) === place)?.kCGWindowNumber;
+    if (window === undefined) return 'away';
     const isThere = () => isBrowser(home.app) && (home.window === undefined || home.window === window);
-    if (kind === 'agents' && (name || !isThere())) agents.set(window, time);
+    if (kind === 'agents') agents.set(window, time);
     // It came by itself after all.
-    if (kind !== 'persons' && isThere() && before && !isGone(before)) isIn(before.app, before.window, true);
+    if (kind !== 'persons' && isThere() && before && !isGone(before)) [home, before] = [before, null];
     // What they did after it came counts more.
     const isLater = isBrowser(home.app) ? time - clicked > SOON / 5 : cameAt > clicked;
-    if (kind === 'persons' && !isThere() && window === top && !agents.has(window) && !isReturning && isLater)
-      isIn(now, window, false);
+    if (kind === 'persons' && !isThere() && window === top && !isReturning && isLater) isIn(now, window, false);
     if (isThere()) {
       home.window = window;
-      return `person ${window} ${top}`;
+      return 'person';
     }
-    if (isBrowser(home.app)) return window === top ? `back ${home.window} ${top}` : `away 0 ${top}`;
+    if (isBrowser(home.app)) {
+      const theirs = its.find(({ kCGWindowNumber: name }) => name === home.window);
+      return window === top && theirs ? `back ${placeOf(theirs)}` : 'away';
+    }
     // Their window of the browser belongs over that of the agents, and then their app over both.
     const isOver = kind === 'agents';
     if (isOver || isReturning || kind === 'pressed') returns(time, isOver ? WAITS : 0);
     look();
-    return isOver ? `back 0 ${top}` : `away 0 ${top}`;
+    return isOver ? 'back' : 'away';
   }
 
   const input = $.NSFileHandle.fileHandleWithStandardInput;
@@ -198,8 +206,8 @@ function run() {
     const lines = (rest + text).split('\n');
     rest = lines.pop();
     for (const line of lines) {
-      const [what, kind, name] = line.split(' ');
-      if (what === 'whose') console.log(whose(kind, Number(name)));
+      const [what, kind, ...place] = line.split(' ');
+      if (what === 'whose') console.log(whose(kind, place.join(' ')));
       else unwantedUntil = Date.now() + TRIES;
     }
   }

@@ -36,8 +36,8 @@ export class Front {
 
   #starts(watching: FrontWatch): FrontWatch {
     const tells = (is: boolean) => this.#channel.ask('watched', { is }).catch(() => {});
-    watching.onBring?.((name) => {
-      this.#channel.ask('whose', { id: 0, is: 'back', name, top: 0 }).catch(() => {});
+    watching.onBring?.((at) => {
+      this.#channel.ask('whose', { id: 0, is: 'back', at }).catch(() => {});
     });
     if (watching.whose) {
       void watching.ready.then(() => tells(true));
@@ -45,8 +45,8 @@ export class Front {
     }
     return watching;
   }
-  async #answers({ id, kind, name }: BrowserEvent & { readonly on: 'inFront' }): Promise<void> {
-    const answer = await this.#watching?.whose?.(kind, name);
+  async #answers({ id, kind, at }: BrowserEvent & { readonly on: 'inFront' }): Promise<void> {
+    const answer = await this.#watching?.whose?.(kind, at);
     if (answer) await this.#channel.ask('whose', { id, ...answer }).catch(() => {});
   }
 

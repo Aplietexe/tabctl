@@ -30,6 +30,13 @@ export interface BrowserTab {
 export type Does = 'nothing' | 'reads' | 'acts';
 export type EarlyPermission = 'clipboard' | 'media';
 export type Where = 'person' | 'back' | 'away';
+/** Of a window on the screen, in points. */
+export type Place = {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+};
 /** A window of agents, or one of the person's in which an agent just pressed something, or another one of theirs. */
 export type Kind = 'agents' | 'pressed' | 'persons';
 
@@ -66,14 +73,10 @@ export interface Ops {
   /** Somebody watches the person's own clicks and the other apps, or not any more. */
   watched: { give: { readonly is: boolean }; get: null };
   /**
-   * The answer to `inFront` with this `id`. `person`: they are in that window. `back`: bring the one with this `name`, or if it
-   * is 0 the last one of theirs. `away`: there is nothing to do. `top`: what the system calls the one in front.
-   * With an `id` of 0 nobody had asked.
+   * The answer to `inFront` with this `id`. `person`: they are in that window. `back`: bring the one that is `at` this place, or
+   * without that the last one of theirs. `away`: there is nothing to do. With an `id` of 0 nobody had asked.
    */
-  whose: {
-    give: { readonly id: number; readonly is: Where; readonly name: number; readonly top: number };
-    get: null;
-  };
+  whose: { give: { readonly id: number; readonly is: Where; readonly at: Place | null }; get: null };
   earlyPermissions: { give: { readonly tab: TabId }; get: readonly EarlyPermission[] };
   ready: { give: { readonly tab: TabId }; get: null };
   cdp: {
@@ -145,8 +148,11 @@ export type BrowserEvent =
    */
   | { readonly on: 'came'; readonly tab: TabId; readonly method: string; readonly url: string; readonly at: number }
   | { readonly on: 'front' }
-  /** A window came to the front, and the extension asks whether the person is there. `name`: as in `whose`, or 0. */
-  | { readonly on: 'inFront'; readonly id: number; readonly kind: Kind; readonly name: number }
+  /**
+   * A window came to the front, and the extension asks whether the person is there. The system has other names for windows,
+   * and by now another one can be in front. So it is the one `at` this place.
+   */
+  | { readonly on: 'inFront'; readonly id: number; readonly kind: Kind; readonly at: Place }
   /**
    * The one for the tabs of agents has opened or came up, or one that a page of theirs opened (`isPopup`), and this is its
    * size. The person is not in it, so it belongs under all others.

@@ -20,6 +20,9 @@ let ours: number | undefined;
 /** It answers nothing. */
 let isStill = false;
 
+/** Each has a place of its own. */
+const placeOf = (window: number) => ({ left: window * 10, top: 0, width: 600, height: 500 });
+
 function answer(name: string, [first]: readonly unknown[]): unknown {
   if (name === 'runtime.getURL') return `chrome-extension://tabctl/${String(first)}`;
   if (name === 'windows.update') brought.push(first);
@@ -32,8 +35,9 @@ function answer(name: string, [first]: readonly unknown[]): unknown {
   if (name === 'windows.getAll') {
     if (isStill) return new Promise(() => {});
     const all = [...behind, ...(inFront === undefined ? [] : [inFront])];
-    return Promise.resolve(all.map((id) => ({ id, focused: id === inFront })));
+    return Promise.resolve(all.map((id) => ({ id, focused: id === inFront, ...placeOf(id) })));
   }
+  if (name === 'windows.get') return Promise.resolve({ id: first, ...placeOf(Number(first)) });
   if (name === 'tabs.query') return Promise.resolve(ours === undefined ? [] : [{ windowId: ours }]);
   return Promise.resolve(undefined);
 }
@@ -50,7 +54,7 @@ Object.assign(globalThis, { chrome: api() });
 
 interface Focus {
   isWatched(is: boolean): void;
-  answered(answer: { id: number; is: string; name: number; top: number }): void;
+  answered(answer: { id: number; is: string; at: object | null }): void;
   listen(): void;
   markAgents(window: number): void;
   onFocus(listener: (window: number, at: number) => void): void;
@@ -111,58 +115,52 @@ test('a window that opens for agents is sent back, and again as long as nothing 
 
 test('where a helper sees the clicks of the person, it says whether they are in the window in front', async () => {
   const last = (): unknown => questions.at(-1);
+  const asks = (id: number, kind: string, window: number) => ({ on: 'inFront', id, kind, at: placeOf(window) });
   focus.isWatched(true);
   try {
     focus.markAgents(AGENTS);
     await comes(AGENTS);
-    assert.deepEqual([questions, brought], [[{ on: 'inFront', id: 1, kind: 'agents', name: 0 }], []], 'it only asks');
-    focus.answered({ id: 1, is: 'away', name: 0, top: 30 });
+    assert.deepEqual([questions, brought], [[asks(1, 'agents', AGENTS)], []], 'it only asks');
+    focus.answered({ id: 1, is: 'away', at: null });
     await pass(2_000);
     assert.deepEqual(brought, [], 'they are in another app');
 
     await comes(RIGHT);
-    focus.answered({ id: 2, is: 'person', name: 20, top: 20 });
+    focus.answered({ id: 2, is: 'person', at: null });
     await settle();
-    assert.deepEqual([last(), here], [{ on: 'inFront', id: 2, kind: 'persons', name: 0 }, 1]);
+    assert.deepEqual([last(), here], [asks(2, 'persons', RIGHT), 1]);
 
+    behind = [LEFT, RIGHT];
     await comes(AGENTS);
-    assert.deepEqual(last(), { on: 'inFront', id: 3, kind: 'agents', name: 30 }, 'by now it knows its name');
-    focus.answered({ id: 3, is: 'back', name: 20, top: 30 });
+    focus.answered({ id: 3, is: 'back', at: placeOf(LEFT) });
     await settle();
-    assert.deepEqual(brought, [RIGHT], 'the one with that name');
+    assert.deepEqual(brought, [LEFT], 'the one at that place');
     await pass(100);
     assert.equal(questions.length, 4, 'nothing came of it, so it asks again');
-    focus.answered({ id: 4, is: 'person', name: 30, top: 30 });
+    focus.answered({ id: 4, is: 'person', at: null });
     await pass(2_000);
-    assert.deepEqual([brought, here], [[RIGHT], 2], 'by now they have clicked there');
+    assert.deepEqual([brought, here], [[LEFT], 2], 'by now they have clicked there');
 
     await comes(POPUP);
     focus.markAgents(POPUP);
-    focus.answered({ id: 5, is: 'person', name: 40, top: 40 });
+    focus.answered({ id: 5, is: 'person', at: null });
     await settle();
-    assert.deepEqual([last(), here], [{ on: 'inFront', id: 6, kind: 'agents', name: 40 }, 2], 'nobody knew yet whose');
-    happens('windows.onRemoved', POPUP);
+    assert.deepEqual([last(), here], [asks(6, 'agents', POPUP), 2], 'nobody knew yet whose');
+    focus.answered({ id: 6, is: 'back', at: null });
+    await settle();
+    assert.deepEqual(brought, [LEFT, RIGHT], 'without a place the last one of theirs, and none of the agents');
 
-    await comes(POPUP + 1);
-    focus.answered({ id: 7, is: 'person', name: 20, top: 20 });
+    focus.answered({ id: 0, is: 'back', at: placeOf(LEFT) });
     await settle();
-    await pass(50);
-    const again = { on: 'inFront', id: 8, kind: 'persons', name: 0 };
-    assert.deepEqual([last(), here], [again, 2], 'that was about another one');
-    focus.answered({ id: 8, is: 'person', name: 50, top: 50 });
-    await settle();
-    assert.equal(here, 3);
-
-    focus.answered({ id: 0, is: 'back', name: 20, top: 0 });
-    await settle();
-    assert.deepEqual(brought, [RIGHT, RIGHT], 'also when it had not asked');
+    assert.deepEqual(brought, [LEFT, RIGHT, LEFT], 'also when it had not asked');
 
     await comes(LEFT);
     await pass(600);
-    assert.equal(here, 4, 'without an answer the browser says it as well as it can');
+    assert.equal(here, 3, 'without an answer the browser says it as well as it can');
   } finally {
+    behind = [];
     focus.isWatched(false);
-    for (const window of [RIGHT, AGENTS, POPUP + 1]) happens('windows.onRemoved', window);
+    for (const window of [RIGHT, AGENTS, POPUP]) happens('windows.onRemoved', window);
   }
 });
 

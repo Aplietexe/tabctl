@@ -39,7 +39,7 @@ const EVENTS: { readonly [K in BrowserEvent['on']]: Readonly<Record<string, Kind
   asksPassword: { tab: 'number', url: 'string', proxy: 'string?' },
   came: { tab: 'number', method: 'string', url: 'string' },
   front: {},
-  inFront: { id: 'number', kind: 'string', name: 'number' },
+  inFront: { id: 'number', kind: 'string', at: 'object' },
   agentsWindow: { isPopup: 'boolean', width: 'number', height: 'number' },
   download: { item: 'object', created: 'boolean' },
 };

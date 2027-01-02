@@ -57,7 +57,8 @@ async function putsAway(window: number, isPopup = false): Promise<void> {
   const theirs = personsWindow();
   const over = theirs === undefined ? undefined : await chrome.windows.get(theirs).catch(() => undefined);
   if (!over?.width || !over.height || over.state === 'minimized') return;
-  const size = { width: Math.min(width, over.width), height: Math.min(height, over.height) };
+  // Never just as large: the helper tells windows apart by their places.
+  const size = { width: Math.min(width, over.width), height: Math.min(height, over.height - 1) };
   const isThere = left === over.left && top === over.top && width === size.width && height === size.height;
   if (!isThere) await chrome.windows.update(window, { left: over.left ?? 0, top: over.top ?? 0, ...size });
 }

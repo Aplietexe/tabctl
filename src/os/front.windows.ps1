@@ -188,23 +188,30 @@ public class Front {
     // It lets only the program that gave the last input put another one in front. This moves the mouse by nothing.
     if (!IsBrowser(home)) SendInput(1, new[] { new Input { mouse = new Mouse { how = 1 } } }, Marshal.SizeOf(typeof(Input)));
     bool isDone = SetForegroundWindow(home);
-    if (!isDone && IsBrowser(home)) Console.Error.WriteLine("bring " + home + " 0");
+    if (!isDone && IsBrowser(home)) Console.Error.WriteLine("bring");
     return isDone;
   }
 
-  /** `name`: the window in question, if the extension knows it. Another one can be in front by now. */
-  string Whose(string kind, IntPtr name) {
+  /** Those of the browser that the extension told of as the person's. */
+  readonly HashSet<IntPtr> theirs = new HashSet<IntPtr>();
+  /** The browser can tell of a window when another one is in front already. That one has another size, or is known. */
+  bool IsMeant(string kind, int width, int height) {
+    if (!Fits(now, width, height)) return false;
+    return kind == "agents" ? !theirs.Contains(now) : !agents.Contains(now);
+  }
+  string Whose(string kind, int width, int height) {
     Look();
-    string top = " " + now;
-    if (!IsBrowser(now)) return "away 0" + top;
-    IntPtr window = name == NONE ? now : name;
+    if (!IsBrowser(now) || !IsMeant(kind, width, height)) return "away";
+    if (kind == "persons") theirs.Add(now);
     // It came by itself after all.
-    if (kind != "persons" && window == home && before != NONE && IsOpen(before)) IsIn(before, true);
-    if (kind == "persons" && window != home && window == now && !agents.Contains(window) && cameAt > sureAt) IsIn(window, false);
-    if (window == home) return "person " + home + top;
-    if (now != window) return "away 0" + top;
+    if (kind != "persons" && now == home && before != NONE && IsOpen(before)) {
+      home = before;
+      before = NONE;
+    }
+    if (kind == "persons" && now != home && cameAt > sureAt) IsIn(now, false);
+    if (now == home) return "person";
     Claim();
-    return "away 0" + top;
+    return "away";
   }
 
   /**
@@ -261,6 +268,7 @@ public class Front {
   void Sink() {
     if (agents.Count == 0 || Time - refused < PAUSE) return;
     agents.RemoveWhere((window) => !IsWindow(window));
+    theirs.RemoveWhere((window) => !IsWindow(window));
     foreach (IntPtr window in agents) {
       if (window == GetForegroundWindow() || IsIconic(window)) continue;
       // No move, resize, activation or change of owner order.
@@ -272,7 +280,7 @@ public class Front {
 
   void Hear(string line) {
     string[] words = line.Split(' ');
-    if (words[0] == "whose") Console.Error.WriteLine(Whose(words[1], new IntPtr(Int64.Parse(words[2]))));
+    if (words[0] == "whose") Console.Error.WriteLine(Whose(words[1], Int32.Parse(words[4]), Int32.Parse(words[5])));
     else if (words[0] == "under") Under(Int32.Parse(words[1]), Int32.Parse(words[2]));
     else unwantedUntil = Time + 3000;
   }

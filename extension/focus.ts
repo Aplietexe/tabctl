@@ -1,6 +1,6 @@
 // Chrome can focus the agents' window when it opens, when a page opens a popup, or when a script presses in it.
 // Give the focus back in those cases and leave a deliberate switch alone.
-import type { Kind, Ops } from '../src/shared/channel.ts';
+import type { Kind, Ops, Place } from '../src/shared/channel.ts';
 import { isAgents } from './debug.ts';
 import { tell } from './port.ts';
 import { agentsWindow, isOurPage, tabInFront, windowInFront } from './windows.ts';
@@ -66,48 +66,46 @@ export const isWatched = (is: boolean): void => void (hasHelper = is);
 const questions = new Map<number, (answer: Answer) => void>();
 let asked = 0;
 export function answered({ id, ...answer }: Ops['whose']['give']): void {
-  if (id === 0) void brings(answer.name);
+  if (id === 0) void brings(answer.at);
   else questions.get(id)?.(answer);
 }
-/** So long the system can take to show a window. */
-const COMES_MS = 30;
+const placeOf = ({ left = 0, top = 0, width = 0, height = 0 }: chrome.windows.Window): Place => ({
+  left,
+  top,
+  width,
+  height,
+});
 /** A program that is busy with a script answers later. */
 const ANSWER_MS = 500;
-function ask(kind: Kind, window: number): Promise<Answer | undefined> {
+function ask(kind: Kind, at: Place): Promise<Answer | undefined> {
   const id = ++asked;
   const answer = new Promise<Answer | undefined>((done) => {
     questions.set(id, done);
     setTimeout(done, ANSWER_MS, undefined);
   });
-  const [name = 0] = [...names].find(([, its]) => its === window) ?? [];
-  tell({ on: 'inFront', id, kind, name });
+  tell({ on: 'inFront', id, kind, at });
   return answer.finally(() => questions.delete(id));
 }
-/** What the system calls each window that was in front. */
-const names = new Map<number, number>();
-async function brings(name: number): Promise<void> {
-  const theirs = names.get(name) ?? personsWindow();
+async function brings(at: Place | null): Promise<void> {
+  const all = at ? await chrome.windows.getAll().catch(() => []) : [];
+  const isIt = (one: chrome.windows.Window): boolean => JSON.stringify(placeOf(one)) === JSON.stringify(at);
+  const theirs = all.find((one) => isIt(one) && one.id !== undefined && !agents.has(one.id))?.id ?? personsWindow();
   if (theirs !== undefined) await chrome.windows.update(theirs, { focused: true }).catch(() => {});
 }
 const kindOf = (window: number): Kind => (agents.has(window) ? 'agents' : cameByPress(window) ? 'pressed' : 'persons');
 
 /** This window is in front. Is the person there? If not, they get back what they had. False if nobody knows. */
 async function asksWhose(window: number, at: number, kind: Kind, again = 0): Promise<boolean> {
-  const answer = await ask(kind, window);
+  const its = await chrome.windows.get(window).catch(() => undefined);
+  if (!its) return true;
+  const answer = await ask(kind, placeOf(its));
   if (!answer) return false;
   const isStill = (await windowInFront().catch(() => undefined)) === window;
-  // The system can show it later than the browser says so. Until then it answers about the one before.
-  if (isStill && (names.get(answer.top) ?? window) !== window) {
-    if (again === AGAIN_MS.length) return true;
-    await new Promise((next) => setTimeout(next, COMES_MS));
-    return asksWhose(window, at, kindOf(window), again + 1);
-  }
-  if (isStill) names.set(answer.top, window);
   // It can have become known meanwhile that an agent opened it.
   if (isStill && kind !== 'agents' && agents.has(window)) return asksWhose(window, at, 'agents', again);
   if (answer.is === 'person' && isStill) isIn(window, at);
   if (answer.is !== 'back') return true;
-  await brings(answer.name);
+  await brings(answer.at);
   const ms = AGAIN_MS[again];
   if (ms === undefined) return true;
   await new Promise((next) => setTimeout(next, ms));
@@ -249,7 +247,6 @@ export function listen(): void {
   chrome.windows.onRemoved.addListener((window) => {
     for (const known of [agents, comes, empty]) known.delete(window);
     persons = persons.filter((other) => other !== window);
-    for (const [name, its] of names) if (its === window) names.delete(name);
   });
   chrome.windows.onCreated.addListener(({ id }) => {
     if (id !== undefined) empty.add(id);

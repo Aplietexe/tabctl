@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FrontWatch } from '../../../src/os/system.ts';
+import type { Place } from '../../../src/shared/channel.ts';
 import { Front } from '../../../src/program/front.ts';
 import { Relay } from '../../../src/program/relay/relay.ts';
 import type { TabId } from '../../../src/shared/names.ts';
@@ -75,35 +76,36 @@ test('a window of agents goes under all others, and the size says which one a pa
 
 test('the extension asks whose a window in front is, and the one that watches answers', async () => {
   const { channel, happened, watchFront, sees, heard, say, settled } = played();
+  const [here, there] = [0, 700].map((left) => ({ left, top: 0, width: 600, height: 500 })) as [Place, Place];
   const asked: unknown[] = [];
-  let bring: (name: number) => void = () => {};
+  let bring: (at: Place | null) => void = () => {};
   const watch = (): FrontWatch => ({
     ...watchFront(),
     onBring: (listener) => void (bring = listener),
-    whose: async (kind, name) => {
-      asked.push([kind, name]);
-      return { is: kind === 'agents' ? 'back' : 'person', name: 7, top: 8 };
+    whose: async (kind, at) => {
+      asked.push([kind, at]);
+      return kind === 'agents' ? { is: 'back', at: there } : { is: 'person', at: null };
     },
   });
   new Front(channel, { watchFront: watch }).used();
   await settled();
   assert.equal(heard.length, 0, 'before it sees anything nobody asks it');
   sees();
-  say({ event: 1, is: { on: 'inFront', id: 1, kind: 'agents', name: 0 } });
-  say({ event: 2, is: { on: 'inFront', id: 2, kind: 'persons', name: 9 } });
+  say({ event: 1, is: { on: 'inFront', id: 1, kind: 'agents', at: here } });
+  say({ event: 2, is: { on: 'inFront', id: 2, kind: 'persons', at: there } });
   await settled();
-  bring(9);
+  bring(there);
   await settled();
   const given = heard.map((message) => ('op' in message ? [message.op, message.give] : []));
   assert.deepEqual(given, [
     ['watched', { is: true }],
-    ['whose', { id: 1, is: 'back', name: 7, top: 8 }],
-    ['whose', { id: 2, is: 'person', name: 7, top: 8 }],
-    ['whose', { id: 0, is: 'back', name: 9, top: 0 }],
+    ['whose', { id: 1, is: 'back', at: there }],
+    ['whose', { id: 2, is: 'person', at: null }],
+    ['whose', { id: 0, is: 'back', at: there }],
   ]);
   assert.deepEqual(asked, [
-    ['agents', 0],
-    ['persons', 9],
+    ['agents', here],
+    ['persons', there],
   ]);
   assert.deepEqual(happened, ['watch']);
 });
