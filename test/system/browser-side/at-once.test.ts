@@ -52,8 +52,7 @@ test(
       const own = await agent.open(
         site.url(`works.html?page=own&place=left%3D20,top%3D${low + 20},width%3D300,height%3D200`),
       );
-      const spots = await Promise.all([cornerOfFront(here, 'left')]);
-      spots.push(await cornerOfFront(here, 'right'));
+      const spots = [await cornerOfFront(here, 'left'), await cornerOfFront(here, 'right')];
 
       const clicks = async (x: number, y: number): Promise<void> => {
         await hands.move(x, y);
