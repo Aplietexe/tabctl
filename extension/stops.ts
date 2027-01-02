@@ -226,7 +226,7 @@ async function prepare({ at, name, page }: Part, document: Document, isTop: bool
   for (const one of all.result) {
     const { name: path, value } = one;
     if (isOurs(one) || !value?.objectId || !isBrowsers(value.description)) continue;
-    const condition = `typeof ${name} !== 'undefined' && ${name}.hear('${path}', arguments[0])`;
+    const condition = `typeof ${name} !== 'undefined' && ${name}.hear('${path}', arguments[0], arguments)`;
     const { objectId } = value;
     const step: Step = async () => {
       const said = await post(at, 'Debugger.setBreakpointOnFunctionCall', { objectId, condition });

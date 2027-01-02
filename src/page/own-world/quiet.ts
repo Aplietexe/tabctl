@@ -3,6 +3,8 @@
 // (Chrome 159, `MaybeBlockPopupOrGetDelegate`). So the page hears the click as always, and then its link is followed from here
 // as with Command or Ctrl, after the click was used up. Chrome uses it up too when it opens a tab.
 
+import type { Tell } from './parts.ts';
+
 /** What the program asks for in this world, right before it presses. */
 export interface Quiet {
   /** Whether such a link is at this point, or has the keyboard. Also in frames of the same site. */
@@ -11,7 +13,28 @@ export interface Quiet {
   tabctlArms?: (is: boolean) => void;
 }
 
-export function quietLinks(): void {
+/**
+ * Opens this address in a tab behind, as with Command or Ctrl, and uses up the click before. False: that did not work, and
+ * Chrome has to open it itself.
+ */
+export function opensBehind(
+  link: Partial<Pick<HTMLAnchorElement, 'href' | 'rel' | 'referrerPolicy' | 'ping'>>,
+): boolean {
+  // A field for text has no list to pick from, so this shows nothing.
+  try {
+    document.createElement('input').showPicker();
+  } catch {
+    return false;
+  }
+  if (navigator.userActivation.isActive) return false;
+  const isMac = navigator.platform.startsWith('Mac');
+  // In no document, so nothing of the page hears of it.
+  const own = Object.assign(document.createElement('a'), { target: '_blank', ...link });
+  own.dispatchEvent(new MouseEvent('click', { cancelable: true, view: window, ctrlKey: !isMac, metaKey: isMac }));
+  return true;
+}
+
+export function quietLinks(tell: Tell): void {
   const here = globalThis as Quiet;
   let isArmed = false;
   /** The frame that has the link that was found last. */
@@ -55,26 +78,6 @@ export function quietLinks(): void {
     return link !== undefined && (opensTab(link) || opensTab(link, { ctrlKey: true, metaKey: true }));
   };
 
-  /** False: Chrome has to follow it itself. */
-  function follow(link: Link): boolean {
-    // Uses up the click, and shows nothing: a field for text has no list to pick from.
-    try {
-      document.createElement('input').showPicker();
-    } catch {
-      return false;
-    }
-    if (navigator.userActivation.isActive) return false;
-    // In no document, so nothing of the page hears of it.
-    const own = document.createElement('a');
-    own.href = link.href;
-    own.target = '_blank';
-    own.rel = link.rel;
-    own.referrerPolicy = link.referrerPolicy;
-    own.ping = link.ping;
-    own.dispatchEvent(new MouseEvent('click', { cancelable: true, view: window, ctrlKey: !isMac, metaKey: isMac }));
-    return true;
-  }
-
   addEventListener(
     'click',
     (click) => {
@@ -87,7 +90,11 @@ export function quietLinks(): void {
       const ends = (event: Event): void => {
         if (event !== click || !(event.cancelBubble || event.currentTarget === window)) return;
         for (const at of path) at.removeEventListener('click', ends);
-        if (!event.defaultPrevented && follow(link)) event.preventDefault();
+        const { href, rel, referrerPolicy, ping } = link;
+        if (event.defaultPrevented || !opensBehind({ href, rel, referrerPolicy, ping })) return;
+        event.preventDefault();
+        // Chrome says so itself of what it opens after a click.
+        tell('opens');
       };
       for (const at of path) at.addEventListener('click', ends);
     },

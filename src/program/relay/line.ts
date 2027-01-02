@@ -373,6 +373,8 @@ export class Line {
       if (method === 'Page.frameResized' && child === null) this.#isMoved = true;
       const said = method === 'Runtime.bindingCalled' ? this.#own.hear(child, params) : undefined;
       if (said?.what === 'called') return this.#calls.called(said);
+      // The same as when Chrome says it. The answer waits for that tab.
+      if (said?.what === 'opens') return this.#outside.report({ on: 'opening', tab: this.tab });
       if (said) return said.what === 'drawn' ? undefined : this.#outside.report({ on: 'said', tab: this.tab, ...said });
       if (method === 'Page.frameNavigated' && child === null && !('parentId' in objectIn(params, 'frame')))
         this.#own.startOver();

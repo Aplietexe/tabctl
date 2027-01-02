@@ -20,6 +20,10 @@ const LINKS: Readonly<Record<string, string>> = {
   'a link that the page listens to':
     '<div id="stops"><a id="link" target="_blank" href="still.html?page=MARK">Go</a></div>',
   'a link in a part of its own': '<div id="host"></div>',
+  'a script that wants nothing of the tab':
+    "<button id=\"link\" onclick=\"window.got = window.open('still.html?page=MARK', '_blank', 'noopener')\">Go</button>",
+  'a script that says nothing of itself either':
+    "<button id=\"link\" onclick=\"window.got = window.open(new window.URL('still.html?page=MARK', location), '', ' noreferrer, noopener=1')\">Go</button>",
   'a link in a frame': '<iframe id="frame" src="still.html" width="300" height="100"></iframe>',
 };
 const BUILD = `(what, html) => {
@@ -32,7 +36,8 @@ const BUILD = `(what, html) => {
 }`;
 
 async function page(name: string, html: string): Promise<Page> {
-  const own = await here.agent.open(here.site.url('still.html'));
+  // As on most of the web: nobody can listen in on it.
+  const own = await here.agent.open(here.site.url('still.html').replace('site.test', 'localhost'));
   await own.evaluate(`(${BUILD})('${name}', ${JSON.stringify(html.replaceAll('MARK', name))})`);
   return own;
 }
@@ -63,7 +68,8 @@ for (const [what, html] of Object.entries(LINKS))
       await sleep(300);
       const since = Date.now();
       const [opened] = await Promise.all([
-        own.waitForEvent('popup'),
+        // Playwright tells of no `popup` that knows nothing of its page.
+        own.context().waitForEvent('page'),
         how === 'clicks' ? link.click() : own.keyboard.press('Enter'),
       ]);
       await opened.waitForLoadState();
@@ -71,16 +77,17 @@ for (const [what, html] of Object.entries(LINKS))
       assert.deepEqual(await opened.evaluate(() => [opener, history.length, document.referrer !== '']), [
         null,
         1,
-        !what.endsWith('referrer'),
+        !/referrer|says nothing/.test(what),
       ]);
       await sleep(500);
       assert.deepEqual(await focused(since), []);
       if (!/frame|listens/.test(what))
         assert.match(
           String(await own.evaluate('saw.join()')),
-          /^true,false,(a|b|div)$/,
+          /^true,false,(a|b|div|button)$/,
           'the page sees one plain click',
         );
+      if (what.startsWith('a script')) assert.equal(await own.evaluate('got'), null, 'as Chrome answers it');
       await opened.close();
       await own.close();
     });
@@ -95,6 +102,18 @@ test('what the page does not let happen does not, and what needs the page stays 
   );
   await own.evaluate(`document.getElementById('no').addEventListener('click', (event) => event.preventDefault())`);
   await own.click('#no');
+  await own.evaluate(`for (const [id, more] of [['script', ''], ['small', 'noopener,width=300,height=200']]) {
+    const button = document.createElement('button');
+    button.id = id;
+    button.textContent = id;
+    button.onclick = () => (window.got = window.open('still.html?page=${name}-' + id, '', more));
+    document.body.append(button);
+  }`);
+  const [small] = await Promise.all([own.context().waitForEvent('page'), own.click('#small')]);
+  await small.close();
+  const [asked] = await Promise.all([own.waitForEvent('popup'), own.click('#script')]);
+  assert.equal(await own.evaluate('got !== null && !got.closed'), true, 'a script that can use the tab has it');
+  await asked.close();
   for (const id of ['opener', 'named']) {
     const [opened] = await Promise.all([own.waitForEvent('popup'), own.click(`#${id}`)]);
     await opened.waitForLoadState();
@@ -142,6 +161,9 @@ test(
     const isIn = (name: string): string =>
       `${front}.then((all) => all.some(({ url, pendingUrl }) => (url || pendingUrl).includes('${name}')))`;
     await until('their new tab is in front', async () => (await here.inExtension(isIn(names.person))) === true);
+    await until('the site has its request', () =>
+      site.requests.some(({ path }) => path.endsWith(`page=${names.person}`)),
+    );
     const remove = `chrome.tabs.remove(all.find(({ url, pendingUrl }) => (url || pendingUrl).includes('${names.person}')).id)`;
     await here.inExtension(`${front}.then((all) => ${remove}).then(() => 0)`);
 

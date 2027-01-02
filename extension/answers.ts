@@ -6,6 +6,7 @@
 // If it does not, the page's call goes on alone, and the browser refuses it in its own words.
 import type { Held } from './asks.ts';
 import { isPlainPasskey, type Place } from './passkeys.ts';
+import { opensQuietly } from './quiet.ts';
 import { type At, post, send } from './send.ts';
 
 export type Value = {
@@ -264,13 +265,13 @@ const HAS_MISTAKE: Readonly<Record<string, (options: Options) => boolean>> = {
 };
 
 /** An offer to pay in a way that nobody has uses the click up. False: the page may not ask for that here. */
-async function useClick(at: At, ours: number): Promise<boolean> {
+export async function useClick(at: At, ours: number): Promise<boolean> {
   const total = "{ label: '', amount: { currency: 'USD', value: '0' } }";
   const pay = `new PaymentRequest([{ supportedMethods: 'basic-card' }], { total: ${total} }).show().catch(() => {})`;
   return (await evaluate(at, ours, `${pay}; navigator.userActivation.isActive`, BY_VALUE)).value === false;
 }
 const BY_VALUE = { returnByValue: true };
-const giveClick = (at: At, ours: number): Promise<unknown> => evaluate(at, ours, '0', { userGesture: true });
+export const giveClick = (at: At, ours: number): Promise<unknown> => evaluate(at, ours, '0', { userGesture: true });
 
 async function isRight(at: At, ours: number, what: string, options: Options, file: string): Promise<boolean> {
   const all = await evaluate(
@@ -377,10 +378,14 @@ const NOTHING: Answer = { words: [] };
  */
 export async function answer(
   at: At,
-  { path, isEmpty, options, odd, isBusy }: Held,
+  { path, isEmpty, options, odd, isBusy, opens }: Held,
   ours: () => Promise<number>,
   page: { readonly name: string; refuse(no: No): Promise<boolean> },
 ): Promise<Answer> {
+  if (opens)
+    return ours()
+      .then((world) => opensQuietly(at, world, opens))
+      .then(() => NOTHING);
   const told = TOLD[path];
   if (told) return { words: told.split(' ') };
   const has = (field: string): boolean => Boolean(options?.[field]) || field in odd;

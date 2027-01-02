@@ -12,6 +12,8 @@ export interface Held {
   readonly odd: Readonly<Record<string, true>>;
   /** A passkey that the page has asked for beside a field still waits. The browser takes one such call at a time. */
   readonly isBusy: boolean;
+  /** Of `window.open`, when the page wants a tab that knows nothing of it. `rel`: as a link says that. */
+  readonly opens: { readonly url: string; readonly rel: string } | null;
 }
 
 /** `fields`: what the browser reads of the options. `click`: without a click it says no by itself. */
@@ -51,6 +53,8 @@ export const ASKS: Readonly<Record<string, Ask>> = {
   showDirectoryPicker: { fields: 'id startIn mode', click: true },
   // the browser refuses it by itself in a tab behind
   'PaymentRequest.prototype.show': {},
+  // Held only when the page can do without the new window: quiet.ts opens that behind.
+  open: { click: true },
 };
 
 /** What stands in each document, under a name that no page knows. In the copy a file begins with that name. */
@@ -68,6 +72,7 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
   /* oxlint-disable typescript/unbound-method -- those that need one get it from `apply` */
   const { defineProperty, getOwnPropertyDescriptor, getPrototypeOf, hasOwn, isExtensible, prototype } = Object;
   const { apply, deleteProperty, ownKeys } = Reflect;
+  const { exec } = RegExp.prototype;
   const { DOMException, Error } = globalThis;
   const { captureStackTrace } = Error as unknown as { captureStackTrace(of: object): void };
   const { isArray, prototype: list } = Array;
@@ -86,6 +91,7 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
   const sizeOf = getter('Blob', 'size')!;
   const typeOf = getter('Blob', 'type')!;
   const nameOf = getter('File', 'name')!;
+  const hrefOf = getter('URL', 'href')!;
   const kindOf = getter('FileSystemHandle', 'kind');
   const zoomOf = getter('CaptureController', 'zoomLevel');
   const lengthOf = getter('ArrayBuffer', 'byteLength')!;
@@ -230,7 +236,7 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
       kinds[path] = own({ fields: fields?.split(' ') ?? null, click });
     }
   const forObjects = [defineProperty, getOwnPropertyDescriptor, getPrototypeOf, hasOwn, isExtensible, isArray, step];
-  const others = [apply, deleteProperty, ownKeys, DOMException, captureStackTrace, isActive, isAborted];
+  const others = [apply, deleteProperty, ownKeys, DOMException, captureStackTrace, isActive, isAborted, exec, hrefOf];
   const forFiles = [sizeOf, typeOf, nameOf, kindOf, zoomOf, lengthOf, isResizable, viewLengthOf, bufferOf];
   for (const [i, tool] of [...forObjects, ...others, ...forFiles].entries()) if (tool) found[`tool ${i}`] = tool;
 
@@ -239,9 +245,23 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
     readonly of: object | null;
     readonly fields: readonly string[];
     readonly objects: Generator<object, void, boolean> | null;
+    readonly opens: Held['opens'];
     hasProxy: boolean;
   };
   let call: Call | null = null;
+  const fits = (text: unknown, pattern: RegExp): boolean =>
+    typeof text === 'string' && apply(exec, pattern, [text]) !== null;
+  const ALONE = /^[\s,]*(?:(?:noopener|noreferrer)(?:\s*=\s*(?:yes|true|1))?(?:[\s,]+|$))+$/i;
+  /** Chrome gives such a page null, whatever becomes of the tab. */
+  const opensAlone = (all: ArrayLike<unknown>): Held['opens'] => {
+    const given = (at: number): unknown => (hasOwn(all, at) ? all[at] : undefined);
+    const url = given(0);
+    const target = given(1);
+    const address = isObject(url) && isOne(hrefOf, url) ? apply(hrefOf, url, []) : url;
+    if (typeof address !== 'string' || !fits(given(2), ALONE)) return null;
+    if (target !== undefined && !fits(target, /^(?:_blank)?$/i)) return null;
+    return own({ url: address, rel: fits(given(2), /noreferrer/i) ? 'noreferrer' : 'noopener' });
+  };
   /** Of each passkey asked for beside a field, with what the page can end it. Null: nothing. */
   const beside: Record<number, object | null> = own({});
   let count = 0;
@@ -253,9 +273,11 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
      */
     find: () => (hasAny ? found : null),
     /** With `false` the page is not held at all. One call can come here twice. */
-    hear(path: string, of: unknown): boolean {
+    hear(path: string, of: unknown, all: ArrayLike<unknown>): boolean {
       const { fields, click } = kinds[path]!;
       if (click && !apply(isActive, userActivation, [])) return false;
+      const opens = path === 'open' ? opensAlone(all) : null;
+      if (path === 'open' && !opens) return false;
       const isEmpty = !fields || of === undefined || of === null;
       // the browser refuses numbers and texts
       if (!isEmpty && !isObject(of)) return false;
@@ -264,6 +286,7 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
         of: isEmpty ? null : (of as object),
         fields: fields ?? own([]),
         objects: isEmpty ? null : objectsIn(of as object, fields),
+        opens,
         hasProxy: false,
       });
       return true;
@@ -277,7 +300,7 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
     },
     held(): Held | null {
       if (!call) return null;
-      const { path, of, fields, hasProxy } = call;
+      const { path, of, fields, hasProxy, opens } = call;
       const options: Record<string, unknown> = own({});
       const odd: Record<string, true> = own({});
       const isUnchanged = areWaysTheBrowsers();
@@ -298,7 +321,7 @@ export function inPage(asks: Readonly<Record<string, Ask>>, file: string) {
         const signal: unknown = of && find(of, 'signal')?.value;
         beside[count++] = isOne(isAborted, signal) ? (signal as object) : null;
       }
-      return own({ path, isEmpty: !of, options: hasProxy ? null : options, odd, isBusy });
+      return own({ path, isEmpty: !of, options: hasProxy ? null : options, odd, isBusy, opens });
     },
     /**
      * Makes the browser's own function end with this error. It reads each field once, and gets the error from one. That

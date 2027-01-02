@@ -172,7 +172,7 @@ These limits do not depend on how fast the machine or the network is:
 - On the detection pages tried, a tab an agent uses gives the same results as one nobody touches.
 - Modern file pickers put copies in temporary storage visible to the site. Chrome expires that storage within three minutes of the last renewal if the browser crashes.
 - The exception is a script that listens to the page's console or errors, which some sites can detect. The agent is told to do that only when it needs to. The same goes for a script that gives its page functions or answers its web sockets: that page can find them while the script runs. No other tab has them.
-- When an agent follows a link that opens a new tab, the page could find out afterwards that the click was called off, and the server does not hear that somebody clicked (`Sec-Fetch-User`). That is how the tab stays behind without coming up first.
+- When an agent follows a link that opens a new tab, or a script opens one that is to know nothing of its page, that stays behind without coming up first. The server does not hear then that somebody clicked (`Sec-Fetch-User`). Of a link, the page could also find out afterwards that the click was called off.
 - Sites can still judge behavior, such as typing instantly or loading 100 pages in a minute. tabctl does not disguise that.
 - **"Verify you are human" boxes:** the agent sees them and can click them, as you would, and its instructions say that you want it to. What to do about a picture puzzle is up to the agent. tabctl neither solves puzzles nor disguises the click, so a site can still refuse it.
 
