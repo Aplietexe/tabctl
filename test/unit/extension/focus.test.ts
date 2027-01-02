@@ -68,8 +68,8 @@ const windows = await its<{ listen(): void }>('windows.ts');
 const port = await its<{ connect(): void }>('port.ts');
 
 const settle = (): Promise<void> => new Promise((next) => setImmediate(next));
-function happens(name: string, what: unknown): void {
-  for (const listener of listeners.get(name) ?? []) listener(what);
+function happens(name: string, ...what: readonly unknown[]): void {
+  for (const listener of listeners.get(name) ?? []) listener(...what);
 }
 /** The browser tells that this window has the focus. */
 async function comes(window: number): Promise<void> {
@@ -154,6 +154,12 @@ test('where a helper sees the clicks of the person, it says whether they are in 
     await settle();
     assert.deepEqual(brought, [LEFT, RIGHT, LEFT], 'also when it had not asked');
 
+    inFront = POPUP;
+    focus.answered({ id: 0, is: 'away', at: null });
+    await settle();
+    assert.deepEqual(last(), asks(7, 'agents', POPUP), 'Chrome had not told that this one came');
+    focus.answered({ id: 7, is: 'away', at: null });
+
     await comes(LEFT);
     await pass(600);
     assert.equal(here, 3, 'without an answer the browser says it as well as it can');
@@ -198,6 +204,13 @@ test('a press in the tab in front of a window brings it here: it goes back, also
   const first = comes(RIGHT);
   happens('tabs.onActivated', { tabId: 8, windowId: RIGHT });
   await first;
+  assert.deepEqual([brought, here], [[LEFT], 0]);
+});
+
+test('a page that an agent uses asks something, which brings its window here on a Mac: it goes back', async () => {
+  happens('tabs.onActivated', { tabId: 7, windowId: RIGHT });
+  happens('debugger.onEvent', { tabId: 7 }, 'Page.javascriptDialogOpening', { type: 'confirm' });
+  await comes(RIGHT);
   assert.deepEqual([brought, here], [[LEFT], 0]);
 });
 

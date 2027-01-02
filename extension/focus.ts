@@ -66,8 +66,13 @@ export const isWatched = (is: boolean): void => void (hasHelper = is);
 const questions = new Map<number, (answer: Answer) => void>();
 let asked = 0;
 export function answered({ id, ...answer }: Ops['whose']['give']): void {
-  if (id === 0) void brings(answer.at);
-  else questions.get(id)?.(answer);
+  if (id !== 0) questions.get(id)?.(answer);
+  else void (answer.is === 'back' ? brings(answer.at) : asksAgain());
+}
+/** Chrome does not tell of each window that comes to the front. */
+async function asksAgain(): Promise<void> {
+  const window = await windowInFront().catch(() => undefined);
+  if (window !== undefined) await hasFocus(window, Date.now());
 }
 const placeOf = ({ left = 0, top = 0, width = 0, height = 0 }: chrome.windows.Window): Place => ({
   left,
@@ -160,7 +165,10 @@ function isOurDoing(window: number): boolean {
   return agents.has(window) || since < coming.from || now - since < SOON_MS;
 }
 
-/** Tabs that a press is on its way to, and until when the focus that comes to their window is taken for its doing. */
+/**
+ * Tabs that a press is on its way to, or whose page asks something, and until when the focus that comes to their window is
+ * taken for its doing.
+ */
 const pressed = new Map<number, number>();
 const PRESS = /^(mousePressed|touchStart)$/;
 /**
@@ -269,6 +277,10 @@ export function listen(): void {
     else if (id !== undefined) cameWith.set(id, windowId);
   });
   chrome.tabs.onRemoved.addListener((tab) => void cameWith.delete(tab));
+  // On a Mac the question of a page brings the browser over other apps.
+  chrome.debugger.onEvent.addListener(({ tabId }, method) => {
+    if (tabId !== undefined && method === 'Page.javascriptDialogOpening') pressed.set(tabId, Date.now() + 600);
+  });
   chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) => {
     const window = cameWith.get(tabId);
     if (window !== undefined && isAgents(sourceTabId)) markAgents(window);

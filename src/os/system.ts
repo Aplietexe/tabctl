@@ -39,6 +39,8 @@ export interface FrontWatch {
   whose?(kind: Kind, at: Place): Promise<Omit<Ops['whose']['give'], 'id'> | undefined>;
   /** The person clicked on a window of an agent that had just come over theirs. That one is to come back. */
   onBring?(listener: (at: Place | null) => void): void;
+  /** A window of the browser is in front, and nobody has asked about it. */
+  onUnknown?(listener: () => void): void;
   /**
    * The window for the tabs of agents has opened or came up, or one of this size that a page of theirs opened. From then on it
    * lies under all others, unless it is in front.

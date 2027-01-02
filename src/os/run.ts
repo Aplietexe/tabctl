@@ -47,12 +47,14 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   /** It answers one after the other. */
   const questions: ((answer: Whose) => void)[] = [];
   const listeners: ((at: Place | null) => void)[] = [];
+  const whenUnknown: (() => void)[] = [];
   createInterface({ input: child.stderr }).on('line', (line) => {
     if (line === 'ready') ready.resolve();
     const [is = '', ...place] = line.split(' ');
     const [left, top, width, height] = place.map(Number);
     const at = height === undefined ? null : { left: left!, top: top!, width: width!, height };
     if (is === 'bring') for (const listener of listeners) listener(at);
+    else if (is === 'ask') for (const listener of whenUnknown) listener();
     else if (is === 'person' || is === 'back' || is === 'away') questions.shift()?.({ is, at });
   });
   // Without it, the front is not given back. That is no reason to stop.
@@ -76,6 +78,7 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
       });
     },
     onBring: (listener) => void listeners.push(listener),
+    onUnknown: (listener) => void whenUnknown.push(listener),
     ...(order === 'windows' && {
       putsUnder: ({ width, height } = { width: 0, height: 0 }) => says(`under ${width} ${height}`),
     }),

@@ -70,8 +70,15 @@ function mouse(type, clicks) {
   if (clicks) $.CGEventSetIntegerValueField(event, 1, clicks);
   post(event);
 }
-function key(code, down, shift) {
-  post($.CGEventCreateKeyboardEvent(null, code, down), shift ? SHIFT : 0);
+/** `letter`: what it writes, whatever the keyboard of this Mac is. Nothing for keys that write none. */
+function key(code, down, shift, letter = '') {
+  const event = $.CGEventCreateKeyboardEvent(null, code, down);
+  if (letter.length === 1) {
+    const signs = Ref('unsigned short');
+    signs[0] = letter.charCodeAt(0);
+    $.CGEventKeyboardSetUnicodeString(event, 1, signs);
+  }
+  post(event, shift ? SHIFT : 0);
 }
 function press(name) {
   const [held, ...rest] = name.split(':');
@@ -80,8 +87,8 @@ function press(name) {
   if (code === undefined) throw Error(`no key for ${letter}`);
   const shift = held === 'shift';
   if (shift) key(CODES.Shift, true, true);
-  key(code, true, shift);
-  key(code, false, shift);
+  key(code, true, shift, letter);
+  key(code, false, shift, letter);
   if (shift) key(CODES.Shift, false, false);
 }
 
@@ -123,8 +130,10 @@ const does = {
   switches() {
     post($.CGEventCreateKeyboardEvent(null, CODES.Command, true), COMMAND);
     post($.CGEventCreateKeyboardEvent(null, CODES.Tab, true), COMMAND);
+    // Nobody is faster.
+    pause(50);
     post($.CGEventCreateKeyboardEvent(null, CODES.Tab, false), COMMAND);
-    pause(80);
+    pause(30);
     post($.CGEventCreateKeyboardEvent(null, CODES.Command, false));
   },
   front() {

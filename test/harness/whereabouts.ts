@@ -16,9 +16,9 @@ export interface Act {
 }
 export interface Stay {
   readonly what: string;
-  /** Where they are at the end. Nothing if they never got to where they went. */
+  /** Of where it can have brought them, the one that they were in longest. Nothing if they never got there, or not to the end. */
   readonly home: string | undefined;
-  /** How long it took. */
+  /** How long it took, or how long they stayed if they never got there. */
   readonly came: number;
   /** Each time that another window was in front after that, and for how long. */
   readonly away: readonly { readonly window: string; readonly at: number; readonly ms: number }[];
@@ -29,10 +29,12 @@ export interface Limits {
   readonly soon: number;
   /** In front of them for no longer than that, each time. */
   readonly short: number;
+  /** Whoever goes on sooner than that can still have been on the way. Nobody can say then whether they would have got there. */
+  readonly arrives: number;
 }
 
 /** `fronts`: in the order of time. */
-export function stayOf(fronts: readonly Front[], { what, at, to, until }: Act, { soon, short }: Limits): Stay {
+export function stayOf(fronts: readonly Front[], { what, at, to, until }: Act, { soon, short, arrives }: Limits): Stay {
   const before = fronts.findLast((one) => one.at <= at);
   const during = [...(before ? [{ ...before, at }] : []), ...fronts.filter((one) => one.at > at && one.at < until)];
   const spans: { window: string; isTheirs: boolean; at: number; ms: number }[] = [];
@@ -47,14 +49,15 @@ export function stayOf(fronts: readonly Front[], { what, at, to, until }: Act, {
   const end = spans.at(-1);
   // The next thing can come in the very moment in which another window is in front.
   const last = end && !end.isTheirs && end.ms <= short && spans.length > 1 ? spans.at(-2) : end;
-  const home = last?.isTheirs ? last.window : undefined;
+  const inAll = (window: string): number => spans.reduce((sum, one) => sum + (one.window === window ? one.ms : 0), 0);
+  const home = last?.isTheirs ? to.toSorted((a, b) => inAll(b) - inAll(a))[0] : undefined;
   const first = spans.findIndex(({ window, isTheirs }) => (home === undefined ? isTheirs : window === home));
   const came = first < 0 ? until - at : spans[first]!.at - at;
   const away = first < 0 ? [] : spans.slice(first).filter(({ window }) => window !== home);
   const long = away.find(({ ms }) => ms > short);
   const wrong =
     first < 0
-      ? `never got there: ${end?.window} is in front`
+      ? until - at > arrives && `never got there: ${end?.window} is in front`
       : home === undefined
         ? `was taken to ${last?.window}`
         : came > soon

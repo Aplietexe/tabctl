@@ -149,7 +149,12 @@ test("a page of an agent opens a window of its own, and the person's keeps the k
   await popup.locator('#save').click();
   await here.site.wait(name, 'clicked');
   await until('it has the keyboard once more', () => here.inExtension('globalThis.cameAgain'));
-  await until("the person's window is in front", async () => (await hands.front()) === persons);
+  // The list of windows can still be that of the moment before the other one came.
+  let since = Date.now();
+  await until("the person's window stays in front", async () => {
+    if ((await hands.front()) !== persons) since = Date.now();
+    return Date.now() - since > 300;
+  });
   await hands.type('mine');
   await until('the keys arrive', async () => (await inFront("document.getElementById('text').value")) === 'mine');
   await popup.close();

@@ -79,9 +79,11 @@ test('the extension asks whose a window in front is, and the one that watches an
   const [here, there] = [0, 700].map((left) => ({ left, top: 0, width: 600, height: 500 })) as [Place, Place];
   const asked: unknown[] = [];
   let bring: (at: Place | null) => void = () => {};
+  let isUnknown = (): void => {};
   const watch = (): FrontWatch => ({
     ...watchFront(),
     onBring: (listener) => void (bring = listener),
+    onUnknown: (listener) => void (isUnknown = listener),
     whose: async (kind, at) => {
       asked.push([kind, at]);
       return kind === 'agents' ? { is: 'back', at: there } : { is: 'person', at: null };
@@ -95,6 +97,7 @@ test('the extension asks whose a window in front is, and the one that watches an
   say({ event: 2, is: { on: 'inFront', id: 2, kind: 'persons', at: there } });
   await settled();
   bring(there);
+  isUnknown();
   await settled();
   const given = heard.map((message) => ('op' in message ? [message.op, message.give] : []));
   assert.deepEqual(given, [
@@ -102,6 +105,7 @@ test('the extension asks whose a window in front is, and the one that watches an
     ['whose', { id: 1, is: 'back', at: there }],
     ['whose', { id: 2, is: 'person', at: null }],
     ['whose', { id: 0, is: 'back', at: there }],
+    ['whose', { id: 0, is: 'away', at: null }],
   ]);
   assert.deepEqual(asked, [
     ['agents', here],

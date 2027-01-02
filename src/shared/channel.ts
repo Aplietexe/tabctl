@@ -37,7 +37,10 @@ export type Place = {
   readonly width: number;
   readonly height: number;
 };
-/** A window of agents, or one of the person's in which an agent just pressed something, or another one of theirs. */
+/**
+ * A window of agents, or one of the person's in which an agent just pressed something or the page that it uses asked
+ * something, or another one of theirs.
+ */
 export type Kind = 'agents' | 'pressed' | 'persons';
 
 export interface Ops {
@@ -74,7 +77,8 @@ export interface Ops {
   watched: { give: { readonly is: boolean }; get: null };
   /**
    * The answer to `inFront` with this `id`. `person`: they are in that window. `back`: bring the one that is `at` this place, or
-   * without that the last one of theirs. `away`: there is nothing to do. With an `id` of 0 nobody had asked.
+   * without that the last one of theirs. `away`: there is nothing to do. With an `id` of 0 nobody had asked: then `away` says
+   * that one is in front of which the extension has not told.
    */
   whose: { give: { readonly id: number; readonly is: Where; readonly at: Place | null }; get: null };
   earlyPermissions: { give: { readonly tab: TabId }; get: readonly EarlyPermission[] };

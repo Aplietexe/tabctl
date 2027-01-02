@@ -39,6 +39,9 @@ export class Front {
     watching.onBring?.((at) => {
       this.#channel.ask('whose', { id: 0, is: 'back', at }).catch(() => {});
     });
+    watching.onUnknown?.(() => {
+      this.#channel.ask('whose', { id: 0, is: 'away', at: null }).catch(() => {});
+    });
     if (watching.whose) {
       void watching.ready.then(() => tells(true));
       void watching.ended.then(() => tells(false));

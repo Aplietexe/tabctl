@@ -197,6 +197,7 @@ None of these leaves a script waiting for ever. An agent that can control the wh
 - A key you press at one of these moments can go astray:
   - When Chrome creates the agents' window, it takes the focus for about 10 ms, up to 0.1 s on a slow computer.
   - A pop-up in an agent's tab takes the focus for 2–12 ms, and for up to 0.1 s on a slow computer.
+  - On a Mac both take about 0.1 s, and now and then up to 0.7 s. So does a question that an agent's script makes your page ask.
 - The agents' window comes up for a moment when it opens and each time a page of an agent opens a tab. Then you get your window back. If you click just then, tabctl goes by where you clicked: a click on something that came up less than 0.3 s ago counts for what was there before. The click itself is lost. On Windows, an agent's window that opens in that moment can stay in front, about twice in 1,000 clicks while agents open something all the time. Click again then ([issue 1](https://github.com/Aplietexe/tabctl/issues/1)).
 - On Windows, the windows of agents lie under all others unless you are in one. On a Mac no program can do that without a permission. So there the agents' window lies exactly behind your last Chrome window and is never larger than it. To see it, use Chrome's Window menu.
 - In a tab of yours, the page's Print button and links to apps stop working from the agent's first action until the script ends. If an extension such as 1Password still shows a blank pop-up afterwards, save your work before reloading. The recovery check used a test extension.

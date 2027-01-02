@@ -18,8 +18,14 @@ const skip = process.platform === 'linux' && 'tabctl does not support Chrome on 
 const here = skip ? undefined : oneWorld('observe.html?page=left');
 
 const FOR_MS = 60_000;
-/** A window that a page opens can be in front for so long (front.test.ts). */
-const SHORT_MS = process.platform === 'win32' ? 1_500 : 500;
+/**
+ * A window that a page opens can be in front for so long (front.test.ts). On a Mac Chrome stands still for some 550 ms each
+ * tenth time that an agent closes one, and that window stays until then. macOS can also take so long to bring an app over the
+ * browser again.
+ */
+const SHORT_MS = process.platform === 'win32' ? 1_500 : 700;
+/** What comes in front goes again within that on a Mac. So does what was there as the person clicked. */
+const ARRIVES_MS = 500;
 const LETTERS = 'abc';
 /**
  * Agents wait for so long at most between two things they do. The Macs of GitHub have three processors, and without a pause
@@ -93,6 +99,8 @@ async function desk(): Promise<Desk> {
   await puts("chrome.windows.getAll({ windowTypes: ['normal'] }).then(([first]) => first)", left);
   await puts(`chrome.windows.create({ url: ${JSON.stringify(site.url('observe.html?page=right'))} })`, right);
   await until('the page on the right is there', () => seen(site, 'right').some(({ type }) => type === 'ready'));
+  // The system brings a new window to the front a little later too.
+  await sleep(1_000);
 
   // Never twice in the same place: that can be a double click.
   let count = 0;
@@ -225,14 +233,15 @@ test(
       following.stop();
       for (const { at, window } of fronts) note('front', nameOf(window), at);
 
-      const stays = acts.map((act) => stayOf(fronts, act, { soon: SOON_MS, short: SHORT_MS }));
+      const stays = acts.map((act) => stayOf(fronts, act, { soon: SOON_MS, short: SHORT_MS, arrives: ARRIVES_MS }));
       const wrong = stays.flatMap(({ what, wrong: why }) => (why ? [`${what}: ${why}`] : []));
       const away = stays.flatMap((stay) => stay.away.map(({ ms }) => ms)).toSorted((a, b) => b - a);
+      const hurried = stays.filter(({ home, wrong: why }) => home === undefined && !why).length;
       const strays = site.said.filter(({ page, what }) => page === 'own' && what === 'key').length;
       const slowest = Math.max(...stays.map(({ came }) => came));
       const middle = away[Math.floor(away.length / 2)];
       console.log(
-        `at once: ${acts.length} acts, ${wrong.length} wrong, the slowest took ${slowest} ms, ${away.length} times away for up to ${away[0]} ms and mostly ${middle} ms, ${strays} letters went astray, the computer was ${spent()} % busy`,
+        `at once: ${acts.length} acts, ${wrong.length} wrong, ${hurried} too short to tell, the slowest took ${slowest} ms, ${away.length} times away for up to ${away[0]} ms and mostly ${middle} ms, ${strays} letters went astray, the computer was ${spent()} % busy`,
       );
       for (const one of wrong) console.log(`at once: wrong: ${one}`);
       assert.ok(acts.length > 20, 'the person did enough');
