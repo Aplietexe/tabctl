@@ -95,6 +95,7 @@ export const RESULTS: { readonly [O in Op]: (value: Json) => Ops[O]['get'] } = {
   cdp: (value) => expect(value, {}),
   api: anything,
   closedParts: bool,
+  letsOpen: bool,
   earlyPermissions: (value) =>
     Array.isArray(value) ? value.filter((item: Json) => item === 'clipboard' || item === 'media') : [],
   begin: nothing,

@@ -162,6 +162,11 @@ export class Own {
     return { frame, isThere: [...all].findLast(([, its]) => its === frame)?.[0] === world };
   }
 
+  /** Our world in this frame, the newest one. */
+  worldOf(child: Child, frame: string): number | undefined {
+    return [...(this.#worlds.get(child) ?? [])].findLast(([, its]) => its === frame)?.[0];
+  }
+
   get top(): World | undefined {
     return this.#top === undefined ? undefined : { session: null, world: this.#top };
   }

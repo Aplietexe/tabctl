@@ -7,6 +7,7 @@ import { fullScreen } from './full-screen.ts';
 import { typedPasswords } from '../passwords.ts';
 import { passwords } from './passwords.ts';
 import { prints } from './prints.ts';
+import { quietLinks } from './quiet.ts';
 
 /** Reaches the program as the event `said`. */
 export type Tell = (what: string, more?: Json) => void;
@@ -17,6 +18,6 @@ export type Tell = (what: string, more?: Json) => void;
  * When a tab was let go and is used again, they run once more in a document that is still there. What the ones from before
  * tell then goes nowhere, but their listeners stay.
  */
-export const PARTS: readonly ((tell: Tell) => void)[] = [prints, apps, downloads, fullScreen, passwords];
+export const PARTS: readonly ((tell: Tell) => void)[] = [prints, apps, downloads, fullScreen, passwords, quietLinks];
 /** Functions that the parts use. Their text goes along. */
 export const HELP: readonly ((...of: never[]) => unknown)[] = [opensApp, noApps, typedPasswords];

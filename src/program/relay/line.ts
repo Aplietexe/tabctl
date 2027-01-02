@@ -181,6 +181,11 @@ export class Line {
   get top(): World | undefined {
     return this.#own.top;
   }
+  /** Where our own parts run (src/page/own-world), in the page or in a frame of another site. */
+  partsWorld(child: Child): number | undefined {
+    return this.#own.worldOf(child, this.#frameOf(child));
+  }
+  /** That of Playwright. */
   ownWorld(child: Child): number | undefined {
     return this.#worlds.own(child, this.#frameOf(child));
   }

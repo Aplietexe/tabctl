@@ -38,6 +38,10 @@ const PASSES_MS = 30;
  */
 const GOES_ON_MS = 100;
 const DRAG_FRAME_MS = 300;
+/** A page that takes longer to say what is there gets its press without. */
+const QUIET_MS = 300;
+/** So long after that the click can come. */
+const ARMED_MS = 1_000;
 
 /** A button of the mouse is down. */
 const isHeld = ({ buttons }: JsonObject): boolean => typeof buttons === 'number' && buttons > 0;
@@ -73,6 +77,8 @@ interface To {
   readonly passes: readonly Place[];
   /** Where the mouse is from when it goes out. */
   readonly keeps?: () => void;
+  /** Where a press lands, in the frame that gets it. */
+  readonly lands?: Place;
 }
 
 /** Asked right before input goes out. If it says no, nothing does. */
@@ -147,6 +153,7 @@ export class Input {
   async #send(step: Step, line: Line, child: Child, method: string, params: JsonObject, may: May): Promise<JsonObject> {
     if (!ends(params) && !step.isHeld) await this.#goesOn(line);
     const to = await this.#to(line, child, method, params);
+    await this.#quiets(line, method, to);
     if (!(await may())) return {};
     const isStopped = (): boolean => line.connected && this.#stopped.get(line) === line.connection;
     const deliver = async (given: JsonObject, before: Promise<unknown>): Promise<Reply> => {
@@ -220,12 +227,43 @@ export class Input {
     if (type !== 'mousePressed' && type !== 'mouseMoved') return alone;
     const world = line.top?.world;
     const way = await wayTo(line, at).catch(() => undefined);
-    if (type === 'mousePressed') return { ...alone, keeps: () => this.#down.set(line, { at, way }) };
+    if (type === 'mousePressed')
+      return {
+        ...alone,
+        keeps: () => this.#down.set(line, { at, way }),
+        ...(way && { lands: along(way, at) }),
+      };
     if (!way) return alone;
     const last = this.#over.get(line);
     const before: Way = last && last.world === world ? last.way : [way[0]];
     const passes = await passed(line, before, way);
     return { ...alone, passes, keeps: () => this.#over.set(line, { way, world }) };
+  }
+
+  /**
+   * A link that opens a new tab would bring the browser to the front. Our world in the page follows it in another way, if it
+   * knows that the next click is an agent's (src/page/own-world/quiet.ts).
+   */
+  async #quiets(line: Line, method: string, { child, params, lands }: To): Promise<void> {
+    const { type, button, key } = params;
+    const isPress = type === 'mousePressed' && button === 'left';
+    const isEnter =
+      method === 'Input.dispatchKeyEvent' && key === 'Enter' && typeof type === 'string' && /down/i.test(type);
+    if (!isPress && !isEnter) return;
+    const at = lands ?? { child, x: Number(params['x']), y: Number(params['y']) };
+    const contextId = line.partsWorld(at.child);
+    if (contextId === undefined) return;
+    const ask = async (expression: string): Promise<Json | undefined> => {
+      const asked = line.cdp('Runtime.evaluate', { contextId, expression, returnByValue: true }, at.child);
+      const reply = await within(
+        QUIET_MS,
+        asked.catch(() => undefined),
+      );
+      return isObject(reply?.['result']) ? reply['result']['value'] : undefined;
+    };
+    const isLink = await ask(`globalThis.tabctlLinkAt?.(${isPress ? `${at.x}, ${at.y}` : ''}) === true`);
+    if (isLink !== true || !(await this.#outside.channel.ask('letsOpen', { tab: line.tab }).catch(() => false))) return;
+    await ask(`globalThis.tabctlArms?.(Date.now() + ${ARMED_MS})`);
   }
 
   async enter(line: Line, may: May): Promise<void> {

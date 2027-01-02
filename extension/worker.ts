@@ -7,6 +7,7 @@ import * as focus from './focus.ts';
 import * as frames from './frames.ts';
 import * as fullScreen from './full-screen.ts';
 import * as port from './port.ts';
+import * as quiet from './quiet.ts';
 import * as requests from './requests.ts';
 import * as serverPassword from './server-password.ts';
 import { earlyPermissions } from './stops.ts';
@@ -107,6 +108,7 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
     await fullScreen.settled(tab);
     return none(debug.ready(tab));
   },
+  letsOpen: ({ tab }) => quiet.letsOpen(tab),
   cdp: async (give) => ((await focus.pressing(give.tab, give.params, () => debug.command(give))) ?? {}) as JsonObject,
   api,
   closedParts,
@@ -128,6 +130,7 @@ focus.listen();
 fullScreen.listen();
 apps.listen();
 downloads.listen();
+quiet.listen();
 serverPassword.listen();
 requests.listen();
 
