@@ -108,7 +108,7 @@ const ops: { readonly [O in Op]: (give: Ops[O]['give']) => Promise<Ops[O]['get']
     await fullScreen.settled(tab);
     return none(debug.ready(tab));
   },
-  letsOpen: ({ tab }) => quiet.letsOpen(tab),
+  letsOpen: ({ tab, is }) => quiet.letsOpen(tab, is),
   cdp: async (give) => ((await focus.pressing(give.tab, give.params, () => debug.command(give))) ?? {}) as JsonObject,
   api,
   closedParts,

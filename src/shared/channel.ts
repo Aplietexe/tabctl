@@ -83,8 +83,8 @@ export interface Ops {
   whose: { give: { readonly id: number; readonly is: Where; readonly at: Place | null }; get: null };
   earlyPermissions: { give: { readonly tab: TabId }; get: readonly EarlyPermission[] };
   ready: { give: { readonly tab: TabId }; get: null };
-  /** The page of this tab is about to open a tab without a click, because an agent followed a link. Whether it can. */
-  letsOpen: { give: { readonly tab: TabId }; get: boolean };
+  /** An agent is about to follow a link, and the page of this tab opens another without a click then. Whether it can. */
+  letsOpen: { give: { readonly tab: TabId; readonly is: boolean }; get: boolean };
   cdp: {
     give: {
       readonly tab: TabId;

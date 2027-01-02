@@ -7,16 +7,16 @@
 export interface Quiet {
   /** Whether such a link is at this point, or has the keyboard. Also in frames of the same site. */
   tabctlLinkAt?: (x?: number, y?: number) => boolean;
-  /** The next click there is an agent's, if it comes before then. Nobody else's is touched. */
-  tabctlArms?: (until: number) => void;
+  /** The next click there is an agent's, until this is taken back. Nobody else's is touched. */
+  tabctlArms?: (is: boolean) => void;
 }
 
 export function quietLinks(): void {
   const here = globalThis as Quiet;
-  let armedUntil = 0;
+  let isArmed = false;
   /** The frame that has the link that was found last. */
   let inner: Quiet | undefined;
-  here.tabctlArms = (until) => (inner?.tabctlArms ? inner.tabctlArms(until) : void (armedUntil = until));
+  here.tabctlArms = (is) => (inner?.tabctlArms ? inner.tabctlArms(is) : void (isArmed = is));
   const isMac = navigator.platform.startsWith('Mac');
   type Link = HTMLAnchorElement | HTMLAreaElement;
   const isLink = (one: unknown): one is Link =>
@@ -78,8 +78,8 @@ export function quietLinks(): void {
   addEventListener(
     'click',
     (click) => {
-      if (!click.isTrusted || Date.now() > armedUntil) return;
-      armedUntil = 0;
+      if (!click.isTrusted || !isArmed) return;
+      isArmed = false;
       const path = click.composedPath();
       const link = path.find(isLink);
       if (!link || !opensTab(link, click)) return;

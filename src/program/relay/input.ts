@@ -38,11 +38,12 @@ const PASSES_MS = 30;
  */
 const GOES_ON_MS = 100;
 const DRAG_FRAME_MS = 300;
-/** A page that takes longer to say what is there gets its press without. */
-const QUIET_MS = 300;
-/** So long after that the click can come. */
-const ARMED_MS = 1_000;
+/** A page that takes longer to say whether a link is there gets its press without. It has to go on for that one too. */
+const QUIET_MS = 3_000;
 
+/** Enter goes down. */
+const isEnter = (method: string, { type, key }: JsonObject): boolean =>
+  method === 'Input.dispatchKeyEvent' && key === 'Enter' && typeof type === 'string' && /down/i.test(type);
 /** A button of the mouse is down. */
 const isHeld = ({ buttons }: JsonObject): boolean => typeof buttons === 'number' && buttons > 0;
 
@@ -100,6 +101,8 @@ export class Input {
   readonly #over = new WeakMap<Line, { readonly way: Way; readonly world: number | undefined }>();
   /** Where the button went down. Without `way` it is not known in which frame. */
   readonly #down = new WeakMap<Line, { readonly at: Point; readonly way: Way | undefined }>();
+  /** An agent is pressing a link that opens a new tab. To be called when the page is through with the click. */
+  readonly #quiet = new WeakMap<Line, () => void>();
   /** When a document last went on, by our world in it. Nothing is known of any of them once something prints. */
   #wentOn = new WeakMap<Line, { readonly world: number; readonly at: number }>();
 
@@ -189,6 +192,9 @@ export class Input {
       const own = deliver(given, last);
       last = own.catch(() => {});
       return own;
+    }).finally(() => {
+      // By then the page has followed its link, if it does: when the button comes up, and when Enter goes down.
+      if (params['type'] === 'mouseReleased' || isEnter(method, params)) this.#quiet.get(line)?.();
     });
     // What a page does when the mouse comes is there when a click comes right behind.
     if (passes.length > 0) await within(PASSES_MS, Promise.all(passes));
@@ -245,11 +251,8 @@ export class Input {
    * knows that the next click is an agent's (src/page/own-world/quiet.ts).
    */
   async #quiets(line: Line, method: string, { child, params, lands }: To): Promise<void> {
-    const { type, button, key } = params;
-    const isPress = type === 'mousePressed' && button === 'left';
-    const isEnter =
-      method === 'Input.dispatchKeyEvent' && key === 'Enter' && typeof type === 'string' && /down/i.test(type);
-    if (!isPress && !isEnter) return;
+    const isPress = params['type'] === 'mousePressed' && params['button'] === 'left';
+    if (!isPress && !isEnter(method, params)) return;
     const at = lands ?? { child, x: Number(params['x']), y: Number(params['y']) };
     const contextId = line.partsWorld(at.child);
     if (contextId === undefined) return;
@@ -262,8 +265,15 @@ export class Input {
       return isObject(reply?.['result']) ? reply['result']['value'] : undefined;
     };
     const isLink = await ask(`globalThis.tabctlLinkAt?.(${isPress ? `${at.x}, ${at.y}` : ''}) === true`);
-    if (isLink !== true || !(await this.#outside.channel.ask('letsOpen', { tab: line.tab }).catch(() => false))) return;
-    await ask(`globalThis.tabctlArms?.(Date.now() + ${ARMED_MS})`);
+    const lets = (is: boolean): Promise<boolean> =>
+      this.#outside.channel.ask('letsOpen', { tab: line.tab, is }).catch(() => false);
+    if (isLink !== true || !(await lets(true))) return;
+    this.#quiet.set(line, () => {
+      this.#quiet.delete(line);
+      void ask('globalThis.tabctlArms?.(false)');
+      void lets(false);
+    });
+    await ask('globalThis.tabctlArms?.(true)');
   }
 
   async enter(line: Line, may: May): Promise<void> {

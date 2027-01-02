@@ -49,13 +49,15 @@ for (const [what, html] of Object.entries(LINKS))
     test(`${what}: an agent ${how}, and nothing comes to the front`, LIMIT, async () => {
       const name = here.name();
       const own = await page(name, html);
-      if (what.endsWith('frame'))
-        await own
-          .frameLocator('#frame')
-          .locator('body')
-          .evaluate((body, mark) => {
-            body.innerHTML = `<a id="link" target="_blank" href="still.html?page=${mark}">Go</a>`;
-          }, name);
+      if (what.endsWith('frame')) {
+        const frame = await until('the frame has its page', () =>
+          own.frames().find((one) => one !== own.mainFrame() && one.url().endsWith('still.html')),
+        );
+        await frame.waitForLoadState();
+        await frame.locator('body').evaluate((body, mark) => {
+          body.innerHTML = `<a id="link" target="_blank" href="still.html?page=${mark}">Go</a>`;
+        }, name);
+      }
       const link = linkIn(own, what);
       if (how !== 'clicks') await link.focus();
       await sleep(300);
