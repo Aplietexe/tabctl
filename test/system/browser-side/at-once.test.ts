@@ -35,8 +35,13 @@ test(
     const low = Math.floor(height * 0.6);
 
     // Three next to each other, and none of them over another.
+    const browsers = await hands.front();
     const app = await openAnotherApp([column, 0, column, low]);
     try {
+      await until('the other app is in front', async () => {
+        const now = await hands.front();
+        return now !== browsers && now !== '0' && !now.includes('behind') && !now.includes('google.Chrome');
+      });
       const [left, top, wide, high] = await app.place();
 
       const clicks = async (x: number, y: number): Promise<void> => {
