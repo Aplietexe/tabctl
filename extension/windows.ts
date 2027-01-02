@@ -1,5 +1,5 @@
 import { isAgents, isUsed, seemInFront } from './debug.ts';
-import { isPersonIn, markAgents } from './focus.ts';
+import { isPersonIn, markAgents, personsWindow } from './focus.ts';
 import { tell } from './port.ts';
 import { isMac } from './sizes.ts';
 
@@ -47,14 +47,30 @@ export function showOnce(tab: number): Promise<void> {
 
 /**
  * Chrome puts each new window right under the one in front, and one that gets a tab over all others. So a window of agents
- * would lie over the person's other windows and apps. On Windows the helper puts it under all of them. On a Mac nobody can, so
- * it is minimised, and its pages notice nothing of that. On Windows they would: their window is at -32000 then.
+ * would lie over the person's other windows and apps. On Windows the helper puts it under all of them. On a Mac nobody can. So
+ * there it goes to where the person's window is, and is no larger. That one comes back over it, and nothing of it shows.
  */
 async function putsAway(window: number, isPopup = false): Promise<void> {
-  const { state, width = 0, height = 0 } = await chrome.windows.get(window);
   if (isPersonIn(window)) return;
-  if (!(await isMac())) tell({ on: 'agentsWindow', isPopup, width, height });
-  else if (state !== 'minimized') await chrome.windows.update(window, { state: 'minimized' });
+  const { left, top, width = 0, height = 0 } = await chrome.windows.get(window);
+  if (!(await isMac())) return void tell({ on: 'agentsWindow', isPopup, width, height });
+  const theirs = personsWindow();
+  const over = theirs === undefined ? undefined : await chrome.windows.get(theirs).catch(() => undefined);
+  if (!over?.width || !over.height || over.state === 'minimized') return;
+  const size = { width: Math.min(width, over.width), height: Math.min(height, over.height) };
+  const isThere = left === over.left && top === over.top && width === size.width && height === size.height;
+  if (!isThere) await chrome.windows.update(window, { left: over.left ?? 0, top: over.top ?? 0, ...size });
+}
+/** The person moves their window while ours is behind it. */
+let following: ReturnType<typeof setTimeout> | undefined;
+const SETTLES_MS = 300;
+function follows(window: number): void {
+  if (window !== personsWindow()) return;
+  clearTimeout(following);
+  following = setTimeout(async () => {
+    const ours = (await isMac()) ? await agentsWindow() : undefined;
+    if (ours !== undefined) await putsAway(ours).catch(() => {});
+  }, SETTLES_MS);
 }
 
 let making: Promise<number> | null = null;
@@ -78,8 +94,7 @@ async function open(): Promise<number> {
     await chrome.windows.get(id);
     await new Promise((next) => setTimeout(next, 20));
   }
-  // No waiting: macOS takes its time to show it.
-  void putsAway(id).catch(() => {});
+  await putsAway(id);
   return id;
 }
 
@@ -199,4 +214,5 @@ export function listen(): void {
     if (before !== undefined && isInFront) void putsBack(tab, before).catch(() => {});
   });
   chrome.windows.onRemoved.addListener((window) => void inFront.delete(window));
+  chrome.windows.onBoundsChanged.addListener(({ id }) => id !== undefined && follows(id));
 }

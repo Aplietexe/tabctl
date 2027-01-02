@@ -50,8 +50,13 @@ function run() {
   let quiet = sincePress();
   /** A page of an agent is about to open something. Until then whatever comes from the browser goes back at once. */
   let unwantedUntil = 0;
-  /** The app of the person is to have the front again, until then. */
-  let returnsUntil = 0;
+  /**
+   * The app of the person is to have the front again, from then until then. First the browser brings the person's window over
+   * that of the agents. That is the next that the extension tells of.
+   */
+  let [returnsFrom, returnsUntil] = [0, 0];
+  /** If it does not. */
+  const WINDOW = 300;
   let looked = 0;
   let retryAt = 0;
 
@@ -93,7 +98,7 @@ function run() {
     if (now.processIdentifier !== app.processIdentifier) return void app.activateWithOptions(2);
     if (time - looked < 100) return;
     looked = time;
-    if (!isCovered(app)) return void (retryAt = 0);
+    if (!isCovered(app)) return void ([retryAt, returnsUntil] = [0, 0]);
     // macOS can report success for seconds without raising an app that already has the keyboard. Give it
     // a fresh activation through this windowless helper only if the ordinary handoff has not worked.
     if (!retryAt) retryAt = time + 250;
@@ -121,15 +126,24 @@ function run() {
         // Of another app it is not for us to say who brought it. And when theirs goes, macOS picks the next one.
         if (!isBrowser(app) || isPicked || isGone(home)) isIn(app, undefined, true);
         // A link that they clicked in another app comes to the browser too. The extension knows which it is.
-        else if (time < unwantedUntil && time - clicked > SOON) returnsUntil = time + TRIES;
+        else if (time < unwantedUntil && time - clicked > SOON) returns(time);
       }
     }
-    if (time < returnsUntil && !isBrowser(home.app)) givesBack(time);
+    if (time >= returnsFrom && time < returnsUntil && !isBrowser(home.app)) givesBack(time);
+  }
+  function returns(time) {
+    if (time < returnsUntil) return;
+    [returnsFrom, returnsUntil] = [time + WINDOW, time + TRIES];
   }
 
   function whose(byAgents) {
     look();
     if (!isBrowser(now)) return 'away 0';
+    if (!isBrowser(home.app) && Date.now() < returnsUntil) {
+      returnsFrom = 0;
+      look();
+      return 'away 0';
+    }
     const top = topOf(now) ?? 0;
     const isThere = () =>
       home.app.processIdentifier === now.processIdentifier && (home.window === undefined || home.window === top);
@@ -141,9 +155,8 @@ function run() {
       return `person ${top}`;
     }
     if (isBrowser(home.app)) return `back ${home.window}`;
-    returnsUntil = Date.now() + TRIES;
-    look();
-    return 'away 0';
+    returns(Date.now());
+    return 'back 0';
   }
 
   const input = $.NSFileHandle.fileHandleWithStandardInput;

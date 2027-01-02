@@ -10,6 +10,8 @@ type Listener = (...given: readonly unknown[]) => void;
 const listeners = new Map<string, Listener[]>();
 /** The windows that the extension brought to the front. */
 const brought: unknown[] = [];
+/** What the extension asked the helper. */
+const questions: object[] = [];
 let inFront: number | undefined;
 /** Windows that are open, besides the one in front. */
 let behind: readonly number[] = [];
@@ -22,7 +24,11 @@ function answer(name: string, [first]: readonly unknown[]): unknown {
   if (name === 'runtime.getURL') return `chrome-extension://tabctl/${String(first)}`;
   if (name === 'windows.update') brought.push(first);
   if (name === 'runtime.connectNative') return api('port');
-  if (name === 'port.postMessage' && (first as { is: { on: string } }).is.on === 'front') here++;
+  if (name === 'port.postMessage') {
+    const { is } = first as { is: { on: string } };
+    if (is.on === 'front') here++;
+    if (is.on === 'inFront') questions.push(is);
+  }
   if (name === 'windows.getAll') {
     if (isStill) return new Promise(() => {});
     const all = [...behind, ...(inFront === undefined ? [] : [inFront])];
@@ -43,6 +49,8 @@ const api = (name = ''): unknown =>
 Object.assign(globalThis, { chrome: api() });
 
 interface Focus {
+  isWatched(is: boolean): void;
+  answered(answer: { id: number; is: string; name: number }): void;
   listen(): void;
   markAgents(window: number): void;
   onFocus(listener: (window: number, at: number) => void): void;
@@ -101,19 +109,38 @@ test('a window that opens for agents is sent back, and again as long as nothing 
   assert.deepEqual([brought, here], [[LEFT, LEFT], 0]);
 });
 
-test('while the person is in another app no window of theirs is brought to the front', async () => {
-  await comes(NONE);
-  await pass(100);
-  focus.markAgents(AGENTS);
-  await comes(AGENTS);
-  await pass(2_000);
-  assert.deepEqual(brought, [], 'the helper of the system gives that app the front back');
-  await comes(LEFT);
-  await pass(5_000);
-  await comes(NONE);
-  focus.markAgents(AGENTS);
-  await comes(AGENTS);
-  assert.deepEqual(brought, [LEFT], 'between two windows none has the focus for a moment');
+test('where a helper sees the clicks of the person, it says whether they are in the window in front', async () => {
+  focus.isWatched(true);
+  try {
+    focus.markAgents(AGENTS);
+    await comes(AGENTS);
+    assert.deepEqual([questions, brought], [[{ on: 'inFront', id: 1, byAgents: true }], []], 'it only asks');
+    focus.answered({ id: 1, is: 'away', name: 70 });
+    await pass(2_000);
+    assert.deepEqual(brought, [], 'they are in another app');
+
+    await comes(RIGHT);
+    focus.answered({ id: 2, is: 'person', name: 20 });
+    await settle();
+    assert.deepEqual([questions.at(-1), here], [{ on: 'inFront', id: 2, byAgents: false }, 1]);
+
+    await comes(AGENTS);
+    focus.answered({ id: 3, is: 'back', name: 20 });
+    await settle();
+    assert.deepEqual(brought, [RIGHT], 'the one with that name');
+    await pass(100);
+    assert.equal(questions.length, 4, 'nothing came of it, so it asks again');
+    focus.answered({ id: 4, is: 'person', name: 70 });
+    await pass(2_000);
+    assert.deepEqual([brought, here], [[RIGHT], 2], 'by now they have clicked there');
+
+    await comes(LEFT);
+    await pass(600);
+    assert.equal(here, 3, 'without an answer the browser says it as well as it can');
+  } finally {
+    focus.isWatched(false);
+    for (const window of [RIGHT, AGENTS]) happens('windows.onRemoved', window);
+  }
 });
 
 test("the window that opens with our own page in it is the agents' before it gets the focus", async () => {

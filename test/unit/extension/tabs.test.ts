@@ -18,7 +18,10 @@ function add(tab: NewTab) {
 
 Object.assign(globalThis, {
   chrome: {
-    runtime: { getURL: (page: string) => `chrome-extension://tabctl/${page}` },
+    runtime: {
+      getURL: (page: string) => `chrome-extension://tabctl/${page}`,
+      getPlatformInfo: async () => ({ os: 'win' }),
+    },
     storage: { local: { set: async () => {} } },
     windows: {
       create: async (window: { url: string; focused: boolean }) => {

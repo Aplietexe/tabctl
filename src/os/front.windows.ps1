@@ -3,6 +3,7 @@
 Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility"
 Add-Type @'
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -38,7 +39,7 @@ public class Front {
   [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr input, uint what, byte[] data, ref uint size, uint header);
   [DllImport("user32.dll")] static extern bool PeekMessage(out Message message, IntPtr window, uint from, uint to, uint how);
   [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref Message message);
-  [DllImport("user32.dll")] static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr handles, uint ms, uint wake, uint how);
+  [DllImport("user32.dll")] static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr[] handles, uint ms, uint wake, uint how);
 
   const string browser = "chrome";
   /** What Windows calls these. */
@@ -72,14 +73,18 @@ public class Front {
   /** Windows can refuse, or be at something else. */
   const long AGAIN = 50, TRIES = 3000;
 
-  static string App(IntPtr window) {
+  /** Of each process that had a window. It takes Windows some ms to find out. */
+  static readonly Dictionary<uint, bool> browsers = new Dictionary<uint, bool>();
+  static bool IsBrowser(IntPtr window) {
     uint process;
-    GetWindowThreadProcessId(window, out process);
-    try { return Process.GetProcessById((int)process).ProcessName; }
-    catch (ArgumentException) { return ""; }
-    catch (InvalidOperationException) { return ""; }
+    if (window == NONE || GetWindowThreadProcessId(window, out process) == 0) return false;
+    bool its;
+    if (browsers.TryGetValue(process, out its)) return its;
+    try { its = Process.GetProcessById((int)process).ProcessName == browser; }
+    catch (ArgumentException) { return false; }
+    catch (InvalidOperationException) { return false; }
+    return browsers[process] = its;
   }
-  static bool IsBrowser(IntPtr window) { return window != NONE && App(window) == browser; }
   static bool IsShell(IntPtr window) {
     var kind = new StringBuilder(64);
     GetClassName(window, kind, kind.Capacity);
@@ -129,10 +134,10 @@ public class Front {
     }
     if (claimed != NONE && now == claimed && now != home && Time - claimedAt < TRIES && Time - gave > AGAIN) GiveBack();
   }
-  void Claim() {
+  bool Claim() {
     claimed = now;
     claimedAt = Time;
-    GiveBack();
+    return GiveBack();
   }
   bool GiveBack() {
     gave = Time;
@@ -146,9 +151,9 @@ public class Front {
     if (byAgents && now == home && before != NONE && IsOpen(before)) IsIn(before, true);
     if (!byAgents && now != home && !agents.Contains(now)) IsIn(now, false);
     if (now == home) return "person " + now;
-    Claim();
+    bool isDone = Claim();
     // If Windows lets us not, the browser can still do it with its own.
-    return (IsBrowser(home) && GetForegroundWindow() != home ? "back " : "away ") + home;
+    return (isDone || !IsBrowser(home) ? "away " : "back ") + home;
   }
 
   /**
@@ -239,24 +244,27 @@ public class Front {
     EachOfBrowser((window) => front.known.Add(window));
     // the first call of it is slow
     SetForegroundWindow(front.now);
-    Thread input = new Thread(() => {
-      SetThreadDpiAwarenessContext(new IntPtr(-4));
+    var lines = new ConcurrentQueue<string>();
+    var came = new AutoResetEvent(false);
+    new Thread(() => {
       string line;
-      while ((line = Console.In.ReadLine()) != null) lock (front) front.Hear(line);
+      for (; (line = Console.In.ReadLine()) != null; came.Set()) lines.Enqueue(line);
       Environment.Exit(0);
-    });
-    input.Start();
+    }).Start();
+    var any = new[] { came.SafeWaitHandle.DangerousGetHandle() };
     Console.Error.WriteLine("ready");
     // It has next to nothing to do, but must not be late.
     Thread.CurrentThread.Priority = ThreadPriority.Highest;
-    for (;; MsgWaitForMultipleObjectsEx(0, NONE, 15, 0x4FF, 4)) lock (front) {
+    for (;; MsgWaitForMultipleObjectsEx(1, any, 15, 0x4FF, 4)) {
       Message message;
-      // A click comes before what it leads to.
+      string line;
+      // A click comes before what it leads to, and before what somebody asks about that.
       while (PeekMessage(out message, NONE, 0, 0, 1)) {
         if (message.what == INPUT && IsPress(message.one)) front.Clicked();
         DispatchMessage(ref message);
       }
       front.Look();
+      while (lines.TryDequeue(out line)) front.Hear(line);
       front.Sink();
     }
   }
