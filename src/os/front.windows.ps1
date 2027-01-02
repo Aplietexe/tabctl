@@ -73,8 +73,12 @@ public class Front {
   /** This one came to the front because of an agent. Since when, and when we last gave the front back. */
   IntPtr claimed;
   long claimedAt, gave = -AGAIN;
-  /** When the one in front came, and when the person last showed where they are. What is newer counts. */
+  /**
+   * When the one in front came, and when the person last showed where they are. What is newer counts. One that comes because
+   * we gave it the front says nothing of them, so it counts from when we did.
+   */
   long cameAt, sureAt;
+  IntPtr given;
   /** Windows can refuse, or be at something else. */
   const long AGAIN = 50, TRIES = 3000;
 
@@ -156,7 +160,7 @@ public class Front {
     // between two windows there is none for a moment
     if (window != NONE && window != now) {
       now = window;
-      cameAt = Time;
+      cameAt = window == given && Time - gave < SOON ? gave : Time;
       bool isPicked = !switching && Time - picked < SOON;
       if (window != home && !IsShell(window)) {
         // Of a window of another app it is not for us to say who brought it. And when theirs goes, Windows picks the next one.
@@ -175,6 +179,7 @@ public class Front {
   /** If Windows lets us not, the browser can still do it with its own. */
   bool GiveBack() {
     gave = Time;
+    given = home;
     // It lets only the program that gave the last input put another one in front. This moves the mouse by nothing.
     if (!IsBrowser(home)) SendInput(1, new[] { new Input { mouse = new Mouse { how = 1 } } }, Marshal.SizeOf(typeof(Input)));
     bool isDone = SetForegroundWindow(home);
