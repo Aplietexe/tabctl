@@ -1,6 +1,6 @@
 // Chrome can focus the agents' window when it opens, when a page opens a popup, or when a script presses in it.
 // Give the focus back in those cases and leave a deliberate switch alone.
-import type { Ops } from '../src/shared/channel.ts';
+import type { Kind, Ops } from '../src/shared/channel.ts';
 import { isAgents } from './debug.ts';
 import { tell } from './port.ts';
 import { agentsWindow, isOurPage, tabInFront, windowInFront } from './windows.ts';
@@ -50,7 +50,7 @@ export function markAgents(window: number, ms = OPENING_MS): void {
   const hadIt = isPersonIn(window);
   persons = persons.filter((other) => other !== window);
   if (!hadIt) return;
-  if (hasHelper) void asksWhose(window, Date.now(), true);
+  if (hasHelper) void asksWhose(window, Date.now(), 'agents');
   else void sendBack();
 }
 
@@ -65,40 +65,45 @@ let hasHelper = false;
 export const isWatched = (is: boolean): void => void (hasHelper = is);
 const questions = new Map<number, (answer: Answer) => void>();
 let asked = 0;
-export const answered = ({ id, ...answer }: Ops['whose']['give']): void => questions.get(id)?.(answer);
+export function answered({ id, ...answer }: Ops['whose']['give']): void {
+  if (id === 0) void brings(answer.name);
+  else questions.get(id)?.(answer);
+}
 /** A program that is busy with a script answers later. */
 const ANSWER_MS = 500;
-function ask(byAgents: boolean): Promise<Answer | undefined> {
+function ask(kind: Kind, window: number): Promise<Answer | undefined> {
   const id = ++asked;
   const answer = new Promise<Answer | undefined>((done) => {
     questions.set(id, done);
     setTimeout(done, ANSWER_MS, undefined);
   });
-  tell({ on: 'inFront', id, byAgents });
+  const [name = 0] = [...names].find(([, its]) => its === window) ?? [];
+  tell({ on: 'inFront', id, kind, name });
   return answer.finally(() => questions.delete(id));
 }
-/** What the system calls the windows in which the person was. */
+/** What the system calls each window that was in front. */
 const names = new Map<number, number>();
+async function brings(name: number): Promise<void> {
+  const theirs = names.get(name) ?? persons[0];
+  if (theirs !== undefined) await chrome.windows.update(theirs, { focused: true }).catch(() => {});
+}
+const kindOf = (window: number): Kind => (agents.has(window) ? 'agents' : cameByPress(window) ? 'pressed' : 'persons');
 
-/**
- * This window is in front. Is the person there? If not, they get back what they had. `byAgents`: something of an agent can
- * have brought it there. False if nobody knows.
- */
-async function asksWhose(window: number, at: number, byAgents: boolean, again = 0): Promise<boolean> {
-  const answer = await ask(byAgents);
+/** This window is in front. Is the person there? If not, they get back what they had. False if nobody knows. */
+async function asksWhose(window: number, at: number, kind: Kind, again = 0): Promise<boolean> {
+  const answer = await ask(kind, window);
   if (!answer) return false;
   const isStill = (await windowInFront().catch(() => undefined)) === window;
-  if (answer.is === 'person' && isStill) {
-    names.set(answer.name, window);
-    isIn(window, at);
-  }
+  if (isStill && !names.has(answer.top)) names.set(answer.top, window);
+  // It can have become known meanwhile that an agent opened it.
+  if (isStill && kind !== 'agents' && agents.has(window)) return asksWhose(window, at, 'agents', again);
+  if (answer.is === 'person' && isStill) isIn(window, at);
   if (answer.is !== 'back') return true;
-  const theirs = names.get(answer.name) ?? persons[0];
-  if (theirs !== undefined) await chrome.windows.update(theirs, { focused: true }).catch(() => {});
+  await brings(answer.name);
   const ms = AGAIN_MS[again];
   if (ms === undefined) return true;
   await new Promise((next) => setTimeout(next, ms));
-  if ((await windowInFront().catch(() => undefined)) === window) await asksWhose(window, at, byAgents, again + 1);
+  if ((await windowInFront().catch(() => undefined)) === window) await asksWhose(window, at, kind, again + 1);
   return true;
 }
 
@@ -186,10 +191,10 @@ export const onFocus = (listener: (window: number, at: number) => void): void =>
 
 async function hasFocus(window: number, at: number): Promise<void> {
   if (window === NONE) return;
-  const byAgents = agents.has(window) || cameByPress(window);
+  const kind = kindOf(window);
   // At once if possible. A listener that comes after this one would ask the browser something first.
   if (looking) await looking;
-  if (hasHelper && (await asksWhose(window, at, byAgents))) return;
+  if (hasHelper && (await asksWhose(window, at, kind))) return;
   const ours = isOurDoing(window) || consumeTabFocus(window) || cameByPress(window);
   if (isPersonIn(window)) returning = 0;
   else if (ours) return void sendBack(window);

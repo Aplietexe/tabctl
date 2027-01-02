@@ -50,7 +50,7 @@ Object.assign(globalThis, { chrome: api() });
 
 interface Focus {
   isWatched(is: boolean): void;
-  answered(answer: { id: number; is: string; name: number }): void;
+  answered(answer: { id: number; is: string; name: number; top: number }): void;
   listen(): void;
   markAgents(window: number): void;
   onFocus(listener: (window: number, at: number) => void): void;
@@ -89,7 +89,7 @@ focus.listen();
 port.connect();
 await settle();
 
-const [LEFT, RIGHT, AGENTS] = [1, 2, 3];
+const [LEFT, RIGHT, AGENTS, POPUP] = [1, 2, 3, 20];
 beforeEach(async () => {
   await pass(60_000);
   await comes(LEFT);
@@ -110,36 +110,48 @@ test('a window that opens for agents is sent back, and again as long as nothing 
 });
 
 test('where a helper sees the clicks of the person, it says whether they are in the window in front', async () => {
+  const last = (): unknown => questions.at(-1);
   focus.isWatched(true);
   try {
     focus.markAgents(AGENTS);
     await comes(AGENTS);
-    assert.deepEqual([questions, brought], [[{ on: 'inFront', id: 1, byAgents: true }], []], 'it only asks');
-    focus.answered({ id: 1, is: 'away', name: 70 });
+    assert.deepEqual([questions, brought], [[{ on: 'inFront', id: 1, kind: 'agents', name: 0 }], []], 'it only asks');
+    focus.answered({ id: 1, is: 'away', name: 0, top: 30 });
     await pass(2_000);
     assert.deepEqual(brought, [], 'they are in another app');
 
     await comes(RIGHT);
-    focus.answered({ id: 2, is: 'person', name: 20 });
+    focus.answered({ id: 2, is: 'person', name: 20, top: 20 });
     await settle();
-    assert.deepEqual([questions.at(-1), here], [{ on: 'inFront', id: 2, byAgents: false }, 1]);
+    assert.deepEqual([last(), here], [{ on: 'inFront', id: 2, kind: 'persons', name: 0 }, 1]);
 
     await comes(AGENTS);
-    focus.answered({ id: 3, is: 'back', name: 20 });
+    assert.deepEqual(last(), { on: 'inFront', id: 3, kind: 'agents', name: 30 }, 'by now it knows its name');
+    focus.answered({ id: 3, is: 'back', name: 20, top: 30 });
     await settle();
     assert.deepEqual(brought, [RIGHT], 'the one with that name');
     await pass(100);
     assert.equal(questions.length, 4, 'nothing came of it, so it asks again');
-    focus.answered({ id: 4, is: 'person', name: 70 });
+    focus.answered({ id: 4, is: 'person', name: 30, top: 30 });
     await pass(2_000);
     assert.deepEqual([brought, here], [[RIGHT], 2], 'by now they have clicked there');
+
+    await comes(POPUP);
+    focus.markAgents(POPUP);
+    focus.answered({ id: 5, is: 'person', name: 40, top: 40 });
+    await settle();
+    assert.deepEqual([last(), here], [{ on: 'inFront', id: 6, kind: 'agents', name: 40 }, 2], 'nobody knew yet whose');
+
+    focus.answered({ id: 0, is: 'back', name: 20, top: 0 });
+    await settle();
+    assert.deepEqual(brought, [RIGHT, RIGHT], 'also when it had not asked');
 
     await comes(LEFT);
     await pass(600);
     assert.equal(here, 3, 'without an answer the browser says it as well as it can');
   } finally {
     focus.isWatched(false);
-    for (const window of [RIGHT, AGENTS]) happens('windows.onRemoved', window);
+    for (const window of [RIGHT, AGENTS, POPUP]) happens('windows.onRemoved', window);
   }
 });
 

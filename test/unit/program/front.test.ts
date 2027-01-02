@@ -75,25 +75,37 @@ test('a window of agents goes under all others, and the size says which one a pa
 
 test('the extension asks whose a window in front is, and the one that watches answers', async () => {
   const { channel, happened, watchFront, sees, heard, say, settled } = played();
-  const asked: boolean[] = [];
-  const whose = async (byAgents: boolean) => {
-    asked.push(byAgents);
-    return { is: byAgents ? 'back' : 'person', name: 7 } as const;
-  };
-  new Front(channel, { watchFront: () => ({ ...watchFront(), whose }) }).used();
+  const asked: unknown[] = [];
+  let bring: (name: number) => void = () => {};
+  const watch = (): FrontWatch => ({
+    ...watchFront(),
+    onBring: (listener) => void (bring = listener),
+    whose: async (kind, name) => {
+      asked.push([kind, name]);
+      return { is: kind === 'agents' ? 'back' : 'person', name: 7, top: 8 };
+    },
+  });
+  new Front(channel, { watchFront: watch }).used();
   await settled();
   assert.equal(heard.length, 0, 'before it sees anything nobody asks it');
   sees();
-  say({ event: 1, is: { on: 'inFront', id: 1, byAgents: true } });
-  say({ event: 2, is: { on: 'inFront', id: 2, byAgents: false } });
+  say({ event: 1, is: { on: 'inFront', id: 1, kind: 'agents', name: 0 } });
+  say({ event: 2, is: { on: 'inFront', id: 2, kind: 'persons', name: 9 } });
+  await settled();
+  bring(9);
   await settled();
   const given = heard.map((message) => ('op' in message ? [message.op, message.give] : []));
   assert.deepEqual(given, [
     ['watched', { is: true }],
-    ['whose', { id: 1, is: 'back', name: 7 }],
-    ['whose', { id: 2, is: 'person', name: 7 }],
+    ['whose', { id: 1, is: 'back', name: 7, top: 8 }],
+    ['whose', { id: 2, is: 'person', name: 7, top: 8 }],
+    ['whose', { id: 0, is: 'back', name: 9, top: 0 }],
   ]);
-  assert.deepEqual([asked, happened], [[true, false], ['watch']]);
+  assert.deepEqual(asked, [
+    ['agents', 0],
+    ['persons', 9],
+  ]);
+  assert.deepEqual(happened, ['watch']);
 });
 
 test('a page of an agent opens a tab by itself', async () => {

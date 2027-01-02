@@ -1,5 +1,5 @@
 // What differs between Linux, Windows and macOS. One file for each.
-import type { Where } from '../shared/channel.ts';
+import type { Kind, Ops } from '../shared/channel.ts';
 import { linux } from './linux.ts';
 import { macos } from './macos.ts';
 import { windows } from './windows.ts';
@@ -34,9 +34,11 @@ export interface FrontWatch {
   readonly ended: Promise<void>;
   /**
    * A window of the browser is in front. Is the person there? If not, and they are in another app, that gets the front back.
-   * `byAgents`: something of an agent can have brought the window there. `name`: what the system calls the window in question.
+   * As in `inFront` and `whose` of the channel.
    */
-  whose?(byAgents: boolean): Promise<{ readonly is: Where; readonly name: number } | undefined>;
+  whose?(kind: Kind, name: number): Promise<Omit<Ops['whose']['give'], 'id'> | undefined>;
+  /** The person clicked on a window of an agent that had just come over theirs. That one is to come back. */
+  onBring?(listener: (name: number) => void): void;
   /**
    * The window for the tabs of agents has opened or came up, or one of this size that a page of theirs opened. From then on it
    * lies under all others, unless it is in front.

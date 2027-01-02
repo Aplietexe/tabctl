@@ -26,13 +26,23 @@ function run() {
   /** The highest window of this app. */
   const topOf = (app) =>
     ordinary().find(({ kCGWindowOwnerPID: owner }) => owner === app.processIdentifier)?.kCGWindowNumber;
-  /** Which window is under the mouse. The Dock and what covers the whole screen without being seen do not count. */
-  function underMouse() {
+  /** Windows of agents, and when each came over those of the person last. */
+  const agents = new Map();
+  /**
+   * Nobody aims at what has been there for less. So a click on a window of agents that has just come up was for what it came
+   * over. Without that, it was for the part of it that shows.
+   */
+  const AIM = 300;
+  const isNew = ({ kCGWindowNumber: name }, time) => name !== home.window && time - (agents.get(name) ?? 0) < AIM;
+  /** What the person clicked. The Dock and what covers the whole screen without being seen do not count. */
+  function underMouse(time) {
     const { x, y } = $.CGEventGetLocation($.CGEventCreate(null));
-    return windows().find(({ kCGWindowLayer: layer, kCGWindowAlpha: alpha, kCGWindowBounds: at }) => {
+    const all = windows().filter(({ kCGWindowLayer: layer, kCGWindowAlpha: alpha, kCGWindowBounds: at }) => {
       const counts = (layer >= ORDINARY && layer <= QUESTION) || layer === MENU_BAR || layer === MENU;
       return counts && alpha > 0 && x >= at.X && x < at.X + at.Width && y >= at.Y && y < at.Y + at.Height;
     });
+    const [first] = all;
+    return (first && isNew(first, time) && all.find(({ kCGWindowNumber: name }) => !agents.has(name))) || first;
   }
 
   let now = workspace.frontmostApplication;
@@ -52,11 +62,10 @@ function run() {
   let unwantedUntil = 0;
   /**
    * The app of the person is to have the front again, from then until then. First the browser brings the person's window over
-   * that of the agents. That is the next that the extension tells of.
+   * that of the agents, and the extension tells of that. If it does not, this is how long the app waits.
    */
   let [returnsFrom, returnsUntil] = [0, 0];
-  /** If it does not. */
-  const WINDOW = 300;
+  const WAITS = 300;
   let looked = 0;
   let retryAt = 0;
 
@@ -75,7 +84,7 @@ function run() {
     const since = quiet;
     quiet = sincePress();
     if (quiet >= since) return;
-    const window = underMouse();
+    const window = underMouse(time);
     // The menu bar is that of the app in front.
     if (window?.kCGWindowLayer === MENU_BAR) return;
     const app = window && $.NSRunningApplication.runningApplicationWithProcessIdentifier(window.kCGWindowOwnerPID);
@@ -83,6 +92,9 @@ function run() {
     clicked = time;
     const isSame = app.processIdentifier === home.app.processIdentifier;
     isIn(app, window.kCGWindowLayer === ORDINARY ? window.kCGWindowNumber : isSame ? home.window : undefined, true);
+    // The click went to another one, which has the front now.
+    if (!isBrowser(app)) returns(time, 0);
+    else if (home.window !== undefined && topOf(app) !== home.window) console.log(`bring ${String(home.window)} 0`);
   }
 
   /** The app has the front, and a window of the browser is over it. */
@@ -126,37 +138,38 @@ function run() {
         // Of another app it is not for us to say who brought it. And when theirs goes, macOS picks the next one.
         if (!isBrowser(app) || isPicked || isGone(home)) isIn(app, undefined, true);
         // A link that they clicked in another app comes to the browser too. The extension knows which it is.
-        else if (time < unwantedUntil && time - clicked > SOON) returns(time);
+        else if (time < unwantedUntil && time - clicked > SOON) returns(time, WAITS);
       }
     }
     if (time >= returnsFrom && time < returnsUntil && !isBrowser(home.app)) givesBack(time);
   }
-  function returns(time) {
-    if (time < returnsUntil) return;
-    [returnsFrom, returnsUntil] = [time + WINDOW, time + TRIES];
+  function returns(time, ms) {
+    [returnsFrom, returnsUntil] = [time + ms, time + TRIES];
   }
 
-  function whose(byAgents) {
+  /** `name`: the window in question, if the extension knows it. Another one can be in front by now. */
+  function whose(kind, name) {
     look();
-    if (!isBrowser(now)) return 'away 0';
-    if (!isBrowser(home.app) && Date.now() < returnsUntil) {
-      returnsFrom = 0;
-      look();
-      return 'away 0';
-    }
-    const top = topOf(now) ?? 0;
-    const isThere = () =>
-      home.app.processIdentifier === now.processIdentifier && (home.window === undefined || home.window === top);
+    const time = Date.now();
+    const top = isBrowser(now) ? (topOf(now) ?? 0) : 0;
+    if (top === 0) return 'away 0 0';
+    const window = name || top;
+    const isThere = () => isBrowser(home.app) && (home.window === undefined || home.window === window);
+    if (kind === 'agents' && (name || !isThere())) agents.set(window, time);
     // It came by itself after all.
-    if (byAgents && isThere() && before && !isGone(before)) isIn(before.app, before.window, true);
-    if (!byAgents && !isThere()) isIn(now, top, false);
+    if (kind !== 'persons' && isThere() && before && !isGone(before)) isIn(before.app, before.window, true);
+    const isReturning = !isBrowser(home.app) && time < returnsUntil;
+    if (kind === 'persons' && !isThere() && window === top && !agents.has(window) && !isReturning)
+      isIn(now, window, false);
     if (isThere()) {
-      home.window = top;
-      return `person ${top}`;
+      home.window = window;
+      return `person ${window} ${top}`;
     }
-    if (isBrowser(home.app)) return `back ${home.window}`;
-    returns(Date.now());
-    return 'back 0';
+    if (isBrowser(home.app)) return window === top ? `back ${home.window} ${top}` : `away 0 ${top}`;
+    // Their window of the browser belongs over that of the agents, and then their app over both.
+    returns(time, kind === 'agents' ? WAITS : 0);
+    look();
+    return kind === 'agents' ? `back 0 ${top}` : `away 0 ${top}`;
   }
 
   const input = $.NSFileHandle.fileHandleWithStandardInput;
@@ -165,7 +178,8 @@ function run() {
     const lines = (rest + text).split('\n');
     rest = lines.pop();
     for (const line of lines) {
-      if (line.startsWith('whose')) console.log(whose(line.endsWith('agents')));
+      const [what, kind, name] = line.split(' ');
+      if (what === 'whose') console.log(whose(kind, Number(name)));
       else unwantedUntil = Date.now() + TRIES;
     }
   }

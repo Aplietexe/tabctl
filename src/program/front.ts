@@ -1,6 +1,7 @@
 // A window opened by a page can bring Chrome to the front. A helper watches while agents use the browser. It sees the
 // person's own clicks and the other apps, so it knows where they are, and the extension asks it.
 import type { FrontWatch, System } from '../os/system.ts';
+import type { BrowserEvent } from '../shared/channel.ts';
 import type { TabId } from '../shared/names.ts';
 import type { Channel } from './channel.ts';
 
@@ -35,14 +36,17 @@ export class Front {
 
   #starts(watching: FrontWatch): FrontWatch {
     const tells = (is: boolean) => this.#channel.ask('watched', { is }).catch(() => {});
+    watching.onBring?.((name) => {
+      this.#channel.ask('whose', { id: 0, is: 'back', name, top: 0 }).catch(() => {});
+    });
     if (watching.whose) {
       void watching.ready.then(() => tells(true));
       void watching.ended.then(() => tells(false));
     }
     return watching;
   }
-  async #answers({ id, byAgents }: { readonly id: number; readonly byAgents: boolean }): Promise<void> {
-    const answer = await this.#watching?.whose?.(byAgents);
+  async #answers({ id, kind, name }: BrowserEvent & { readonly on: 'inFront' }): Promise<void> {
+    const answer = await this.#watching?.whose?.(kind, name);
     if (answer) await this.#channel.ask('whose', { id, ...answer }).catch(() => {});
   }
 

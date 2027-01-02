@@ -108,7 +108,24 @@ public class Front {
     if (window == NONE) return;
     if (IsShell(window)) { picked = Time; return; }
     clicked = Time;
-    IsIn(window, true);
+    long low;
+    bool isNew = agents.Contains(window) && window != home && lowAt.TryGetValue(window, out low) && Time - low < AIM;
+    IsIn(isNew ? Meant(window, at) : window, true);
+  }
+  /**
+   * Nobody aims at what has been there for less. So a click on a window of agents that has just come up was for what it came
+   * over. Without that, it was for the part of it that shows.
+   */
+  const long AIM = 300;
+  /** When each window of agents was last seen under all others. */
+  readonly Dictionary<IntPtr, long> lowAt = new Dictionary<IntPtr, long>();
+  IntPtr Meant(IntPtr window, Point at) {
+    for (IntPtr under = GetWindow(window, NEXT); under != NONE; under = GetWindow(under, NEXT)) {
+      Rect its;
+      if (!IsOther(under) || !GetWindowRect(under, out its)) continue;
+      if (at.x >= its.left && at.x < its.right && at.y >= its.top && at.y < its.bottom) return under;
+    }
+    return window;
   }
   /** Alt with Tab, or the Windows key. Alt alone also writes signs such as @ on many keyboards. */
   void Keys() {
@@ -144,16 +161,20 @@ public class Front {
     return SetForegroundWindow(home);
   }
 
-  string Whose(bool byAgents) {
+  /** `name`: the window in question, if the extension knows it. Another one can be in front by now. */
+  string Whose(string kind, IntPtr name) {
     Look();
-    if (!IsBrowser(now)) return "away " + now;
+    string top = " " + now;
+    if (!IsBrowser(now)) return "away 0" + top;
+    IntPtr window = name == NONE ? now : name;
     // It came by itself after all.
-    if (byAgents && now == home && before != NONE && IsOpen(before)) IsIn(before, true);
-    if (!byAgents && now != home && !agents.Contains(now)) IsIn(now, false);
-    if (now == home) return "person " + now;
+    if (kind != "persons" && window == home && before != NONE && IsOpen(before)) IsIn(before, true);
+    if (kind == "persons" && window != home && window == now && !agents.Contains(window)) IsIn(window, false);
+    if (window == home) return "person " + home + top;
+    if (now != window) return "away 0" + top;
     bool isDone = Claim();
     // If Windows lets us not, the browser can still do it with its own.
-    return (isDone || !IsBrowser(home) ? "away " : "back ") + home;
+    return (isDone || !IsBrowser(home) ? "away " : "back ") + home + top;
   }
 
   /**
@@ -195,27 +216,33 @@ public class Front {
     if (fresh.Count == 1) agents.Add(fresh[0]);
     Sink();
   }
-  long sank = -PAUSE;
-  /** Another program can want to be the lowest too. */
-  const long PAUSE = 100;
+  /** One that the person could mean, and not the desktop. */
+  bool IsOther(IntPtr window) {
+    return IsMain(window) && !agents.Contains(window) && Title(window) != "" && Title(window) != "Program Manager";
+  }
+  bool IsLowest(IntPtr window) {
+    for (IntPtr under = GetWindow(window, NEXT); under != NONE; under = GetWindow(under, NEXT))
+      if (IsOther(under)) return false;
+    return true;
+  }
+  /** Another program can want to be the lowest too. Then we let it be for a while. */
+  long refused = -PAUSE;
+  const long PAUSE = 1000;
   void Sink() {
-    if (agents.Count == 0 || Time - sank < PAUSE) return;
+    if (agents.Count == 0 || Time - refused < PAUSE) return;
     agents.RemoveWhere((window) => !IsWindow(window));
     foreach (IntPtr window in agents) {
       if (window == GetForegroundWindow() || IsIconic(window)) continue;
-      for (IntPtr under = GetWindow(window, NEXT); under != NONE; under = GetWindow(under, NEXT)) {
-        if (!IsMain(under) || agents.Contains(under) || Title(under) == "" || Title(under) == "Program Manager") continue;
-        // No move, resize, activation or change of owner order.
-        SetWindowPos(window, BOTTOM, 0, 0, 0, 0, 0x213);
-        sank = Time;
-        break;
-      }
+      // No move, resize, activation or change of owner order.
+      if (!IsLowest(window)) SetWindowPos(window, BOTTOM, 0, 0, 0, 0, 0x213);
+      if (IsLowest(window)) lowAt[window] = Time;
+      else refused = Time;
     }
   }
 
   void Hear(string line) {
     string[] words = line.Split(' ');
-    if (words[0] == "whose") Console.Error.WriteLine(Whose(words.Length > 1));
+    if (words[0] == "whose") Console.Error.WriteLine(Whose(words[1], new IntPtr(Int64.Parse(words[2]))));
     else if (words[0] == "under") Under(Int32.Parse(words[1]), Int32.Parse(words[2]));
     else unwantedUntil = Time + 3000;
   }
@@ -260,7 +287,7 @@ public class Front {
       string line;
       // A click comes before what it leads to, and before what somebody asks about that.
       while (PeekMessage(out message, NONE, 0, 0, 1)) {
-        if (message.what == INPUT && IsPress(message.one)) front.Clicked();
+        if (message.what == INPUT && IsPress(message.two)) front.Clicked();
         DispatchMessage(ref message);
       }
       front.Look();

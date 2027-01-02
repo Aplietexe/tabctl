@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import type { Where } from '../shared/channel.ts';
 import type { FrontWatch, Process, System } from './system.ts';
 
 export const output = (
@@ -45,10 +46,12 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   setTimeout(ready.resolve, READY_MS).unref();
   /** It answers one after the other. */
   const questions: ((answer: Whose) => void)[] = [];
+  const listeners: ((name: number) => void)[] = [];
   createInterface({ input: child.stderr }).on('line', (line) => {
     if (line === 'ready') ready.resolve();
-    const [, is, name] = /^(person|back|away) (\d+)$/.exec(line) ?? [];
-    if (is) questions.shift()?.({ is: is as 'person' | 'back' | 'away', name: Number(name) });
+    const [, is, name, top] = /^(person|back|away|bring) (\d+) (\d+)$/.exec(line) ?? [];
+    if (is === 'bring') for (const listener of listeners) listener(Number(name));
+    else if (is) questions.shift()?.({ is: is as Where, name: Number(name), top: Number(top) });
   });
   // Without it, the front is not given back. That is no reason to stop.
   const ends = (): void => {
@@ -63,13 +66,14 @@ export function watcher(program: string, args: readonly string[], order?: 'windo
   return {
     ready: ready.promise,
     ended: ended.promise,
-    whose: (byAgents) => {
+    whose: (kind, name) => {
       if (!child.stdin.writable) return Promise.resolve(undefined);
       return new Promise((answers) => {
         questions.push(answers);
-        says(byAgents ? 'whose agents' : 'whose');
+        says(`whose ${kind} ${name}`);
       });
     },
+    onBring: (listener) => void listeners.push(listener),
     ...(order === 'windows' && {
       putsUnder: ({ width, height } = { width: 0, height: 0 }) => says(`under ${width} ${height}`),
     }),
