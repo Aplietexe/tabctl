@@ -290,9 +290,14 @@ public class Front {
       if (IsOther(under)) return false;
     return true;
   }
-  /** Another program can want to be the lowest too. Then we let it be for a while. */
+  /**
+   * Another program can want to be the lowest too. Then we let it be for a while. But once is nothing: a browser that is busy
+   * does it a moment later.
+   */
+  int refusals;
   long refused = -PAUSE;
   const long PAUSE = 1000;
+  const int MANY = 20;
   void Sink() {
     if (agents.Count == 0 || Time - refused < PAUSE) return;
     agents.RemoveWhere((window) => !IsWindow(window));
@@ -304,8 +309,13 @@ public class Front {
         if (window != home) roseAt[window] = Time;
         SetWindowPos(window, BOTTOM, 0, 0, 0, 0, 0x213);
       }
-      if (IsLowest(window)) lowAt[window] = Time;
-      else refused = Time;
+      if (IsLowest(window)) {
+        lowAt[window] = Time;
+        refusals = 0;
+      } else if (++refusals == MANY) {
+        refused = Time;
+        refusals = 0;
+      }
     }
   }
 
